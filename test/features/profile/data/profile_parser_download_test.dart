@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hiddify/core/http_client/dio_http_client.dart';
+import 'package:hiddify/core/http_client/native_http_client.dart';
 import 'package:hiddify/features/profile/data/profile_parser.dart';
 import 'package:hiddify/features/profile/model/download_problem.dart';
 import 'package:hiddify/features/profile/model/profile_failure.dart';
@@ -46,7 +45,7 @@ void main() {
   String url(String path) => 'http://127.0.0.1:${server.port}$path';
 
   ProfileParser parser(CoreFetch? coreFetch) => ProfileParser(
-    httpClient: DioHttpClient(timeout: const Duration(seconds: 5), userAgent: 'HiddifyTest/1', debug: false),
+    httpClient: NativeHttpClient(timeout: const Duration(seconds: 5), userAgent: 'HiddifyTest/1', debug: false),
     coreFetch: coreFetch,
   );
 
@@ -184,7 +183,7 @@ void main() {
   });
 
   test('cancelling stops the core download and does not fall back', () async {
-    final token = CancelToken();
+    final token = NativeCancelToken();
     final coreCancelled = Completer<void>();
     final result = parser((link, userAgent, {required cancel}) async {
       await cancel;

@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:fpdart/fpdart.dart' show unit;
 import 'package:hiddify/core/haptic/haptic_service.dart';
+import 'package:hiddify/core/http_client/native_http_client.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
@@ -43,7 +43,7 @@ class IpInfoNotifier extends _$IpInfoNotifier with AppLogger {
   @override
   Future<IpInfo> build() async {
     ref.disposeDelay(const Duration(seconds: 20));
-    final cancelToken = CancelToken();
+    final cancelToken = NativeCancelToken();
     Timer? timer;
     ref.onDispose(() {
       loggy.debug("disposing");

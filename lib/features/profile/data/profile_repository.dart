@@ -1,8 +1,8 @@
-import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:hiddify/core/db/db.dart';
+import 'package:hiddify/core/http_client/native_http_client.dart';
 
 import 'package:hiddify/core/utils/exception_handler.dart';
 import 'package:hiddify/features/profile/data/profile_data_mapper.dart';
@@ -39,7 +39,7 @@ abstract interface class ProfileRepository {
   TaskEither<ProfileFailure, Unit> upsertRemote(
     String url, {
     UserOverride? userOverride,
-    CancelToken? cancelToken,
+    NativeCancelToken? cancelToken,
     bool activate = false,
     DownloadRetryCallback? onRetry,
   });
@@ -170,7 +170,7 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
   TaskEither<ProfileFailure, Unit> upsertRemote(
     String url, {
     UserOverride? userOverride,
-    CancelToken? cancelToken,
+    NativeCancelToken? cancelToken,
     bool activate = false,
     DownloadRetryCallback? onRetry,
   }) =>

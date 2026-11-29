@@ -1,5 +1,5 @@
-import 'package:dio/dio.dart';
 import 'package:grpc/grpc.dart';
+import 'package:hiddify/core/http_client/native_http_client.dart';
 import 'package:hiddify/core/localization/translations.dart';
 
 typedef PresentableError = ({String type, String? message});
@@ -26,7 +26,7 @@ extension ErrorPresenter on TranslationsEn {
     GrpcError(message: final nestedErr?) => errorToPair(nestedErr),
     UnexpectedFailure(error: final nestedErr?) => errorToPair(nestedErr),
     Failure() => error.present(this),
-    DioException() => error.present(this),
+    NativeHttpException() => error.present(this),
     _ => (type: errors.unexpected, message: error.toString()),
   };
 
@@ -43,14 +43,12 @@ extension ErrorPresenter on TranslationsEn {
   }
 }
 
-extension DioExceptionPresenter on DioException {
+extension NativeHttpExceptionPresenter on NativeHttpException {
   PresentableError present(TranslationsEn t) => switch (type) {
-    DioExceptionType.connectionTimeout ||
-    DioExceptionType.sendTimeout ||
-    DioExceptionType.receiveTimeout => (type: t.errors.connection.timeout, message: null),
-    DioExceptionType.badCertificate => (type: t.errors.connection.badCertificate, message: message),
-    DioExceptionType.badResponse => (type: t.errors.connection.badResponse, message: message),
-    DioExceptionType.connectionError => (type: t.errors.connection.connectionError, message: message),
+    NativeHttpErrorType.timeout => (type: t.errors.connection.timeout, message: null),
+    NativeHttpErrorType.badCertificate => (type: t.errors.connection.badCertificate, message: message),
+    NativeHttpErrorType.badResponse => (type: t.errors.connection.badResponse, message: message),
+    NativeHttpErrorType.connectionError => (type: t.errors.connection.connectionError, message: message),
     _ => (type: t.errors.connection.unexpected, message: message),
   };
 }

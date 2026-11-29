@@ -1,7 +1,7 @@
 import 'dart:isolate';
 
 import 'package:fpdart/fpdart.dart';
-import 'package:hiddify/core/http_client/dio_http_client.dart';
+import 'package:hiddify/core/http_client/native_http_client.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/model/environment.dart';
 import 'package:hiddify/core/rust/hiddify_rust.dart';
@@ -20,7 +20,7 @@ abstract interface class AppUpdateRepository {
 class AppUpdateRepositoryImpl with ExceptionHandler, InfraLogger implements AppUpdateRepository {
   AppUpdateRepositoryImpl({required this.httpClient});
 
-  final DioHttpClient httpClient;
+  final NativeHttpClient httpClient;
 
   @override
   TaskEither<AppUpdateFailure, RemoteVersionEntity> getLatestVersion({

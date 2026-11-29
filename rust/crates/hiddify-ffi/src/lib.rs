@@ -19,7 +19,7 @@ use hiddify_profile::download::DownloadProblemKind;
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 
-const ABI_VERSION: u32 = 8;
+const ABI_VERSION: u32 = 9;
 
 unsafe fn cstr_to_str<'a>(ptr: *const c_char) -> Option<&'a str> {
     if ptr.is_null() {
@@ -2042,6 +2042,44 @@ pub unsafe extern "C" fn hiddify_net_unregister_url_protocol_json(
     })
 }
 
+// ============================================================================
+// Phase 9 (C-ABI v9): General-Purpose Rust HTTP Client (`DioHttpClient` replacement)
+// ============================================================================
+
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_net_is_port_open(
+    host: *const c_char,
+    port: u16,
+    timeout_ms: i32,
+) -> i32 {
+    ffi_bool(|| {
+        let h = cstr_to_str(host)?;
+        Some(hiddify_net::http_client::is_port_open(h, port, timeout_ms))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_net_http_get_json(request_json: *const c_char) -> *mut c_char {
+    use hiddify_net::http_client::{http_get, HttpClientGetRequest};
+    ffi_string(|| {
+        let req_str = cstr_to_str(request_json)?;
+        let req: HttpClientGetRequest = serde_json::from_str(req_str).ok()?;
+        let outcome = http_get(&req);
+        serde_json::to_string(&outcome).ok()
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_net_http_download_json(request_json: *const c_char) -> *mut c_char {
+    use hiddify_net::http_client::{http_download, HttpClientDownloadRequest};
+    ffi_string(|| {
+        let req_str = cstr_to_str(request_json)?;
+        let req: HttpClientDownloadRequest = serde_json::from_str(req_str).ok()?;
+        let outcome = http_download(&req);
+        serde_json::to_string(&outcome).ok()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2049,7 +2087,7 @@ mod tests {
 
     #[test]
     fn ffi_roundtrip_and_memory_release() {
-        assert_eq!(hiddify_rust_abi_version(), 8);
+        assert_eq!(hiddify_rust_abi_version(), 9);
 
         let ip = CString::new("1.2.3.4").unwrap();
         let masked_ptr = unsafe { hiddify_net_obscure_ip(ip.as_ptr()) };

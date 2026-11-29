@@ -189,6 +189,9 @@ typedef _StrI32ToStrDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, int);
 typedef _I64PairToStrNative = ffi.Pointer<Utf8> Function(ffi.Int64, ffi.Int64);
 typedef _I64PairToStrDart = ffi.Pointer<Utf8> Function(int, int);
 
+typedef _IsPortOpenNative = ffi.Int32 Function(ffi.Pointer<Utf8>, ffi.Uint16, ffi.Int32);
+typedef _IsPortOpenDart = int Function(ffi.Pointer<Utf8>, int, int);
+
 /// Cross-platform `dart:ffi` loader and bindings for `libhiddify_rust` across
 /// iOS (`XCFramework` static symbols), Android (`jniLibs`), macOS (`dylib`/`XCFramework`), and Linux (`bundle/lib`).
 class HiddifyRustNative {
@@ -205,7 +208,7 @@ class HiddifyRustNative {
       try {
         final lib = candidate();
         final b = _Bindings(lib);
-        if (b.abiVersion() == 8) {
+        if (b.abiVersion() == 9) {
           return b;
         }
       } catch (_) {
@@ -1841,6 +1844,33 @@ class HiddifyRustNative {
       error: map['error'] as String?,
     );
   }
+
+  // --- Phase 9 (C-ABI v9): General-Purpose Rust HTTP Client (`DioHttpClient` replacement) ---
+
+  bool? isPortOpen({required String host, required int port, int timeoutMs = 5000}) {
+    final b = _bindings;
+    if (b == null) return null;
+    return using((arena) {
+      final hPtr = host.toNativeUtf8(allocator: arena);
+      return _toBool(b.isPortOpen(hPtr, port.clamp(0, 65535), timeoutMs));
+    });
+  }
+
+  Map<String, dynamic>? httpGet(Map<String, dynamic> request) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = _callStrToStr(b.httpGetJson, jsonEncode(request));
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Map<String, dynamic>? httpDownload(Map<String, dynamic> request) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = _callStrToStr(b.httpDownloadJson, jsonEncode(request));
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
 }
 
 class _Bindings {
@@ -2160,7 +2190,10 @@ class _Bindings {
       ),
       unregisterUrlProtocolJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_net_unregister_url_protocol_json',
-      );
+      ),
+      isPortOpen = lib.lookupFunction<_IsPortOpenNative, _IsPortOpenDart>('hiddify_net_is_port_open'),
+      httpGetJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_http_get_json'),
+      httpDownloadJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_http_download_json');
 
   final _AbiVersionDart abiVersion;
   final _FreeStringDart freeString;
@@ -2327,4 +2360,7 @@ class _Bindings {
   final _NoArgI64Dart processCpuTimeUs;
   final _StrToStrDart registerUrlProtocolJson;
   final _StrToStrDart unregisterUrlProtocolJson;
+  final _IsPortOpenDart isPortOpen;
+  final _StrToStrDart httpGetJson;
+  final _StrToStrDart httpDownloadJson;
 }

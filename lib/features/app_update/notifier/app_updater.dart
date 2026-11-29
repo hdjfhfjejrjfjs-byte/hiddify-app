@@ -3,12 +3,11 @@ import 'dart:ffi' show Abi;
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
-import 'package:hiddify/core/http_client/dio_http_client.dart';
 import 'package:hiddify/core/http_client/http_client_provider.dart';
+import 'package:hiddify/core/http_client/native_http_client.dart';
 import 'package:hiddify/core/rust/hiddify_rust.dart';
 import 'package:hiddify/features/app_update/model/install_kind.dart';
 import 'package:hiddify/features/app_update/model/remote_version_entity.dart';
@@ -64,7 +63,7 @@ class AppUpdaterFailed extends AppUpdaterState {
 class AppUpdater extends _$AppUpdater with AppLogger {
   static const _platform = MethodChannel('com.hiddify.app/platform');
 
-  CancelToken? _cancel;
+  NativeCancelToken? _cancel;
   AppLifecycleListener? _resumeListener;
 
   @override
@@ -94,7 +93,7 @@ class AppUpdater extends _$AppUpdater with AppLogger {
       await _install(kind, file);
       return true;
     } catch (error, stackTrace) {
-      if (error is DioException && CancelToken.isCancel(error)) {
+      if (NativeCancelToken.isCancel(error)) {
         state = const AppUpdaterIdle();
         return true;
       }
@@ -152,10 +151,10 @@ class AppUpdater extends _$AppUpdater with AppLogger {
     await directory.create(recursive: true);
     final file = File(p.join(directory.path, asset.name));
     final client = ref.read(httpClientProvider);
-    _cancel = CancelToken();
+    _cancel = NativeCancelToken();
 
     // Production path: single-pass Rust streaming download + on-the-fly SHA-256 verification.
-    if (client.runtimeType == DioHttpClient) {
+    if (client.runtimeType == NativeHttpClient) {
       final url = asset.url;
       final destPath = file.path;
       final expectedSize = asset.size;

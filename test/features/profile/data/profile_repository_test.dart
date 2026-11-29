@@ -1,10 +1,10 @@
 import 'dart:io';
 
-import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:hiddify/core/db/db.dart';
+import 'package:hiddify/core/http_client/native_http_client.dart';
 import 'package:hiddify/features/profile/data/profile_data_mapper.dart';
 import 'package:hiddify/features/profile/data/profile_data_source.dart';
 import 'package:hiddify/features/profile/data/profile_parser.dart';
@@ -29,7 +29,7 @@ class _FakeParser implements ProfileParser {
     required String url,
     required String tempFilePath,
     required UserOverride? userOverride,
-    CancelToken? cancelToken,
+    NativeCancelToken? cancelToken,
     DownloadRetryCallback? onRetry,
   }) => _download(tempFilePath);
 
@@ -37,7 +37,7 @@ class _FakeParser implements ProfileParser {
   TaskEither<ProfileFailure, ProfileEntriesCompanion> updateRemote({
     required RemoteProfileEntity rp,
     required String tempFilePath,
-    CancelToken? cancelToken,
+    NativeCancelToken? cancelToken,
     DownloadRetryCallback? onRetry,
   }) => _download(tempFilePath);
 

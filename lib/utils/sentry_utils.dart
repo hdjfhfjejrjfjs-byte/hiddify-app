@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dio/dio.dart';
+import 'package:hiddify/core/http_client/native_http_client.dart';
 import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/features/proxy/model/proxy_failure.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -14,7 +14,7 @@ FutureOr<SentryEvent?> sentryBeforeSend(SentryEvent event, {Hint? hint}) {
 bool canSendEvent(dynamic throwable) {
   return switch (throwable) {
     UnexpectedFailure(:final error) => canSendEvent(error),
-    DioException _ => false,
+    NativeHttpException _ => false,
     SocketException _ => false,
     UnknownIp _ => false,
     HttpException _ => false,

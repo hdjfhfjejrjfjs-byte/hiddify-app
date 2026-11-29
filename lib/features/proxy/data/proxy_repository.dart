@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'dart:isolate';
 
-import 'package:dio/dio.dart';
 import 'package:fpdart/fpdart.dart';
-import 'package:hiddify/core/http_client/dio_http_client.dart';
+import 'package:hiddify/core/http_client/native_http_client.dart';
 import 'package:hiddify/core/rust/hiddify_rust.dart';
 import 'package:hiddify/core/utils/exception_handler.dart';
 import 'package:hiddify/features/proxy/model/ip_info_entity.dart';
@@ -15,7 +14,7 @@ import 'package:hiddify/utils/custom_loggers.dart';
 abstract interface class ProxyRepository {
   Stream<Either<ProxyFailure, OutboundGroup?>> watchProxies();
   Stream<Either<ProxyFailure, OutboundGroupList>> watchActiveProxies();
-  TaskEither<ProxyFailure, IpInfo> getCurrentIpInfo(CancelToken cancelToken, {String? customIpInfoUrl});
+  TaskEither<ProxyFailure, IpInfo> getCurrentIpInfo(NativeCancelToken cancelToken, {String? customIpInfoUrl});
   TaskEither<ProxyFailure, Unit> selectProxy(String groupTag, String outboundTag);
   TaskEither<ProxyFailure, Unit> urlTest(String groupTag);
 
@@ -34,7 +33,7 @@ class ProxyRepositoryImpl with ExceptionHandler, InfraLogger implements ProxyRep
   ProxyRepositoryImpl({required this.singbox, required this.client});
 
   final HiddifyCoreService singbox;
-  final DioHttpClient client;
+  final NativeHttpClient client;
 
   @override
   Stream<Either<ProxyFailure, OutboundGroup?>> watchProxies() {
@@ -109,7 +108,7 @@ class ProxyRepositoryImpl with ExceptionHandler, InfraLogger implements ProxyRep
   }
 
   @override
-  TaskEither<ProxyFailure, IpInfo> getCurrentIpInfo(CancelToken cancelToken, {String? customIpInfoUrl}) {
+  TaskEither<ProxyFailure, IpInfo> getCurrentIpInfo(NativeCancelToken cancelToken, {String? customIpInfoUrl}) {
     return TaskEither.tryCatch(() async {
       final taskId = hiddifyRust.require(hiddifyRust.createTask(), 'createTask');
       if (cancelToken.isCancelled) {

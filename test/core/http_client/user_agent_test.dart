@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hiddify/core/http_client/dio_http_client.dart';
+import 'package:hiddify/core/http_client/native_http_client.dart';
 
 const _appAgent = 'HiddifyNext/9.9.9 (android) like ClashMeta v2ray sing-box';
 
@@ -32,7 +32,8 @@ void main() {
 
   tearDown(() => server.close(force: true));
 
-  DioHttpClient client() => DioHttpClient(timeout: const Duration(seconds: 5), userAgent: _appAgent, debug: false);
+  NativeHttpClient client() =>
+      NativeHttpClient(timeout: const Duration(seconds: 5), userAgent: _appAgent, debug: false);
 
   test('a request without a user agent of its own carries the app one', () async {
     await client().get('$base/plain');

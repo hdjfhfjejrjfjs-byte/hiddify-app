@@ -1,11 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hiddify/core/http_client/dio_http_client.dart';
 import 'package:hiddify/core/http_client/http_client_provider.dart';
+import 'package:hiddify/core/http_client/native_http_client.dart';
 import 'package:hiddify/features/app_update/data/github_release_parser.dart';
 import 'package:hiddify/features/app_update/model/install_kind.dart';
 import 'package:hiddify/features/app_update/model/remote_version_entity.dart';
@@ -144,26 +143,26 @@ class _Paths extends PathProviderPlatform {
   Future<String?> getTemporaryPath() async => path;
 }
 
-class _DownloadClient extends DioHttpClient {
+class _DownloadClient extends NativeHttpClient {
   _DownloadClient() : super(timeout: const Duration(seconds: 1), userAgent: 'regression-test', debug: false);
   String payload = _payload;
   int downloads = 0;
 
   @override
-  Future<Response> download(
+  Future<NativeHttpResponse<void>> download(
     String url,
     String path, {
-    CancelToken? cancelToken,
+    NativeCancelToken? cancelToken,
     String? userAgent,
     ({String username, String password})? credentials,
     bool proxyOnly = false,
-    ProgressCallback? onReceiveProgress,
+    NativeProgressCallback? onReceiveProgress,
     bool retry = true,
   }) async {
     downloads++;
     final bytes = utf8.encode(payload);
     await File(path).writeAsBytes(bytes);
     onReceiveProgress?.call(bytes.length, bytes.length);
-    return Response(requestOptions: RequestOptions(path: url), statusCode: 200);
+    return const NativeHttpResponse<void>(statusCode: 200, data: null);
   }
 }

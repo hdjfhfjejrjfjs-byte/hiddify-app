@@ -293,6 +293,11 @@ int64_t hiddify_net_process_cpu_time_us(void);
 char *hiddify_net_register_url_protocol_json(const char *request_json);
 char *hiddify_net_unregister_url_protocol_json(const char *scheme);
 
+/* Phase 9 (C-ABI v9): General-Purpose Rust HTTP Client (`DioHttpClient` replacement) */
+int32_t hiddify_net_is_port_open(const char *host, uint16_t port, int32_t timeout_ms);
+char *hiddify_net_http_get_json(const char *request_json);
+char *hiddify_net_http_download_json(const char *request_json);
+
 #ifdef __cplusplus
 }
 #endif

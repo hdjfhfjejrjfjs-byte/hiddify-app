@@ -149,6 +149,19 @@ pub fn fetch_url_ext(
     cancel_task_id: u64,
     custom_roots: Option<Arc<RootCertStore>>,
 ) -> Result<FetchUrlOutcome, String> {
+    fetch_url_with_auth(req, proxy, fallback_direct, cancel_task_id, custom_roots, None)
+}
+
+/// Extended `fetch_url` that also accepts an optional HTTP `Authorization` header value
+/// (preserved on same-origin redirects and stripped across cross-origin redirects).
+pub fn fetch_url_with_auth(
+    req: &FetchUrlRequest,
+    proxy: Option<&LocalHttpProxySpec>,
+    fallback_direct: bool,
+    cancel_task_id: u64,
+    custom_roots: Option<Arc<RootCertStore>>,
+    authorization: Option<&str>,
+) -> Result<FetchUrlOutcome, String> {
     if is_cancelled(cancel_task_id) {
         return Err("cancelled".to_string());
     }
@@ -166,14 +179,20 @@ pub fn fetch_url_ext(
     let deadline = Instant::now() + timeout;
     let tls_config = build_tls_config(custom_roots)?;
 
+    let initial_host = initial.host_str().map(str::to_ascii_lowercase);
+    let initial_port = initial.port_or_known_default();
     let mut current_url = initial;
     for _hop in 0..=MAX_REDIRECTS {
         if is_cancelled(cancel_task_id) {
             return Err("cancelled".to_string());
         }
+        let same_origin = current_url.host_str().map(str::to_ascii_lowercase) == initial_host
+            && current_url.port_or_known_default() == initial_port;
+        let hop_auth = if same_origin { authorization } else { None };
         match round_trip_with_proxy(
             &current_url,
             &req.user_agent,
+            hop_auth,
             deadline,
             &tls_config,
             proxy,
@@ -281,6 +300,7 @@ fn dial_tcp(addrs: &[SocketAddr], deadline: Instant) -> Result<TcpStream, StageE
 fn round_trip_with_proxy(
     url: &Url,
     user_agent: &str,
+    authorization: Option<&str>,
     deadline: Instant,
     tls_config: &Arc<ClientConfig>,
     proxy: Option<&LocalHttpProxySpec>,
@@ -291,7 +311,7 @@ fn round_trip_with_proxy(
         return Err(StageError::Cancelled);
     }
     if let Some(p) = proxy.filter(|p| p.is_enabled()) {
-        match round_trip_via_http_proxy(url, user_agent, deadline, tls_config, p, cancel_task_id) {
+        match round_trip_via_http_proxy(url, user_agent, authorization, deadline, tls_config, p, cancel_task_id) {
             Ok(res) => return Ok(res),
             Err(StageError::Cancelled) => return Err(StageError::Cancelled),
             Err(_proxy_err) if fallback_direct => {
@@ -300,12 +320,13 @@ fn round_trip_with_proxy(
             Err(e) => return Err(e),
         }
     }
-    round_trip_once(url, user_agent, deadline, tls_config, cancel_task_id)
+    round_trip_once(url, user_agent, authorization, deadline, tls_config, cancel_task_id)
 }
 
 fn round_trip_via_http_proxy(
     url: &Url,
     user_agent: &str,
+    authorization: Option<&str>,
     deadline: Instant,
     tls_config: &Arc<ClientConfig>,
     proxy: &LocalHttpProxySpec,
@@ -342,6 +363,7 @@ fn round_trip_via_http_proxy(
             &authority,
             &path_and_query,
             user_agent,
+            authorization,
             deadline,
             tls_config,
             cancel_task_id,
@@ -356,6 +378,7 @@ fn round_trip_via_http_proxy(
         &authority,
         url.as_str(),
         user_agent,
+        authorization,
         proxy.proxy_authorization_header().as_deref(),
         deadline,
         cancel_task_id,
@@ -365,6 +388,7 @@ fn round_trip_via_http_proxy(
 fn round_trip_once(
     url: &Url,
     user_agent: &str,
+    authorization: Option<&str>,
     deadline: Instant,
     tls_config: &Arc<ClientConfig>,
     cancel_task_id: u64,
@@ -407,6 +431,7 @@ fn round_trip_once(
             &authority,
             &path_and_query,
             user_agent,
+            authorization,
             deadline,
             tls_config,
             cancel_task_id,
@@ -418,6 +443,7 @@ fn round_trip_once(
         &authority,
         &path_and_query,
         user_agent,
+        authorization,
         None,
         deadline,
         cancel_task_id,
@@ -430,6 +456,7 @@ fn finish_tls_round_trip(
     authority: &str,
     path_and_query: &str,
     user_agent: &str,
+    authorization: Option<&str>,
     deadline: Instant,
     tls_config: &Arc<ClientConfig>,
     cancel_task_id: u64,
@@ -467,6 +494,7 @@ fn finish_tls_round_trip(
             authority,
             path_and_query,
             user_agent,
+            authorization,
             deadline,
         );
     }
@@ -475,6 +503,7 @@ fn finish_tls_round_trip(
         authority,
         path_and_query,
         user_agent,
+        authorization,
         None,
         deadline,
         cancel_task_id,
@@ -514,6 +543,7 @@ fn exchange_http11_ext<S: Read + Write>(
     authority: &str,
     request_target: &str,
     user_agent: &str,
+    authorization: Option<&str>,
     proxy_auth: Option<&str>,
     deadline: Instant,
     cancel_task_id: u64,
@@ -527,6 +557,9 @@ fn exchange_http11_ext<S: Read + Write>(
     req_buf.push_str(&format!("Host: {authority}\r\n"));
     if !user_agent.is_empty() {
         req_buf.push_str(&format!("User-Agent: {user_agent}\r\n"));
+    }
+    if let Some(auth) = authorization {
+        req_buf.push_str(&format!("Authorization: {auth}\r\n"));
     }
     if let Some(auth) = proxy_auth {
         req_buf.push_str(&format!("Proxy-Authorization: {auth}\r\n"));
@@ -702,6 +735,7 @@ fn exchange_h2<S: Read + Write>(
     authority: &str,
     path_and_query: &str,
     user_agent: &str,
+    authorization: Option<&str>,
     deadline: Instant,
 ) -> Result<(i32, Vec<FetchHttpHeader>, Vec<u8>), StageError> {
     let _ = remaining_timeout(deadline)?;
@@ -720,6 +754,9 @@ fn exchange_h2<S: Read + Write>(
     encode_hpack_literal(&mut hpack, ":authority", authority);
     if !user_agent.is_empty() {
         encode_hpack_literal(&mut hpack, "user-agent", user_agent);
+    }
+    if let Some(auth) = authorization {
+        encode_hpack_literal(&mut hpack, "authorization", auth);
     }
     encode_hpack_literal(&mut hpack, "accept", "*/*");
     encode_hpack_literal(&mut hpack, "accept-language", "en-US,en;q=0.9");

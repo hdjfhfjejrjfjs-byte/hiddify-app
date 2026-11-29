@@ -316,4 +316,7 @@ class HiddifyRustNative {
     List<String>? arguments,
   }) => null;
   ({bool ok, bool skipped, String? error})? unregisterUrlProtocol(String scheme) => null;
+  bool? isPortOpen({required String host, required int port, int timeoutMs = 5000}) => null;
+  Map<String, dynamic>? httpGet(Map<String, dynamic> request) => null;
+  Map<String, dynamic>? httpDownload(Map<String, dynamic> request) => null;
 }

@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:dio/dio.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:hiddify/core/haptic/haptic_service.dart';
 import 'package:hiddify/core/http_client/http_client_provider.dart';
+import 'package:hiddify/core/http_client/native_http_client.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
@@ -85,7 +85,7 @@ class AddProfileNotifier extends _$AddProfileNotifier with AppLogger {
   }
 
   ProfileRepository get _profilesRepo => ref.read(profileRepositoryProvider).requireValue;
-  CancelToken? _cancelToken;
+  NativeCancelToken? _cancelToken;
 
   /// Shows the failed attempt in the sheet until the next one ends.
   void _onRetry(ProfileDownloadFailure failure, int next, int of) =>
@@ -103,7 +103,7 @@ class AddProfileNotifier extends _$AddProfileNotifier with AppLogger {
         task = _profilesRepo.upsertRemote(
           rs.url,
           userOverride: rs.name.isNotEmpty ? UserOverride(name: rs.name) : null,
-          cancelToken: _cancelToken = CancelToken(),
+          cancelToken: _cancelToken = NativeCancelToken(),
           activate: true,
           onRetry: _onRetry,
         );

@@ -2,10 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
 
-import 'package:dio/dio.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:hiddify/core/db/db.dart';
-import 'package:hiddify/core/http_client/dio_http_client.dart';
+import 'package:hiddify/core/http_client/native_http_client.dart';
 import 'package:hiddify/core/rust/hiddify_rust.dart';
 import 'package:hiddify/features/profile/data/profile_data_mapper.dart';
 import 'package:hiddify/features/profile/model/download_problem.dart';
@@ -56,19 +55,19 @@ class ProfileParser with InfraLogger {
     'keep-top',
   ];
 
-  final DioHttpClient _httpClient;
+  final NativeHttpClient _httpClient;
   final CoreFetch? _coreFetch;
   final bool _useRustCoreDirect;
 
   /// Production constructor: executes Chrome-TLS direct download, proxy/direct fallback,
   /// 4-way concurrent inner-link expansion, header extraction, and single-pass file write in Rust.
-  ProfileParser.native({required DioHttpClient httpClient})
+  ProfileParser.native({required NativeHttpClient httpClient})
     : _httpClient = httpClient,
       _coreFetch = null,
       _useRustCoreDirect = true;
 
   /// Test-compatible constructor supporting optional [coreFetch] mock injection.
-  ProfileParser({required DioHttpClient httpClient, CoreFetch? coreFetch})
+  ProfileParser({required NativeHttpClient httpClient, CoreFetch? coreFetch})
     : _httpClient = httpClient,
       _coreFetch = coreFetch,
       _useRustCoreDirect = false;
@@ -114,60 +113,62 @@ class ProfileParser with InfraLogger {
     required String url,
     required String tempFilePath,
     required UserOverride? userOverride,
-    CancelToken? cancelToken,
+    NativeCancelToken? cancelToken,
     DownloadRetryCallback? onRetry,
-  }) => _runRemotePipeline(
-    url: url,
-    tempFilePath: tempFilePath,
-    userOverride: userOverride,
-    cancelToken: cancelToken,
-    onRetry: onRetry,
-  ).flatMap(
-    (resolved) => Either.tryCatch(
-      () => ProfileEntity.remote(
-        id: id,
-        active: true,
-        name: resolved.name,
+  }) =>
+      _runRemotePipeline(
         url: url,
-        lastUpdate: DateTime.now(),
-        options: resolved.options,
-        subInfo: resolved.subInfo,
-        webPageUrl: resolved.webPageUrl,
-        supportUrl: resolved.supportUrl,
+        tempFilePath: tempFilePath,
         userOverride: userOverride,
-        populatedHeaders: resolved.populatedHeaders,
-      ).toInsertEntry(),
-      ProfileFailure.unexpected,
-    ).toTaskEither(),
-  );
-
-  TaskEither<ProfileFailure, ProfileEntriesCompanion> updateRemote({
-    required RemoteProfileEntity rp,
-    required String tempFilePath,
-    CancelToken? cancelToken,
-    DownloadRetryCallback? onRetry,
-  }) => _runRemotePipeline(
-    url: rp.url,
-    tempFilePath: tempFilePath,
-    userOverride: rp.userOverride,
-    cancelToken: cancelToken,
-    onRetry: onRetry,
-  ).flatMap(
-    (resolved) => Either.tryCatch(
-      () => rp
-          .copyWith(
+        cancelToken: cancelToken,
+        onRetry: onRetry,
+      ).flatMap(
+        (resolved) => Either.tryCatch(
+          () => ProfileEntity.remote(
+            id: id,
+            active: true,
             name: resolved.name,
+            url: url,
             lastUpdate: DateTime.now(),
             options: resolved.options,
             subInfo: resolved.subInfo,
             webPageUrl: resolved.webPageUrl,
             supportUrl: resolved.supportUrl,
+            userOverride: userOverride,
             populatedHeaders: resolved.populatedHeaders,
-          )
-          .toUpdateEntry(),
-      ProfileFailure.unexpected,
-    ).toTaskEither(),
-  );
+          ).toInsertEntry(),
+          ProfileFailure.unexpected,
+        ).toTaskEither(),
+      );
+
+  TaskEither<ProfileFailure, ProfileEntriesCompanion> updateRemote({
+    required RemoteProfileEntity rp,
+    required String tempFilePath,
+    NativeCancelToken? cancelToken,
+    DownloadRetryCallback? onRetry,
+  }) =>
+      _runRemotePipeline(
+        url: rp.url,
+        tempFilePath: tempFilePath,
+        userOverride: rp.userOverride,
+        cancelToken: cancelToken,
+        onRetry: onRetry,
+      ).flatMap(
+        (resolved) => Either.tryCatch(
+          () => rp
+              .copyWith(
+                name: resolved.name,
+                lastUpdate: DateTime.now(),
+                options: resolved.options,
+                subInfo: resolved.subInfo,
+                webPageUrl: resolved.webPageUrl,
+                supportUrl: resolved.supportUrl,
+                populatedHeaders: resolved.populatedHeaders,
+              )
+              .toUpdateEntry(),
+          ProfileFailure.unexpected,
+        ).toTaskEither(),
+      );
 
   Either<ProfileFailure, ProfileEntriesCompanion> offlineUpdate({
     required ProfileEntity profile,
@@ -190,10 +191,10 @@ class ProfileParser with InfraLogger {
     required String url,
     required String tempFilePath,
     required UserOverride? userOverride,
-    CancelToken? cancelToken,
+    NativeCancelToken? cancelToken,
     DownloadRetryCallback? onRetry,
   }) => TaskEither.tryCatch(() async {
-    final token = cancelToken ?? CancelToken();
+    final token = cancelToken ?? NativeCancelToken();
     for (var attempt = 1; ; attempt++) {
       try {
         return await _runRemoteAttemptOnce(
@@ -215,7 +216,7 @@ class ProfileParser with InfraLogger {
     required String url,
     required String tempFilePath,
     required UserOverride? userOverride,
-    required CancelToken token,
+    required NativeCancelToken token,
   }) async {
     if (token.isCancelled) throw _cancelled;
     final link = url.trim();
@@ -268,11 +269,7 @@ class ProfileParser with InfraLogger {
           }
         } catch (err) {
           if (token.isCancelled || err is ProfileCancelByUserFailure) throw _cancelled;
-          priorCoreFailure = {
-            'problemIndex': null,
-            'statusCode': null,
-            'detail': 'core: unavailable',
-          };
+          priorCoreFailure = {'problemIndex': null, 'statusCode': null, 'detail': 'core: unavailable'};
           loggy.debug('core download of the profile failed: $err');
         }
       }
@@ -327,7 +324,9 @@ class ProfileParser with InfraLogger {
             upload: (sub['upload'] as num).toInt(),
             download: (sub['download'] as num).toInt(),
             total: (sub['total'] as num).toInt(),
-            expire: DateTime.fromMillisecondsSinceEpoch(((sub['expire_secs'] ?? sub['expireSecs']) as num).toInt() * 1000),
+            expire: DateTime.fromMillisecondsSinceEpoch(
+              ((sub['expire_secs'] ?? sub['expireSecs']) as num).toInt() * 1000,
+            ),
           );
         }
         return _ResolvedMeta(
@@ -353,7 +352,7 @@ class ProfileParser with InfraLogger {
   }
 
   /// Replaces every subscription link line in [text] with the content it points to via native Rust.
-  Future<String> expandLinks(String text, CancelToken cancelToken) async {
+  Future<String> expandLinks(String text, NativeCancelToken cancelToken) async {
     if (cancelToken.isCancelled) throw _innerCancelled;
     final userAgent = _httpClient.userAgent;
     final proxyPort = _httpClient.port;
@@ -365,11 +364,9 @@ class ProfileParser with InfraLogger {
         () => hiddifyRust.require(
           hiddifyRust.expandLinksNative(
             text: text,
-            decodeBase64First: false,
             userAgent: userAgent,
             proxyPort: proxyPort,
             proxySecret: proxySecret,
-            timeoutMs: 15000,
             cancelTaskId: taskId,
           ),
           'expandLinksNative',

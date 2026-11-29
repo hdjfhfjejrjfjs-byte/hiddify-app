@@ -1,6 +1,3 @@
-import 'dart:io';
-
-import 'package:dio/dio.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/rust/hiddify_rust.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
@@ -52,8 +49,7 @@ enum DownloadProblem {
   unknown;
 
   /// Whether trying again may help: not when the server said no, or its certificate is wrong.
-  bool get mayPass =>
-      hiddifyRust.require(hiddifyRust.downloadProblemMeta(index, null), 'downloadProblemMeta').mayPass;
+  bool get mayPass => hiddifyRust.require(hiddifyRust.downloadProblemMeta(index, null), 'downloadProblemMeta').mayPass;
 
   static DownloadProblem ofStatus(int code) =>
       values[hiddifyRust.require(hiddifyRust.downloadProblemOfStatus(code), 'downloadProblemOfStatus')];
@@ -65,36 +61,6 @@ enum DownloadProblem {
       'downloadProblemOfCore',
     );
     return idx < 0 ? null : values[idx];
-  }
-
-  static DownloadProblem ofDio(DioException err) {
-    final cause = err.error;
-    final idx = hiddifyRust.require(
-      hiddifyRust.downloadProblemClassifyDio(
-        statusCode: err.response?.statusCode,
-        dioType: err.type.name,
-        isCertExc: cause is CertificateException,
-        isTlsExc: cause is HandshakeException || cause is TlsException,
-        text: '${cause ?? ''} ${err.message ?? ''}',
-      ),
-      'downloadProblemClassifyDio',
-    );
-    return values[idx];
-  }
-
-  /// The technical words for a failed download here, without its URL, which carries the user's token.
-  static String detailOfDio(DioException err) {
-    if (err.response?.statusCode case final code?) return 'HTTP $code';
-    return switch (err.error) {
-      final OSError e => '${e.message} (errno ${e.errorCode})',
-      final SocketException e => [
-        e.message,
-        if (e.osError case final os?) '${os.message} (errno ${os.errorCode})',
-      ].join(': '),
-      final TlsException e => [e.type, e.message, if (e.osError case final os?) os.message].join(': '),
-      final Object e => e.toString(),
-      null => err.type.name,
-    };
   }
 
   /// One problem for both downloads that failed: the one that tells the most.
@@ -117,8 +83,10 @@ enum DownloadProblem {
       hiddifyRust.require(hiddifyRust.downloadProblemMeta(index, null), 'downloadProblemMeta').failedStop;
 
   /// Whose side the problem is on, for the user to know who can fix it.
-  DownloadProblemSide get side => DownloadProblemSide
-      .values[hiddifyRust.require(hiddifyRust.downloadProblemMeta(index, null), 'downloadProblemMeta').side];
+  DownloadProblemSide get side =>
+      DownloadProblemSide.values[hiddifyRust
+          .require(hiddifyRust.downloadProblemMeta(index, null), 'downloadProblemMeta')
+          .side];
 
   /// The words for the user: a title, what happened, and what to try. [code] is the HTTP status.
   ({String title, String why, List<String> tips}) text(TranslationsEn t, {int? code}) {
