@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:basic_utils/basic_utils.dart';
 import 'package:grpc/grpc.dart';
 import 'package:hiddify/core/rust/hiddify_rust.dart';
 
@@ -30,41 +29,13 @@ class MTLSChannelCredentials extends ChannelCredentials {
   /// via `add_grpc_client_public_key` before connecting.
   final String clientCertificatePem;
 
-  factory MTLSChannelCredentials({
-    required Uint8List serverCertificatePem,
-    required AsymmetricKeyPair<PublicKey, PrivateKey> clientKey,
-  }) {
-    final String privateKeyPem;
-    final String clientCertPem;
-    if (clientKey.privateKey is RSAPrivateKey && clientKey.publicKey is RSAPublicKey) {
-      final priv = clientKey.privateKey as RSAPrivateKey;
-      final pub = clientKey.publicKey as RSAPublicKey;
-      privateKeyPem = CryptoUtils.encodeRSAPrivateKeyToPem(priv);
-      final csr = X509Utils.generateRsaCsrPem({'CN': 'HiddifyClient'}, priv, pub);
-      clientCertPem = X509Utils.generateSelfSignedCertificate(
-        priv,
-        csr,
-        3650,
-        extKeyUsage: [ExtendedKeyUsage.CLIENT_AUTH],
-      );
-    } else if (clientKey.privateKey is ECPrivateKey && clientKey.publicKey is ECPublicKey) {
-      final priv = clientKey.privateKey as ECPrivateKey;
-      final pub = clientKey.publicKey as ECPublicKey;
-      privateKeyPem = CryptoUtils.encodeEcPrivateKeyToPem(priv);
-      final csr = X509Utils.generateEccCsrPem({'CN': 'HiddifyClient'}, priv, pub);
-      clientCertPem = X509Utils.generateSelfSignedCertificate(
-        priv,
-        csr,
-        3650,
-        extKeyUsage: [ExtendedKeyUsage.CLIENT_AUTH],
-      );
-    } else {
-      throw ArgumentError('Unsupported private key type.');
-    }
+  /// Generates a fresh RSA-2048 client identity via Rust (`hiddify-crypto`) and builds pinned mTLS credentials.
+  factory MTLSChannelCredentials.generate({required Uint8List serverCertificatePem}) {
+    final identity = hiddifyRust.require(hiddifyRust.generateIdentity(), 'generateIdentity');
     return MTLSChannelCredentials.fromPem(
       serverCertificatePem: serverCertificatePem,
-      clientCertificatePem: clientCertPem,
-      clientPrivateKeyPem: privateKeyPem,
+      clientCertificatePem: identity.certificatePem,
+      clientPrivateKeyPem: identity.privateKeyPem,
     );
   }
 

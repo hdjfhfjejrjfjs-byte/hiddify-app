@@ -1,13 +1,14 @@
+import 'dart:isolate';
+
 import 'package:fpdart/fpdart.dart';
 import 'package:hiddify/core/http_client/dio_http_client.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/model/environment.dart';
+import 'package:hiddify/core/rust/hiddify_rust.dart';
 import 'package:hiddify/core/utils/exception_handler.dart';
-import 'package:hiddify/features/app_update/data/github_release_parser.dart';
 import 'package:hiddify/features/app_update/model/app_update_failure.dart';
 import 'package:hiddify/features/app_update/model/remote_version_entity.dart';
 import 'package:hiddify/utils/utils.dart';
-import 'package:version/version.dart';
 
 abstract interface class AppUpdateRepository {
   TaskEither<AppUpdateFailure, RemoteVersionEntity> getLatestVersion({
@@ -30,23 +31,48 @@ class AppUpdateRepositoryImpl with ExceptionHandler, InfraLogger implements AppU
       if (!release.allowCustomUpdateChecker) {
         throw Exception("custom update checkers are not supported");
       }
-      final response = await httpClient.get<List>(Constants.githubReleasesApiUrl);
-      if (response.statusCode != 200 || response.data == null) {
-        loggy.warning("failed to fetch latest version info");
+      final request = <String, dynamic>{
+        'url': Constants.githubReleasesApiUrl,
+        'includePreReleases': includePreReleases,
+        'userAgent': httpClient.userAgent,
+        'proxyPort': httpClient.port,
+        'proxySecret': httpClient.secret,
+        'timeoutMs': 15000,
+      };
+      final outcome = await Isolate.run(
+        () => hiddifyRust.require(hiddifyRust.fetchLatestRelease(request), 'fetchLatestRelease'),
+      );
+      if (outcome['ok'] != true || outcome['release'] is! Map<String, dynamic>) {
+        loggy.warning("failed to fetch latest version info: ${outcome['error']}");
         return left(const AppUpdateFailure.unexpected());
       }
-
-      final releases = [
-        for (final json in response.data!)
-          if (GithubReleaseParser.parse((json as Map).cast<String, dynamic>()) case final parsed?)
-            if (includePreReleases || !parsed.preRelease) parsed,
-      ];
-      if (releases.isEmpty) return left(const AppUpdateFailure.unexpected());
-      // the newest by version, not by the order GitHub lists them in
-      final latest = releases.reduce((a, b) => _version(b) > _version(a) ? b : a);
-      return right(latest);
+      return right(_releaseFromRust(outcome['release'] as Map<String, dynamic>));
     }, AppUpdateFailure.unexpected);
   }
 
-  static Version _version(RemoteVersionEntity release) => Version.parse(release.version);
+  static RemoteVersionEntity _releaseFromRust(Map<String, dynamic> json) {
+    final rawAssets = json['assets'] as List<dynamic>? ?? const [];
+    final assets = [
+      for (final item in rawAssets)
+        if (item is Map<String, dynamic>)
+          ReleaseAsset(
+            name: item['name'] as String,
+            url: item['url'] as String,
+            size: ((item['size'] ?? 0) as num).toInt(),
+            digest: item['digest'] as String?,
+          ),
+    ];
+    final flavorName = json['flavor'] as String? ?? Environment.prod.name;
+    return RemoteVersionEntity(
+      version: json['version'] as String,
+      buildNumber: (json['buildNumber'] as String?) ?? '',
+      releaseTag: json['releaseTag'] as String,
+      preRelease: (json['preRelease'] as bool?) ?? false,
+      url: json['url'] as String,
+      publishedAt: DateTime.parse(json['publishedAt'] as String),
+      flavor: flavorName == Environment.dev.name ? Environment.dev : Environment.prod,
+      assets: assets,
+      changelog: json['changelog'] as String?,
+    );
+  }
 }

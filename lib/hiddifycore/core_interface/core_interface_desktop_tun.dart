@@ -253,11 +253,7 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
   }) async {
     final workingDirectory = _workingDirectory;
     if (workingDirectory == null) throw StateError('Set up the core before starting VPN mode.');
-    final snapshot = await snapshotVpnConfiguration(path, workingDirectory);
-    final resources = <String, List<int>>{};
-    for (final entry in snapshot.$2.entries) {
-      resources[entry.key] = entry.value;
-    }
+    final workingDirPath = workingDirectory.path;
 
     final settingsStr = jsonEncode(options.toJson());
     final cliPath = _cliPath;
@@ -268,10 +264,10 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
     final rawEvents = await Isolate.run(
       () => hiddifyRust.require(
         hiddifyRust.ensureAdminBgService(
-          configContent: snapshot.$1,
+          configPath: path,
+          workingDir: workingDirPath,
           configName: name,
           settingsJson: settingsStr,
-          resources: resources,
           disableMemoryLimit: disableMemoryLimit,
           ownerPid: currentPid,
           cliPath: cliPath,
@@ -281,6 +277,15 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
         'ensureAdminBgService',
       ),
     );
+    if (rawEvents.length == 1 && rawEvents.first.message.startsWith('SNAPSHOT_ERR:')) {
+      final rest = rawEvents.first.message.substring('SNAPSHOT_ERR:'.length);
+      final sep = rest.indexOf(':');
+      final kind = sep >= 0 ? rest.substring(0, sep) : '';
+      final msg = sep >= 0 ? rest.substring(sep + 1) : rest;
+      if (kind == 'limit_exceeded') throw StateError(msg);
+      if (kind == 'io_error') throw FileSystemException(msg, path);
+      throw FormatException(msg);
+    }
     final eventStream = Stream.fromIterable([
       for (final e in rawEvents)
         EnsureAdminBgServiceEvent(

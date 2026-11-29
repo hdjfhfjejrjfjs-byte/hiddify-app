@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:isolate';
+
 import 'package:dio/dio.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:hiddify/core/http_client/dio_http_client.dart';
+import 'package:hiddify/core/rust/hiddify_rust.dart';
 import 'package:hiddify/core/utils/exception_handler.dart';
 import 'package:hiddify/features/proxy/model/ip_info_entity.dart';
 import 'package:hiddify/features/proxy/model/proxy_failure.dart';
@@ -104,38 +108,35 @@ class ProxyRepositoryImpl with ExceptionHandler, InfraLogger implements ProxyRep
     );
   }
 
-  /// Built-in sources that currently return usable JSON. Custom `ipinfo-url`
-  /// from the active subscription is tried first when provided.
-  static final List<(String, IpInfo Function(Map<String, dynamic>))> _ipInfoSources = [
-    ('https://ipwho.is/', IpInfo.fromIpwhoIsJson),
-    ('https://api.ip.sb/geoip/', IpInfo.fromIpSbJson),
-    ('https://ipapi.co/json/', IpInfo.fromIpApiJson),
-    ('https://ipinfo.io/json', IpInfo.fromIpInfoIoJson),
-    ('https://ifconfig.co/json', IpInfo.fromIfconfigCoJson),
-  ];
-
   @override
   TaskEither<ProxyFailure, IpInfo> getCurrentIpInfo(CancelToken cancelToken, {String? customIpInfoUrl}) {
     return TaskEither.tryCatch(() async {
-      Object? error;
-      final sources = <(String, IpInfo Function(Map<String, dynamic>))>[
-        if (customIpInfoUrl case final url? when url.trim().isNotEmpty) (url.trim(), IpInfo.parseFlexible),
-        ..._ipInfoSources,
-      ];
-      for (final (url, parse) in sources) {
-        try {
-          loggy.debug("getting current ip info using [$url]");
-          final response = await client.get<Map<String, dynamic>>(url, cancelToken: cancelToken, proxyOnly: true);
-          if (response.statusCode == 200 && response.data != null) {
-            return parse(response.data!);
-          }
-        } catch (e, s) {
-          loggy.debug("failed getting ip info using [$url]", e, s);
-          error = e;
-          continue;
-        }
+      final taskId = hiddifyRust.require(hiddifyRust.createTask(), 'createTask');
+      if (cancelToken.isCancelled) {
+        hiddifyRust.cancelTask(taskId);
+      } else {
+        unawaited(cancelToken.whenCancel.then((_) => hiddifyRust.cancelTask(taskId)));
       }
-      throw UnableToRetrieveIp(error, StackTrace.current);
+      final request = <String, dynamic>{
+        if (customIpInfoUrl != null && customIpInfoUrl.trim().isNotEmpty) 'customUrl': customIpInfoUrl.trim(),
+        'userAgent': client.userAgent,
+        'proxyPort': client.port,
+        'proxySecret': client.secret,
+        'proxyOnly': true,
+        'timeoutMs': 15000,
+        'cancelTaskId': taskId,
+      };
+      try {
+        final outcome = await Isolate.run(
+          () => hiddifyRust.require(hiddifyRust.lookupIpInfo(request), 'lookupIpInfo'),
+        );
+        if (outcome['ok'] == true && outcome['info'] is Map<String, dynamic>) {
+          return IpInfo.fromRustMap(outcome['info'] as Map<String, dynamic>);
+        }
+        throw UnableToRetrieveIp(outcome['error'], StackTrace.current);
+      } finally {
+        hiddifyRust.removeTask(taskId);
+      }
     }, ProxyUnexpectedFailure.new);
   }
 }

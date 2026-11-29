@@ -19,6 +19,8 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -107,6 +109,10 @@ pub struct NeedAdminBgServiceOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnsureAdminBgServiceRequest {
     pub config_content: String,
+    #[serde(default)]
+    pub config_path: Option<String>,
+    #[serde(default)]
+    pub working_dir: Option<String>,
     pub config_name: String,
     pub settings_json: String,
     /// Map of resource key -> base64-encoded bytes (matching Go's `map[string][]byte` JSON encoding).
@@ -550,6 +556,38 @@ pub fn ensure_admin_bg_service(
     req: &EnsureAdminBgServiceRequest,
 ) -> Vec<EnsureAdminBgServiceEvent> {
     let mut events = Vec::new();
+    let mut resolved_req: Option<EnsureAdminBgServiceRequest> = None;
+
+    if req.config_content.is_empty() {
+        if let (Some(cp), Some(wd)) = (
+            req.config_path.as_deref().filter(|s| !s.is_empty()),
+            req.working_dir.as_deref().filter(|s| !s.is_empty()),
+        ) {
+            match hiddify_config::vpn_snapshot::snapshot_vpn_configuration(
+                Path::new(cp),
+                Path::new(wd),
+            ) {
+                Ok(snap) => {
+                    let mut cloned = req.clone();
+                    cloned.config_content = snap.config_json;
+                    for (k, v) in snap.resources {
+                        cloned.resources_b64.insert(k, BASE64_STANDARD.encode(&v));
+                    }
+                    resolved_req = Some(cloned);
+                }
+                Err(err) => {
+                    events.push(EnsureAdminBgServiceEvent::new(
+                        EnsureAdminBgServiceProgress::FailedOther,
+                        format!("SNAPSHOT_ERR:{}:{}", err.kind_str(), err.message()),
+                        0,
+                    ));
+                    return events;
+                }
+            }
+        }
+    }
+    let req = resolved_req.as_ref().unwrap_or(req);
+
     if !cfg!(any(target_os = "windows", target_os = "linux")) {
         events.push(EnsureAdminBgServiceEvent::new(
             EnsureAdminBgServiceProgress::FailedOther,

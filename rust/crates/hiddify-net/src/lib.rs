@@ -16,9 +16,13 @@ pub mod core_process;
 pub mod ezytel;
 pub mod fetch_url;
 pub mod health_check;
+pub mod http_helpers;
+pub mod ip_info;
 pub mod lan_server;
 pub mod proxy_dial;
+pub mod sentry_upload;
 pub mod speedtest;
+pub mod sys_util;
 pub mod system_proxy;
 pub mod update_download;
 

@@ -14,6 +14,7 @@ use thiserror::Error;
 
 pub mod route_rules;
 pub mod sanitize;
+pub mod vpn_snapshot;
 
 pub use sanitize::sanitize_config_json;
 

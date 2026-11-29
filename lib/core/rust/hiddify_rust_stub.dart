@@ -200,10 +200,12 @@ class HiddifyRustNative {
   }) => null;
 
   List<({int progress, String message, int servicePort})>? ensureAdminBgService({
-    required String configContent,
+    String configContent = '',
+    String? configPath,
+    String? workingDir,
     required String configName,
     required String settingsJson,
-    required Map<String, List<int>> resources,
+    Map<String, List<int>> resources = const {},
     required bool disableMemoryLimit,
     required int ownerPid,
     required String cliPath,
@@ -314,4 +316,22 @@ class HiddifyRustNative {
   String? tryDecryptHencConfig(String keyB64, String valueStr) => null;
   ({String certificatePem, String privateKeyPem})? generateLoopbackCertPair() => null;
   bool? certHasLoopbackSan(String certPem) => null;
+
+  ({bool ok, String configJson, Map<String, Uint8List> resources, String? kind, String? message})?
+  snapshotVpnConfiguration({required String configPath, required String workingDir}) => null;
+  ({bool ok, String status, String eventId, int fileSize, String? error})? sendDiagnosticsToSentry(
+    Map<String, dynamic> request,
+  ) => null;
+
+  Map<String, dynamic>? parseIpInfo({required String source, required String payloadJson}) => null;
+  Map<String, dynamic>? lookupIpInfo(Map<String, dynamic> request) => null;
+  Map<String, dynamic>? fetchLatestRelease(Map<String, dynamic> request) => null;
+  Map<String, dynamic>? fetchAutoSelection(Map<String, dynamic> request) => null;
+  int? processCpuTimeUs() => null;
+  ({bool ok, bool skipped, String? error})? registerUrlProtocol({
+    required String scheme,
+    String? executable,
+    List<String>? arguments,
+  }) => null;
+  ({bool ok, bool skipped, String? error})? unregisterUrlProtocol(String scheme) => null;
 }

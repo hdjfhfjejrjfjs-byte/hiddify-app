@@ -282,6 +282,17 @@ char *hiddify_crypto_try_decrypt_henc_config(const char *key_b64, const char *va
 char *hiddify_crypto_generate_loopback_cert_pair_json(void);
 int32_t hiddify_crypto_cert_has_loopback_san(const char *cert_pem);
 
+/* Phase 8 (C-ABI v8): VPN Snapshot, Sentry Envelope, IP Geolocation, HTTP Helpers & OS Utilities */
+char *hiddify_config_snapshot_vpn_json(const char *config_path, const char *working_dir);
+char *hiddify_net_send_sentry_envelope_json(const char *request_json);
+char *hiddify_net_parse_ip_info_json(const char *source, const char *payload_json);
+char *hiddify_net_lookup_ip_info_json(const char *request_json);
+char *hiddify_net_fetch_latest_release_json(const char *request_json);
+char *hiddify_net_fetch_auto_selection_json(const char *request_json);
+int64_t hiddify_net_process_cpu_time_us(void);
+char *hiddify_net_register_url_protocol_json(const char *request_json);
+char *hiddify_net_unregister_url_protocol_json(const char *scheme);
+
 #ifdef __cplusplus
 }
 #endif

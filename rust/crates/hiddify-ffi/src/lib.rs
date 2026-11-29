@@ -19,7 +19,7 @@ use hiddify_profile::download::DownloadProblemKind;
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 
-const ABI_VERSION: u32 = 7;
+const ABI_VERSION: u32 = 8;
 
 unsafe fn cstr_to_str<'a>(ptr: *const c_char) -> Option<&'a str> {
     if ptr.is_null() {
@@ -1424,6 +1424,14 @@ pub unsafe extern "C" fn hiddify_net_ensure_admin_bg_service_json(
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string(),
+            config_path: req
+                .get("configPath")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            working_dir: req
+                .get("workingDir")
+                .and_then(Value::as_str)
+                .map(str::to_string),
             config_name: req
                 .get("configName")
                 .and_then(Value::as_str)
@@ -1896,6 +1904,144 @@ pub unsafe extern "C" fn hiddify_crypto_cert_has_loopback_san(cert_pem: *const c
     })
 }
 
+// ============================================================================
+// Phase 8 (C-ABI v8): VPN Snapshot, Sentry Envelope, IP Geolocation, HTTP Helpers & OS Utilities
+// ============================================================================
+
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_config_snapshot_vpn_json(
+    config_path: *const c_char,
+    working_dir: *const c_char,
+) -> *mut c_char {
+    use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+    use base64::Engine;
+    ffi_string(|| {
+        let cp = cstr_to_str(config_path)?;
+        let wd = cstr_to_str(working_dir)?;
+        match hiddify_config::vpn_snapshot::snapshot_vpn_configuration(Path::new(cp), Path::new(wd))
+        {
+            Ok(snap) => {
+                let mut res_b64 = Map::new();
+                for (k, v) in snap.resources {
+                    res_b64.insert(k, Value::String(BASE64_STANDARD.encode(&v)));
+                }
+                Some(
+                    json!({
+                        "ok": true,
+                        "configJson": snap.config_json,
+                        "resourcesB64": res_b64,
+                    })
+                    .to_string(),
+                )
+            }
+            Err(err) => Some(
+                json!({
+                    "ok": false,
+                    "kind": err.kind_str(),
+                    "message": err.message(),
+                })
+                .to_string(),
+            ),
+        }
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_net_send_sentry_envelope_json(
+    request_json: *const c_char,
+) -> *mut c_char {
+    use hiddify_net::sentry_upload::{send_diagnostics_to_sentry, SentryUploadRequest};
+    ffi_string(|| {
+        let req_str = cstr_to_str(request_json)?;
+        let req: SentryUploadRequest = serde_json::from_str(req_str).ok()?;
+        let outcome = send_diagnostics_to_sentry(&req);
+        serde_json::to_string(&outcome).ok()
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_net_parse_ip_info_json(
+    source: *const c_char,
+    payload_json: *const c_char,
+) -> *mut c_char {
+    ffi_string(|| {
+        let src = cstr_to_str(source)?;
+        let payload = cstr_to_str(payload_json)?;
+        match hiddify_net::ip_info::parse_ip_info_str(src, payload) {
+            Ok(info) => Some(json!({ "ok": true, "info": info }).to_string()),
+            Err(err) => Some(json!({ "ok": false, "error": err }).to_string()),
+        }
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_net_lookup_ip_info_json(
+    request_json: *const c_char,
+) -> *mut c_char {
+    use hiddify_net::ip_info::{lookup_ip_info, IpInfoLookupRequest};
+    ffi_string(|| {
+        let req_str = cstr_to_str(request_json)?;
+        let req: IpInfoLookupRequest = serde_json::from_str(req_str).ok()?;
+        let outcome = lookup_ip_info(&req);
+        serde_json::to_string(&outcome).ok()
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_net_fetch_latest_release_json(
+    request_json: *const c_char,
+) -> *mut c_char {
+    use hiddify_net::http_helpers::{fetch_latest_release, FetchLatestReleaseRequest};
+    ffi_string(|| {
+        let req_str = cstr_to_str(request_json)?;
+        let req: FetchLatestReleaseRequest = serde_json::from_str(req_str).ok()?;
+        let outcome = fetch_latest_release(&req);
+        serde_json::to_string(&outcome).ok()
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_net_fetch_auto_selection_json(
+    request_json: *const c_char,
+) -> *mut c_char {
+    use hiddify_net::http_helpers::{fetch_auto_selection, FetchAutoSelectionRequest};
+    ffi_string(|| {
+        let req_str = cstr_to_str(request_json)?;
+        let req: FetchAutoSelectionRequest = serde_json::from_str(req_str).ok()?;
+        let outcome = fetch_auto_selection(&req);
+        serde_json::to_string(&outcome).ok()
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn hiddify_net_process_cpu_time_us() -> i64 {
+    catch_unwind(|| hiddify_net::sys_util::process_cpu_time_us().unwrap_or(-1)).unwrap_or(-1)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_net_register_url_protocol_json(
+    request_json: *const c_char,
+) -> *mut c_char {
+    use hiddify_net::sys_util::{register_url_protocol, RegisterUrlProtocolRequest};
+    ffi_string(|| {
+        let req_str = cstr_to_str(request_json)?;
+        let req: RegisterUrlProtocolRequest = serde_json::from_str(req_str).ok()?;
+        let outcome = register_url_protocol(&req);
+        serde_json::to_string(&outcome).ok()
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_net_unregister_url_protocol_json(
+    scheme: *const c_char,
+) -> *mut c_char {
+    ffi_string(|| {
+        let s = cstr_to_str(scheme)?;
+        let outcome = hiddify_net::sys_util::unregister_url_protocol(s);
+        serde_json::to_string(&outcome).ok()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1903,7 +2049,7 @@ mod tests {
 
     #[test]
     fn ffi_roundtrip_and_memory_release() {
-        assert_eq!(hiddify_rust_abi_version(), 7);
+        assert_eq!(hiddify_rust_abi_version(), 8);
 
         let ip = CString::new("1.2.3.4").unwrap();
         let masked_ptr = unsafe { hiddify_net_obscure_ip(ip.as_ptr()) };
@@ -1920,5 +2066,15 @@ mod tests {
         let vless_str = unsafe { CStr::from_ptr(vless_ptr).to_str().unwrap().to_owned() };
         unsafe { hiddify_rust_free_string(vless_ptr) };
         assert!(vless_str.contains("mlkem768x25519plus"));
+
+        let src = CString::new("ipinfo").unwrap();
+        let body = CString::new(r#"{"ip":"8.8.8.8","country":"US","org":"AS15169 Google LLC"}"#).unwrap();
+        let ip_ptr = unsafe { hiddify_net_parse_ip_info_json(src.as_ptr(), body.as_ptr()) };
+        assert!(!ip_ptr.is_null());
+        let ip_str = unsafe { CStr::from_ptr(ip_ptr).to_str().unwrap().to_owned() };
+        unsafe { hiddify_rust_free_string(ip_ptr) };
+        assert!(ip_str.contains("AS15169") && ip_str.contains("Google LLC"));
+
+        assert!(hiddify_net_process_cpu_time_us() >= 0);
     }
 }

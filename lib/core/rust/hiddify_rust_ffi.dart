@@ -135,6 +135,9 @@ typedef _I32PairToStrDart = ffi.Pointer<Utf8> Function(int, int);
 typedef _NoArgBoolNative = ffi.Int32 Function();
 typedef _NoArgBoolDart = int Function();
 
+typedef _NoArgI64Native = ffi.Int64 Function();
+typedef _NoArgI64Dart = int Function();
+
 typedef _NoArgVoidNative = ffi.Void Function();
 typedef _NoArgVoidDart = void Function();
 
@@ -229,7 +232,7 @@ class HiddifyRustNative {
       try {
         final lib = candidate();
         final b = _Bindings(lib);
-        if (b.abiVersion() == 7) {
+        if (b.abiVersion() == 8) {
           return b;
         }
       } catch (_) {
@@ -1289,10 +1292,12 @@ class HiddifyRustNative {
   }
 
   List<({int progress, String message, int servicePort})>? ensureAdminBgService({
-    required String configContent,
+    String configContent = '',
+    String? configPath,
+    String? workingDir,
     required String configName,
     required String settingsJson,
-    required Map<String, List<int>> resources,
+    Map<String, List<int>> resources = const {},
     required bool disableMemoryLimit,
     required int ownerPid,
     required String cliPath,
@@ -1307,6 +1312,8 @@ class HiddifyRustNative {
     };
     final reqJson = jsonEncode({
       'configContent': configContent,
+      if (configPath != null) 'configPath': configPath,
+      if (workingDir != null) 'workingDir': workingDir,
       'configName': configName,
       'settingsJson': settingsJson,
       'resourcesB64': resourcesB64,
@@ -1820,6 +1827,141 @@ class HiddifyRustNative {
       return _toBool(b.certHasLoopbackSan(ptr));
     });
   }
+
+  // --- Phase 8 (C-ABI v8): VPN Config Resource Snapshotter & Sentry Envelope Uploader ---
+
+  ({bool ok, String configJson, Map<String, Uint8List> resources, String? kind, String? message})?
+  snapshotVpnConfiguration({required String configPath, required String workingDir}) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = using((arena) {
+      final cpPtr = configPath.toNativeUtf8(allocator: arena);
+      final wdPtr = workingDir.toNativeUtf8(allocator: arena);
+      return _readAndFree(b.snapshotVpnJson(cpPtr, wdPtr));
+    });
+    if (raw == null) return null;
+    final map = jsonDecode(raw) as Map<String, dynamic>;
+    if (map['ok'] != true) {
+      return (
+        ok: false,
+        configJson: '',
+        resources: const <String, Uint8List>{},
+        kind: map['kind'] as String?,
+        message: map['message'] as String?,
+      );
+    }
+    final resMap = <String, Uint8List>{};
+    final rawRes = map['resourcesB64'] as Map<String, dynamic>? ?? const {};
+    for (final entry in rawRes.entries) {
+      if (entry.value is String) {
+        resMap[entry.key] = base64.decode(entry.value as String);
+      }
+    }
+    return (
+      ok: true,
+      configJson: map['configJson'] as String,
+      resources: resMap,
+      kind: null,
+      message: null,
+    );
+  }
+
+  ({bool ok, String status, String eventId, int fileSize, String? error})? sendDiagnosticsToSentry(
+    Map<String, dynamic> request,
+  ) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = _callStrToStr(b.sendSentryEnvelopeJson, jsonEncode(request));
+    if (raw == null) return null;
+    final map = jsonDecode(raw) as Map<String, dynamic>;
+    return (
+      ok: (map['ok'] as bool?) ?? false,
+      status: (map['status'] as String?) ?? 'send_failed',
+      eventId: (map['eventId'] as String?) ?? '',
+      fileSize: ((map['fileSize'] ?? 0) as num).toInt(),
+      error: map['error'] as String?,
+    );
+  }
+
+  Map<String, dynamic>? parseIpInfo({required String source, required String payloadJson}) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = using((arena) {
+      final sPtr = source.toNativeUtf8(allocator: arena);
+      final pPtr = payloadJson.toNativeUtf8(allocator: arena);
+      return _readAndFree(b.parseIpInfoJson(sPtr, pPtr));
+    });
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Map<String, dynamic>? lookupIpInfo(Map<String, dynamic> request) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = _callStrToStr(b.lookupIpInfoJson, jsonEncode(request));
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Map<String, dynamic>? fetchLatestRelease(Map<String, dynamic> request) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = _callStrToStr(b.fetchLatestReleaseJson, jsonEncode(request));
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Map<String, dynamic>? fetchAutoSelection(Map<String, dynamic> request) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = _callStrToStr(b.fetchAutoSelectionJson, jsonEncode(request));
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  int? processCpuTimeUs() {
+    final b = _bindings;
+    if (b == null) return null;
+    final us = b.processCpuTimeUs();
+    return us < 0 ? null : us;
+  }
+
+  ({bool ok, bool skipped, String? error})? registerUrlProtocol({
+    required String scheme,
+    String? executable,
+    List<String>? arguments,
+  }) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = _callStrToStr(
+      b.registerUrlProtocolJson,
+      jsonEncode({
+        'scheme': scheme,
+        if (executable != null) 'executable': executable,
+        if (arguments != null) 'arguments': arguments,
+      }),
+    );
+    if (raw == null) return null;
+    final map = jsonDecode(raw) as Map<String, dynamic>;
+    return (
+      ok: (map['ok'] as bool?) ?? false,
+      skipped: (map['skipped'] as bool?) ?? false,
+      error: map['error'] as String?,
+    );
+  }
+
+  ({bool ok, bool skipped, String? error})? unregisterUrlProtocol(String scheme) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = _callStrToStr(b.unregisterUrlProtocolJson, scheme);
+    if (raw == null) return null;
+    final map = jsonDecode(raw) as Map<String, dynamic>;
+    return (
+      ok: (map['ok'] as bool?) ?? false,
+      skipped: (map['skipped'] as bool?) ?? false,
+      error: map['error'] as String?,
+    );
+  }
 }
 
 class _Bindings {
@@ -2220,6 +2362,33 @@ class _Bindings {
       ),
       certHasLoopbackSan = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>(
         'hiddify_crypto_cert_has_loopback_san',
+      ),
+      snapshotVpnJson = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>(
+        'hiddify_config_snapshot_vpn_json',
+      ),
+      sendSentryEnvelopeJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
+        'hiddify_net_send_sentry_envelope_json',
+      ),
+      parseIpInfoJson = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>(
+        'hiddify_net_parse_ip_info_json',
+      ),
+      lookupIpInfoJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
+        'hiddify_net_lookup_ip_info_json',
+      ),
+      fetchLatestReleaseJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
+        'hiddify_net_fetch_latest_release_json',
+      ),
+      fetchAutoSelectionJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
+        'hiddify_net_fetch_auto_selection_json',
+      ),
+      processCpuTimeUs = lib.lookupFunction<_NoArgI64Native, _NoArgI64Dart>(
+        'hiddify_net_process_cpu_time_us',
+      ),
+      registerUrlProtocolJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
+        'hiddify_net_register_url_protocol_json',
+      ),
+      unregisterUrlProtocolJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
+        'hiddify_net_unregister_url_protocol_json',
       );
 
   final _AbiVersionDart abiVersion;
@@ -2378,4 +2547,13 @@ class _Bindings {
   final _Str2ToStrDart tryDecryptHencConfig;
   final _NoArgStrDart generateLoopbackCertPairJson;
   final _StrToBoolDart certHasLoopbackSan;
+  final _Str2ToStrDart snapshotVpnJson;
+  final _StrToStrDart sendSentryEnvelopeJson;
+  final _Str2ToStrDart parseIpInfoJson;
+  final _StrToStrDart lookupIpInfoJson;
+  final _StrToStrDart fetchLatestReleaseJson;
+  final _StrToStrDart fetchAutoSelectionJson;
+  final _NoArgI64Dart processCpuTimeUs;
+  final _StrToStrDart registerUrlProtocolJson;
+  final _StrToStrDart unregisterUrlProtocolJson;
 }
