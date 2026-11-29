@@ -20,6 +20,7 @@ pub mod health_check;
 pub mod http_client;
 pub mod http_helpers;
 pub mod ip_info;
+pub mod lan_ip;
 pub mod lan_server;
 pub mod proxy_dial;
 pub mod sentry_upload;

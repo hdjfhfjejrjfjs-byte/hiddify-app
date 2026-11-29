@@ -16,6 +16,7 @@ hiddify-crypto = { path = "../hiddify-crypto" }
 hiddify-diagnostics = { path = "../hiddify-diagnostics" }
 hiddify-net = { path = "../hiddify-net" }
 hiddify-profile = { path = "../hiddify-profile" }
+hiddify-ray2sing = { path = "../hiddify-ray2sing" }
 indexmap.workspace = true
 serde.workspace = true
 serde_json.workspace = true

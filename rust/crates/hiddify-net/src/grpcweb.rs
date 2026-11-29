@@ -2522,15 +2522,10 @@ fn handle_generic_rpc(state: &GrpcWebState, http_method: &str, body: &[u8]) -> H
         .map(|v| HttpPlainResponse::json_method(state, rpc_method, &v))
         .unwrap_or_else(|e| HttpPlainResponse::error_json(500, e)),
 
-        "GetLANIP" => grpc_call_unary(
-            &state.grpc_addr,
-            "/hcore.Core/GetLANIP",
-            &[],
-            Duration::from_secs(60),
-        )
-        .and_then(|b| pb::decode_lan_ip(&b))
-        .map(|v| HttpPlainResponse::json_method(state, rpc_method, &v))
-        .unwrap_or_else(|e| HttpPlainResponse::error_json(500, e)),
+        "GetLANIP" => {
+            let ip = crate::lan_ip::get_lan_ip();
+            HttpPlainResponse::json_method(state, rpc_method, &json!({ "ip": ip }))
+        }
 
         "UrlTestActive" => grpc_call_unary(
             &state.grpc_addr,

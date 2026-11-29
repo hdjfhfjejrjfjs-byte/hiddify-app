@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/hiddify-crypto",
     "crates/hiddify-net",
+    "crates/hiddify-ray2sing",
     "crates/hiddify-config",
     "crates/hiddify-profile",
     "crates/hiddify-diagnostics",
@@ -35,6 +36,7 @@ rustls-pki-types = "1.10"
 rustls-rustcrypto = "0.0.2-alpha"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
+serde_yaml = "0.9"
 sha2 = "0.10"
 spki = { version = "0.7", features = ["pem", "std"] }
 thiserror = "2.0"

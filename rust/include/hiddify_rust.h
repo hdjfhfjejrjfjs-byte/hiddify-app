@@ -301,6 +301,12 @@ char *hiddify_net_url_request_json(const char *request_json);
 char *hiddify_net_grpcweb_start_json(const char *request_json);
 int32_t hiddify_net_grpcweb_stop(uint64_t handle);
 
+/* Phase 10 (C-ABI v10): GetLANIP, ray2sing URI Converter & Offline Multi-Format Config Parser */
+char *hiddify_net_get_lan_ip(void);
+char *hiddify_ray2sing_convert_json(const char *input, bool use_xray_when_possible);
+char *hiddify_config_parse_offline_json(const char *request_json);
+char *hiddify_config_stable_proxy_tags_json(const char *config_json, const char *previous_config_json);
+
 #ifdef __cplusplus
 }
 #endif

@@ -208,7 +208,7 @@ class HiddifyRustNative {
       try {
         final lib = candidate();
         final b = _Bindings(lib);
-        if (b.abiVersion() == 9) {
+        if (b.abiVersion() == 10) {
           return b;
         }
       } catch (_) {
@@ -1893,6 +1893,56 @@ class HiddifyRustNative {
     if (b == null) return null;
     return _toBool(b.grpcWebStop(handle));
   }
+
+  // --- Phase 10 (C-ABI v10): GetLANIP, ray2sing & Offline Config Parser/Normalizer ---
+
+  String? getLanIp() {
+    final b = _bindings;
+    if (b == null) return null;
+    return _readAndFree(b.getLanIp());
+  }
+
+  Map<String, dynamic>? ray2singConvert(String input, {bool useXrayWhenPossible = false}) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = using((arena) {
+      final inPtr = input.toNativeUtf8(allocator: arena);
+      return _readAndFree(b.ray2singConvertJson(inPtr, useXrayWhenPossible));
+    });
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Map<String, dynamic>? parseConfigOffline({
+    required String content,
+    bool fullConfig = false,
+    bool useXrayWhenPossible = false,
+  }) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = _callStrToStr(
+      b.parseConfigOfflineJson,
+      jsonEncode({
+        'content': content,
+        'fullConfig': fullConfig,
+        'useXrayWhenPossible': useXrayWhenPossible,
+      }),
+    );
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Map<String, dynamic>? stableProxyTags({required String configJson, String? previousConfigJson}) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = using((arena) {
+      final currPtr = configJson.toNativeUtf8(allocator: arena);
+      final prevPtr = previousConfigJson == null ? ffi.nullptr : previousConfigJson.toNativeUtf8(allocator: arena);
+      return _readAndFree(b.stableProxyTagsJson(currPtr, prevPtr));
+    });
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
 }
 
 class _Bindings {
@@ -2218,7 +2268,13 @@ class _Bindings {
       httpDownloadJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_http_download_json'),
       urlRequestJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_url_request_json'),
       grpcWebStartJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_grpcweb_start_json'),
-      grpcWebStop = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>('hiddify_net_grpcweb_stop');
+      grpcWebStop = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>('hiddify_net_grpcweb_stop'),
+      getLanIp = lib.lookupFunction<_NoArgStrNative, _NoArgStrDart>('hiddify_net_get_lan_ip'),
+      ray2singConvertJson = lib.lookupFunction<_CrashExcerptNative, _CrashExcerptDart>('hiddify_ray2sing_convert_json'),
+      parseConfigOfflineJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_config_parse_offline_json'),
+      stableProxyTagsJson = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>(
+        'hiddify_config_stable_proxy_tags_json',
+      );
 
   final _AbiVersionDart abiVersion;
   final _FreeStringDart freeString;
@@ -2391,4 +2447,8 @@ class _Bindings {
   final _StrToStrDart urlRequestJson;
   final _StrToStrDart grpcWebStartJson;
   final _U64ToBoolDart grpcWebStop;
+  final _NoArgStrDart getLanIp;
+  final _CrashExcerptDart ray2singConvertJson;
+  final _StrToStrDart parseConfigOfflineJson;
+  final _Str2ToStrDart stableProxyTagsJson;
 }

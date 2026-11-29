@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:fixnum/fixnum.dart';
@@ -73,6 +74,35 @@ class HiddifyCoreService with InfraLogger {
 
   TaskEither<String, Unit> validateConfigByPath(String path, String tempPath, bool debug) {
     return TaskEither(() async {
+      final sourcePath = tempPath.isNotEmpty ? tempPath : path;
+      final rawContent = await File(sourcePath).readAsString();
+      final prevContent = (path.isNotEmpty && path != tempPath && File(path).existsSync())
+          ? await File(path).readAsString()
+          : null;
+
+      final normalized = await Isolate.run(() {
+        final parsed = hiddifyRust.require(
+          hiddifyRust.parseConfigOffline(content: rawContent),
+          'parseConfigOffline',
+        );
+        if (parsed['ok'] != true) {
+          return (ok: false, content: '', error: (parsed['error'] as String?) ?? 'unable to determine config format');
+        }
+        var content = parsed['content'] as String;
+        if (prevContent != null && prevContent.isNotEmpty) {
+          final stabilized = hiddifyRust.stableProxyTags(configJson: content, previousConfigJson: prevContent);
+          if (stabilized != null && stabilized['ok'] == true && stabilized['content'] is String) {
+            content = stabilized['content'] as String;
+          }
+        }
+        return (ok: true, content: content, error: '');
+      });
+      if (!normalized.ok) return left(normalized.error);
+
+      if (tempPath.isNotEmpty) {
+        await File(tempPath).writeAsString(normalized.content);
+      }
+
       try {
         final response = await core.fgClient.parse(ParseRequest(tempPath: tempPath, configPath: path, debug: false));
         if (response.responseCode != ResponseCode.OK) return left("${response.responseCode} ${response.message}");
@@ -128,7 +158,21 @@ class HiddifyCoreService with InfraLogger {
 
   TaskEither<String, String> generateFullConfigByPath(String path) {
     return TaskEither(() async {
-      final response = await core.fgClient.parse(ParseRequest(configPath: path, debug: false));
+      final rawContent = await File(path).readAsString();
+      final normalized = await Isolate.run(() {
+        final parsed = hiddifyRust.require(
+          hiddifyRust.parseConfigOffline(content: rawContent),
+          'parseConfigOffline',
+        );
+        if (parsed['ok'] != true) {
+          return (ok: false, content: '', error: (parsed['error'] as String?) ?? 'unable to determine config format');
+        }
+        return (ok: true, content: parsed['content'] as String, error: '');
+      });
+      if (!normalized.ok) return left(normalized.error);
+      final response = await core.fgClient.parse(
+        ParseRequest(content: normalized.content, configPath: path, debug: false),
+      );
       if (response.responseCode != ResponseCode.OK) return left("${response.responseCode} ${response.message}");
       return right(response.content);
     });
@@ -924,8 +968,8 @@ class HiddifyCoreService with InfraLogger {
   TaskEither<String, LANIPResponse> getLANIP() {
     return TaskEither(() async {
       try {
-        final response = await core.fgClient.getLANIP(Empty());
-        return right(response);
+        final ip = hiddifyRust.require(hiddifyRust.getLanIp(), 'getLanIp');
+        return right(LANIPResponse(ip: ip));
       } catch (e) {
         loggy.error("failed to get LAN IP: $e");
         return left(e.toString());

@@ -12,11 +12,21 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use thiserror::Error;
 
+pub mod clash;
+pub mod duplicate_names;
+pub mod offline_parser;
 pub mod route_rules;
 pub mod sanitize;
+pub mod stable_tags;
 pub mod vpn_snapshot;
+pub mod xray_json;
 
+pub use offline_parser::{parse_config_offline, parse_config_offline_json, ParseOfflineRequest};
 pub use sanitize::sanitize_config_json;
+pub use stable_tags::{
+    proxy_items, proxy_items_from_json, stable_proxy_tags, stable_proxy_tags_json, ProxyItem,
+    StableTagsResult,
+};
 
 /// Default number of fastest proxies kept by `keep-top` when unspecified.
 pub const KEEP_TOP_DEFAULT: i64 = 5;

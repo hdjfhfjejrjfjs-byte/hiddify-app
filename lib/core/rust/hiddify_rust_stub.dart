@@ -322,4 +322,14 @@ class HiddifyRustNative {
   Map<String, dynamic>? sendUrlRequest(Map<String, dynamic> request) => null;
   Map<String, dynamic>? startGrpcWeb(Map<String, dynamic> options) => null;
   bool? stopGrpcWeb(int handle) => null;
+
+  // Phase 10 (C-ABI v10)
+  String? getLanIp() => null;
+  Map<String, dynamic>? ray2singConvert(String input, {bool useXrayWhenPossible = false}) => null;
+  Map<String, dynamic>? parseConfigOffline({
+    required String content,
+    bool fullConfig = false,
+    bool useXrayWhenPossible = false,
+  }) => null;
+  Map<String, dynamic>? stableProxyTags({required String configJson, String? previousConfigJson}) => null;
 }

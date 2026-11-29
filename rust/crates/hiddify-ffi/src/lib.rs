@@ -19,7 +19,7 @@ use hiddify_profile::download::DownloadProblemKind;
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 
-const ABI_VERSION: u32 = 9;
+const ABI_VERSION: u32 = 10;
 
 unsafe fn cstr_to_str<'a>(ptr: *const c_char) -> Option<&'a str> {
     if ptr.is_null() {
@@ -2119,6 +2119,75 @@ pub extern "C" fn hiddify_net_grpcweb_stop(handle: u64) -> i32 {
     ffi_bool(|| Some(hiddify_net::grpcweb::stop_grpcweb_handle(handle)))
 }
 
+// ============================================================================
+// Phase 10 (C-ABI v10): GetLANIP, ray2sing & Offline Config Parser/Normalizer
+// ============================================================================
+
+/// Returns the first non-virtual RFC1918 LAN IPv4 address (or `"127.0.0.1"` fallback).
+#[no_mangle]
+pub extern "C" fn hiddify_net_get_lan_ip() -> *mut c_char {
+    ffi_string(|| Some(hiddify_net::lan_ip::get_lan_ip()))
+}
+
+/// Converts proxy share links (30+ schemes, `.ovpn`, `[Interface]` WG/AWG, chains, base64)
+/// into sing-box JSON (`{"ok": true, "content": "..."}` or `{"ok": false, "error": "..."}`).
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_ray2sing_convert_json(
+    input: *const c_char,
+    use_xray_when_possible: bool,
+) -> *mut c_char {
+    ffi_string(|| {
+        let raw = cstr_to_str(input)?;
+        match hiddify_ray2sing::ray2singbox(raw, use_xray_when_possible) {
+            Ok(content) => Some(json!({ "ok": true, "content": content }).to_string()),
+            Err(err) => Some(json!({ "ok": false, "error": err }).to_string()),
+        }
+    })
+}
+
+/// Parses and normalizes JSONC sing-box, Clash YAML, Xray JSON, or share-link configs offline
+/// (`{"ok": true, "content": "..."}` or `{"ok": false, "error": "..."}`).
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_config_parse_offline_json(
+    request_json: *const c_char,
+) -> *mut c_char {
+    ffi_string(|| {
+        let req_str = cstr_to_str(request_json)?;
+        match hiddify_config::parse_config_offline_json(req_str) {
+            Ok(content) => Some(json!({ "ok": true, "content": content }).to_string()),
+            Err(err) => Some(json!({ "ok": false, "error": err }).to_string()),
+        }
+    })
+}
+
+/// Preserves stable proxy tags across profile updates using SHA-256 fingerprints over canonical
+/// options (excluding `tag` and `detour`).
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_config_stable_proxy_tags_json(
+    config_json: *const c_char,
+    previous_config_json: *const c_char,
+) -> *mut c_char {
+    ffi_string(|| {
+        let curr = cstr_to_str(config_json)?;
+        let prev = cstr_to_str(previous_config_json);
+        match hiddify_config::stable_proxy_tags_json(curr, prev) {
+            Ok(res) => {
+                let content = serde_json::to_string(&res.config).ok()?;
+                Some(
+                    json!({
+                        "ok": true,
+                        "content": content,
+                        "renamedCount": res.renamed_count,
+                        "items": res.items,
+                    })
+                    .to_string(),
+                )
+            }
+            Err(err) => Some(json!({ "ok": false, "error": err }).to_string()),
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2126,7 +2195,7 @@ mod tests {
 
     #[test]
     fn ffi_roundtrip_and_memory_release() {
-        assert_eq!(hiddify_rust_abi_version(), 9);
+        assert_eq!(hiddify_rust_abi_version(), 10);
 
         let ip = CString::new("1.2.3.4").unwrap();
         let masked_ptr = unsafe { hiddify_net_obscure_ip(ip.as_ptr()) };
@@ -2167,5 +2236,47 @@ mod tests {
         let gw_str = unsafe { CStr::from_ptr(gw_ptr).to_str().unwrap().to_owned() };
         unsafe { hiddify_rust_free_string(gw_ptr) };
         assert!(gw_str.contains("--connect requires --grpc host:port"));
+
+        // Phase 10 FFI roundtrips
+        let lan_ptr = hiddify_net_get_lan_ip();
+        assert!(!lan_ptr.is_null());
+        let lan_str = unsafe { CStr::from_ptr(lan_ptr).to_str().unwrap().to_owned() };
+        unsafe { hiddify_rust_free_string(lan_ptr) };
+        assert!(lan_str.parse::<std::net::Ipv4Addr>().is_ok());
+
+        let vless_link = CString::new(
+            "vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls#Node",
+        )
+        .unwrap();
+        let ray_ptr = unsafe { hiddify_ray2sing_convert_json(vless_link.as_ptr(), false) };
+        assert!(!ray_ptr.is_null());
+        let ray_str = unsafe { CStr::from_ptr(ray_ptr).to_str().unwrap().to_owned() };
+        unsafe { hiddify_rust_free_string(ray_ptr) };
+        assert!(ray_str.contains(r#""ok":true"#) && ray_str.contains("Node § 0"));
+
+        let parse_req = CString::new(
+            r#"{"content":"vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls#Parsed"}"#,
+        )
+        .unwrap();
+        let p_ptr = unsafe { hiddify_config_parse_offline_json(parse_req.as_ptr()) };
+        assert!(!p_ptr.is_null());
+        let p_str = unsafe { CStr::from_ptr(p_ptr).to_str().unwrap().to_owned() };
+        unsafe { hiddify_rust_free_string(p_ptr) };
+        assert!(p_str.contains(r#""ok":true"#) && p_str.contains("Parsed § 0"));
+
+        let curr_cfg = CString::new(
+            r#"{"outbounds":[{"type":"vless","tag":"A § 1","server":"a.example","server_port":443}]}"#,
+        )
+        .unwrap();
+        let prev_cfg = CString::new(
+            r#"{"outbounds":[{"type":"vless","tag":"A § 0","server":"a.example","server_port":443}]}"#,
+        )
+        .unwrap();
+        let st_ptr =
+            unsafe { hiddify_config_stable_proxy_tags_json(curr_cfg.as_ptr(), prev_cfg.as_ptr()) };
+        assert!(!st_ptr.is_null());
+        let st_str = unsafe { CStr::from_ptr(st_ptr).to_str().unwrap().to_owned() };
+        unsafe { hiddify_rust_free_string(st_ptr) };
+        assert!(st_str.contains(r#""renamedCount":1"#) && st_str.contains("A § 0"));
     }
 }

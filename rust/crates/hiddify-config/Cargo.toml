@@ -3,13 +3,25 @@ name = "hiddify-config"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "High-performance Sing-box & Hiddify JSON config inspection, keep-top proxy extraction, single-proxy detour extraction, and profile override merging."
+description = "High-performance Sing-box & Hiddify JSON config inspection, offline multi-format parser (JSONC/Clash/Xray/share links), duplicate numbering, stable proxy tags, keep-top extraction, and profile override merging."
+
+[lib]
+name = "hiddify_config"
+path = "src/lib.rs"
+
+[[bin]]
+name = "hiddify-parse"
+path = "src/bin/hiddify-parse.rs"
 
 [dependencies]
+base64.workspace = true
+hiddify-ray2sing = { path = "../hiddify-ray2sing" }
 indexmap.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
