@@ -36,7 +36,7 @@ class IpInfo with IpInfoMappable {
     org: info['org'] as String?,
   );
 
-  static IpInfo _fromRustParse(String source, Map<String, dynamic> json) {
+  factory IpInfo._fromRustParse(String source, Map<String, dynamic> json) {
     final result = hiddifyRust.require(
       hiddifyRust.parseIpInfo(source: source, payloadJson: jsonEncode(json)),
       'parseIpInfo',
@@ -49,19 +49,20 @@ class IpInfo with IpInfoMappable {
 
   /// Tries known response shapes until one parses. Used for custom `ipinfo-url`
   /// endpoints (and as a last-resort fallback for built-in sources).
-  static IpInfo parseFlexible(Map<String, dynamic> json) => _fromRustParse('flexible', json);
+  // ignore: prefer_constructors_over_static_methods
+  static IpInfo parseFlexible(Map<String, dynamic> json) => IpInfo._fromRustParse('flexible', json);
 
   /// ipapi.co / custom panel schema.
-  factory IpInfo.fromIpApiJson(Map<String, dynamic> json) => _fromRustParse('ipapi', json);
+  factory IpInfo.fromIpApiJson(Map<String, dynamic> json) => IpInfo._fromRustParse('ipapi', json);
 
   /// @Deprecated Use [fromIpApiJson].
   factory IpInfo.fromIpApiCoJson(Map<String, dynamic> json) => IpInfo.fromIpApiJson(json);
 
-  factory IpInfo.fromIpInfoIoJson(Map<String, dynamic> json) => _fromRustParse('ipinfo', json);
+  factory IpInfo.fromIpInfoIoJson(Map<String, dynamic> json) => IpInfo._fromRustParse('ipinfo', json);
 
-  factory IpInfo.fromIpSbJson(Map<String, dynamic> json) => _fromRustParse('ipsb', json);
+  factory IpInfo.fromIpSbJson(Map<String, dynamic> json) => IpInfo._fromRustParse('ipsb', json);
 
-  factory IpInfo.fromIpwhoIsJson(Map<String, dynamic> json) => _fromRustParse('ipwhois', json);
+  factory IpInfo.fromIpwhoIsJson(Map<String, dynamic> json) => IpInfo._fromRustParse('ipwhois', json);
 
-  factory IpInfo.fromIfconfigCoJson(Map<String, dynamic> json) => _fromRustParse('ifconfig', json);
+  factory IpInfo.fromIfconfigCoJson(Map<String, dynamic> json) => IpInfo._fromRustParse('ifconfig', json);
 }

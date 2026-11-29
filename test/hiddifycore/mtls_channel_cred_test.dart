@@ -15,9 +15,7 @@ void main() {
     final serverCertPem = _selfSignedServerCert();
     expect(serverCertPem.contains('BEGIN CERTIFICATE'), isTrue);
 
-    final creds = MTLSChannelCredentials.generate(
-      serverCertificatePem: Uint8List.fromList(utf8.encode(serverCertPem)),
-    );
+    final creds = MTLSChannelCredentials.generate(serverCertificatePem: Uint8List.fromList(utf8.encode(serverCertPem)));
 
     expect(creds.isSecure, isTrue);
     expect(creds.authority, '127.0.0.1');
@@ -27,9 +25,7 @@ void main() {
 
   test('MTLSChannelCredentials rejects non-PEM server cert', () {
     expect(
-      () => MTLSChannelCredentials.generate(
-        serverCertificatePem: Uint8List.fromList(utf8.encode('not-a-cert')),
-      ),
+      () => MTLSChannelCredentials.generate(serverCertificatePem: Uint8List.fromList(utf8.encode('not-a-cert'))),
       throwsArgumentError,
     );
   });

@@ -37,7 +37,7 @@ class AutoSelectionRepositoryImpl with AppLogger implements AutoSelectionReposit
       );
       switch (outcome['status']) {
         case 'success':
-          final pkgs = [for (final p in (outcome['packages'] as List<dynamic>? ?? const [])) p as String].toSet();
+          final pkgs = {for (final p in (outcome['packages'] as List<dynamic>? ?? const [])) p as String};
           if (pkgs.isEmpty) return (null, AutoSelectionResult.notFound);
           return (pkgs, AutoSelectionResult.success);
         case 'not_found':

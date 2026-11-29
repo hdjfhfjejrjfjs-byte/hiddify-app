@@ -105,7 +105,6 @@ dependencies:
   flutter_typeahead: ^5.0.1
   # flutter_platform_widgets: ^7.0.1
   simple_icons: ^10.1.3
-  basic_utils: ^5.7.0
   text_scroll: ^0.2.0
   flutter_markdown_plus: ^1.0.6
   # platform-specific  settings
@@ -123,8 +122,6 @@ dependencies:
   # platform-specific settings
   # https://github.com/llfbandit/app_links/tree/master/doc
   app_links: ^6.4.0
-  # Used for registering custom schemes in the Windows registry
-  win32: ^5.12.0
   humanizer: ^3.0.1
   battery_plus: ^7.1.2
 

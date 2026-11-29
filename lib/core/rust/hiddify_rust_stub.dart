@@ -117,11 +117,7 @@ class HiddifyRustNative {
     String? existingLocalName,
     required String tempFilePath,
   }) => null;
-  int? parseUpdateIntervalHours({
-    String? headerValue,
-    int? overrideHours,
-    required bool isAutoUpdateDisable,
-  }) => null;
+  int? parseUpdateIntervalHours({String? headerValue, int? overrideHours, required bool isAutoUpdateDisable}) => null;
 
   bool? openLogFile(String path) => null;
   bool? isLogFileOpen() => null;
@@ -170,27 +166,13 @@ class HiddifyRustNative {
     String? coreState,
   }) => null;
 
-  ({
-    int statusCode,
-    List<({String name, String value})> headers,
-    Uint8List body,
-    int error,
-    String errorDetail,
-  })?
-  fetchUrl({
-    required String url,
-    String userAgent = '',
-    int timeoutMs = 30000,
-  }) => null;
+  ({int statusCode, List<({String name, String value})> headers, Uint8List body, int error, String errorDetail})?
+  fetchUrl({required String url, String userAgent = '', int timeoutMs = 30000}) => null;
 
   bool? isAdmin() => null;
   bool? tunAllowed() => null;
 
-  ({
-    int decision,
-    List<({String tag, String summary, String detail})> adminNeededProxies,
-  })?
-  needAdminBgService({
+  ({int decision, List<({String tag, String summary, String detail})> adminNeededProxies})? needAdminBgService({
     required String serviceMode,
     required String hiddifySettingsJson,
     required int adminPreference,

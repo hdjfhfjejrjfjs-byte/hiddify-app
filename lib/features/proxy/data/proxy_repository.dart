@@ -127,9 +127,7 @@ class ProxyRepositoryImpl with ExceptionHandler, InfraLogger implements ProxyRep
         'cancelTaskId': taskId,
       };
       try {
-        final outcome = await Isolate.run(
-          () => hiddifyRust.require(hiddifyRust.lookupIpInfo(request), 'lookupIpInfo'),
-        );
+        final outcome = await Isolate.run(() => hiddifyRust.require(hiddifyRust.lookupIpInfo(request), 'lookupIpInfo'));
         if (outcome['ok'] == true && outcome['info'] is Map<String, dynamic>) {
           return IpInfo.fromRustMap(outcome['info'] as Map<String, dynamic>);
         }

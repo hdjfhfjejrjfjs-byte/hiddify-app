@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -7,12 +8,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/analytics/analytics_controller.dart';
-import 'package:hiddify/core/http_client/dio_http_client.dart';
 import 'package:hiddify/core/localization/locale_preferences.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/model/region.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/rust/hiddify_rust.dart';
 import 'package:hiddify/features/common/general_pref_tiles.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/settings/widget/preference_tile.dart';
@@ -265,16 +266,19 @@ class IntroPage extends HookConsumerWidget with PresLogger {
     }
 
     try {
-      final DioHttpClient client = DioHttpClient(
-        timeout: const Duration(seconds: 2),
-        userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:123.0) Gecko/20100101 Firefox/123.0",
-        debug: true,
+      final outcome = await Isolate.run(
+        () => hiddifyRust.lookupIpInfo({
+          'sources': [
+            {'url': 'https://api.ip.sb/geoip/', 'format': 'ipsb'},
+          ],
+          'userAgent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:123.0) Gecko/20100101 Firefox/123.0',
+          'timeoutMs': 2000,
+        }),
       );
-      final response = await client.get<Map<String, dynamic>>('https://api.ip.sb/geoip/');
 
-      if (response.statusCode == 200) {
-        final jsonData = response.data!;
-        final regionLocale = _getRegionLocale(jsonData['country_code']?.toString() ?? "");
+      if (outcome != null && outcome['ok'] == true && outcome['info'] is Map<String, dynamic>) {
+        final info = outcome['info'] as Map<String, dynamic>;
+        final regionLocale = _getRegionLocale(info['countryCode']?.toString() ?? "");
 
         loggy.debug('Region: ${regionLocale.region} Locale: ${regionLocale.locale}');
         // the answer can come seconds later, after the user picked a region
@@ -282,7 +286,7 @@ class IntroPage extends HookConsumerWidget with PresLogger {
         await _setRegion(ref, regionLocale.region);
         await ref.read(localePreferencesProvider.notifier).changeLocale(regionLocale.locale);
       } else {
-        loggy.warning('Request failed with status: ${response.statusCode}');
+        loggy.warning('Request failed: ${outcome?['error']}');
       }
     } catch (e) {
       loggy.warning('Could not get the local country code from ip');

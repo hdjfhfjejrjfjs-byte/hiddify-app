@@ -35,41 +35,17 @@ typedef _IsIdentityUsableNative = ffi.Int32 Function(ffi.Pointer<Utf8>, ffi.Poin
 typedef _IsIdentityUsableDart = int Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, int);
 
 typedef _VerifyPinnedCertNative =
-    ffi.Int32 Function(
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Size,
-      ffi.Pointer<Utf8>,
-      ffi.Pointer<Utf8>,
-      ffi.Pointer<Utf8>,
-    );
+    ffi.Int32 Function(ffi.Pointer<ffi.Uint8>, ffi.Size, ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 typedef _VerifyPinnedCertDart =
-    int Function(
-      ffi.Pointer<ffi.Uint8>,
-      int,
-      ffi.Pointer<Utf8>,
-      ffi.Pointer<Utf8>,
-      ffi.Pointer<Utf8>,
-    );
+    int Function(ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 
 typedef _VerifyFileSha256Native = ffi.Int32 Function(ffi.Pointer<Utf8>, ffi.Uint64, ffi.Pointer<Utf8>);
 typedef _VerifyFileSha256Dart = int Function(ffi.Pointer<Utf8>, int, ffi.Pointer<Utf8>);
 
 typedef _SingleProxyConfigNative =
-    ffi.Pointer<Utf8> Function(
-      ffi.Pointer<Utf8>,
-      ffi.Pointer<Utf8>,
-      ffi.Int64,
-      ffi.Pointer<Utf8>,
-      ffi.Pointer<Utf8>,
-    );
+    ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Int64, ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 typedef _SingleProxyConfigDart =
-    ffi.Pointer<Utf8> Function(
-      ffi.Pointer<Utf8>,
-      ffi.Pointer<Utf8>,
-      int,
-      ffi.Pointer<Utf8>,
-      ffi.Pointer<Utf8>,
-    );
+    ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, int, ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 
 typedef _BytesToStrNative = ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Uint8>, ffi.Size);
 typedef _BytesToStrDart = ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Uint8>, int);
@@ -122,8 +98,7 @@ typedef _I32ToI32Dart = int Function(int);
 typedef _I32PairToI32Native = ffi.Int32 Function(ffi.Int32, ffi.Int32);
 typedef _I32PairToI32Dart = int Function(int, int);
 
-typedef _ClassifyDioNative =
-    ffi.Int32 Function(ffi.Int32, ffi.Pointer<Utf8>, ffi.Bool, ffi.Bool, ffi.Pointer<Utf8>);
+typedef _ClassifyDioNative = ffi.Int32 Function(ffi.Int32, ffi.Pointer<Utf8>, ffi.Bool, ffi.Bool, ffi.Pointer<Utf8>);
 typedef _ClassifyDioDart = int Function(int, ffi.Pointer<Utf8>, bool, bool, ffi.Pointer<Utf8>);
 
 typedef _MostTellingNative = ffi.Int32 Function(ffi.Pointer<ffi.Int32>, ffi.Size);
@@ -146,8 +121,7 @@ typedef _Str2VoidDart = void Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 
 typedef _OwnFramesNative =
     ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Size);
-typedef _OwnFramesDart =
-    ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, int);
+typedef _OwnFramesDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, int);
 
 typedef _AssembleDiagNative =
     ffi.Pointer<Utf8> Function(
@@ -166,8 +140,7 @@ typedef _AssembleDiagDart =
       ffi.Pointer<Utf8>,
     );
 
-typedef _CrashReasonOfNative =
-    ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Int64);
+typedef _CrashReasonOfNative = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Int64);
 typedef _CrashReasonOfDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, int);
 
 typedef _I64ToStrNative = ffi.Pointer<Utf8> Function(ffi.Int64);
@@ -316,10 +289,7 @@ class HiddifyRustNative {
     final raw = _readAndFree(b.generateIdentityJson());
     if (raw == null) return null;
     final map = jsonDecode(raw) as Map<String, dynamic>;
-    return (
-      certificatePem: map['certificatePem'] as String,
-      privateKeyPem: map['privateKeyPem'] as String,
-    );
+    return (certificatePem: map['certificatePem'] as String, privateKeyPem: map['privateKeyPem'] as String);
   }
 
   ({String certificatePem, String privateKeyPem})? loadOrCreateIdentity(String directoryPath) {
@@ -328,10 +298,7 @@ class HiddifyRustNative {
     final raw = _callStrToStr(b.loadOrCreateIdentityJson, directoryPath);
     if (raw == null) return null;
     final map = jsonDecode(raw) as Map<String, dynamic>;
-    return (
-      certificatePem: map['certificatePem'] as String,
-      privateKeyPem: map['privateKeyPem'] as String,
-    );
+    return (certificatePem: map['certificatePem'] as String, privateKeyPem: map['privateKeyPem'] as String);
   }
 
   bool? isIdentityUsable(String certificatePem, String privateKeyPem, int renewBeforeSecs) {
@@ -395,8 +362,7 @@ class HiddifyRustNative {
 
   bool? isUrl(String input) => _bindings == null ? null : _callStrBool(_bindings.isUrl, input);
   bool? isPort(String input) => _bindings == null ? null : _callStrBool(_bindings.isPort, input);
-  bool? isPortOrPortRange(String input) =>
-      _bindings == null ? null : _callStrBool(_bindings.isPortOrPortRange, input);
+  bool? isPortOrPortRange(String input) => _bindings == null ? null : _callStrBool(_bindings.isPortOrPortRange, input);
   bool? isProcessName(String input) => _bindings == null ? null : _callStrBool(_bindings.isProcessName, input);
   bool? isProcessPath(String input) => _bindings == null ? null : _callStrBool(_bindings.isProcessPath, input);
   bool? isIpCidr(String input) => _bindings == null ? null : _callStrBool(_bindings.isIpCidr, input);
@@ -415,11 +381,7 @@ class HiddifyRustNative {
     final raw = _callStrToStr(b.splitScannerEndpointJson, proxyType);
     if (raw == null) return null;
     final map = jsonDecode(raw) as Map<String, dynamic>;
-    return (
-      before: map['before'] as String,
-      endpoint: map['endpoint'] as String,
-      after: map['after'] as String,
-    );
+    return (before: map['before'] as String, endpoint: map['endpoint'] as String, after: map['after'] as String);
   }
 
   // --- 3. Config ---
@@ -451,8 +413,7 @@ class HiddifyRustNative {
   }
 
   String? flagOf(String code) => _bindings == null ? null : _callStrToStr(_bindings.flagOf, code);
-  String? protocolName(String proxyType) =>
-      _bindings == null ? null : _callStrToStr(_bindings.protocolName, proxyType);
+  String? protocolName(String proxyType) => _bindings == null ? null : _callStrToStr(_bindings.protocolName, proxyType);
 
   ({String text, bool isJson})? editableConfig(String content) {
     final b = _bindings;
@@ -482,9 +443,7 @@ class HiddifyRustNative {
     final b = _bindings;
     if (b == null) return null;
     return using((arena) {
-      final hPtr = populatedHeaders == null
-          ? ffi.nullptr
-          : jsonEncode(populatedHeaders).toNativeUtf8(allocator: arena);
+      final hPtr = populatedHeaders == null ? ffi.nullptr : jsonEncode(populatedHeaders).toNativeUtf8(allocator: arena);
       final uPtr = userOverride == null ? ffi.nullptr : jsonEncode(userOverride).toNativeUtf8(allocator: arena);
       return _readAndFree(b.profileOverride(hPtr, uPtr));
     });
@@ -504,8 +463,7 @@ class HiddifyRustNative {
 
   // --- 4. Profile ---
 
-  String? safeDecodeBase64(String input) =>
-      _bindings == null ? null : _callStrToStr(_bindings.safeDecodeBase64, input);
+  String? safeDecodeBase64(String input) => _bindings == null ? null : _callStrToStr(_bindings.safeDecodeBase64, input);
   String? decodeBase64Title(String value) =>
       _bindings == null ? null : _callStrToStr(_bindings.decodeBase64Title, value);
   String? filenameFromContentDisposition(String header) =>
@@ -537,10 +495,8 @@ class HiddifyRustNative {
     );
   }
 
-  String? detectProtocol(String content) =>
-      _bindings == null ? null : _callStrToStr(_bindings.detectProtocol, content);
-  bool? isSubscriptionLink(String line) =>
-      _bindings == null ? null : _callStrBool(_bindings.isSubscriptionLink, line);
+  String? detectProtocol(String content) => _bindings == null ? null : _callStrToStr(_bindings.detectProtocol, content);
+  bool? isSubscriptionLink(String line) => _bindings == null ? null : _callStrBool(_bindings.isSubscriptionLink, line);
 
   ({String url, String name})? _decodeLink(String? raw) {
     if (raw == null) return null;
@@ -651,8 +607,7 @@ class HiddifyRustNative {
   String? generateNumericPin(int length) =>
       _bindings == null ? null : _readAndFree(_bindings.generateNumericPin(length));
 
-  String? generateUrlToken(int byteLen) =>
-      _bindings == null ? null : _readAndFree(_bindings.generateUrlToken(byteLen));
+  String? generateUrlToken(int byteLen) => _bindings == null ? null : _readAndFree(_bindings.generateUrlToken(byteLen));
 
   String? generateAlphanumericSecret(int length) =>
       _bindings == null ? null : _readAndFree(_bindings.generateAlphanumericSecret(length));
@@ -661,9 +616,7 @@ class HiddifyRustNative {
     final b = _bindings;
     if (b == null) return null;
     return using((arena) {
-      return _toBool(
-        b.verifySecretPath(path.toNativeUtf8(allocator: arena), token.toNativeUtf8(allocator: arena)),
-      );
+      return _toBool(b.verifySecretPath(path.toNativeUtf8(allocator: arena), token.toNativeUtf8(allocator: arena)));
     });
   }
 
@@ -760,9 +713,7 @@ class HiddifyRustNative {
     if (b == null) return null;
     return using((arena) {
       final oPtr = profileOverride == null ? ffi.nullptr : profileOverride.toNativeUtf8(allocator: arena);
-      final raw = _readAndFree(
-        b.mergeOptionsWithOverrideJson(jsonEncode(own).toNativeUtf8(allocator: arena), oPtr),
-      );
+      final raw = _readAndFree(b.mergeOptionsWithOverrideJson(jsonEncode(own).toNativeUtf8(allocator: arena), oPtr));
       if (raw == null) return null;
       return jsonDecode(raw) as Map<String, dynamic>;
     });
@@ -773,10 +724,7 @@ class HiddifyRustNative {
     if (b == null) return null;
     return using(
       (arena) => _readAndFree(
-        b.builtinRulePbJson(
-          shortName.toNativeUtf8(allocator: arena),
-          platform.toNativeUtf8(allocator: arena),
-        ),
+        b.builtinRulePbJson(shortName.toNativeUtf8(allocator: arena), platform.toNativeUtf8(allocator: arena)),
       ),
     );
   }
@@ -809,8 +757,7 @@ class HiddifyRustNative {
     return (pbJson: map['pb_json'] as String, order: (map['order'] as num).toInt());
   }
 
-  int? downloadProblemOfStatus(int code) =>
-      _bindings == null ? null : _bindings.downloadProblemOfStatus(code);
+  int? downloadProblemOfStatus(int code) => _bindings == null ? null : _bindings.downloadProblemOfStatus(code);
 
   int? downloadProblemOfCore(int fetchError, int statusCode) =>
       _bindings == null ? null : _bindings.downloadProblemOfCore(fetchError, statusCode);
@@ -929,11 +876,7 @@ class HiddifyRustNative {
     });
   }
 
-  int? parseUpdateIntervalHours({
-    String? headerValue,
-    int? overrideHours,
-    required bool isAutoUpdateDisable,
-  }) {
+  int? parseUpdateIntervalHours({String? headerValue, int? overrideHours, required bool isAutoUpdateDisable}) {
     final b = _bindings;
     if (b == null) return null;
     final res = using((arena) {
@@ -959,9 +902,8 @@ class HiddifyRustNative {
     final b = _bindings;
     if (b == null) return null;
     return using(
-      (arena) => _toBool(
-        b.writeTextToFile(path.toNativeUtf8(allocator: arena), content.toNativeUtf8(allocator: arena)),
-      ),
+      (arena) =>
+          _toBool(b.writeTextToFile(path.toNativeUtf8(allocator: arena), content.toNativeUtf8(allocator: arena))),
     );
   }
 
@@ -1019,11 +961,7 @@ class HiddifyRustNative {
     return [
       for (final item in jsonDecode(raw) as List<dynamic>)
         if (item is Map<String, dynamic>)
-          (
-            name: item['name'] as String,
-            source: item['source'] as String,
-            crashedAt: item['crashed_at'] as String,
-          ),
+          (name: item['name'] as String, source: item['source'] as String, crashedAt: item['crashed_at'] as String),
     ];
   }
 
@@ -1129,10 +1067,7 @@ class HiddifyRustNative {
     final raw = _readAndFree(b.generateVlessEncryptionJson());
     if (raw == null) return null;
     final map = jsonDecode(raw) as Map<String, dynamic>;
-    return (
-      decryption: map['decryption'] as String,
-      encryption: map['encryption'] as String,
-    );
+    return (decryption: map['decryption'] as String, encryption: map['encryption'] as String);
   }
 
   String? sanitizeConfigJson(String configJson) =>
@@ -1141,9 +1076,7 @@ class HiddifyRustNative {
   String? sanitizeReportText(String text) =>
       _bindings == null ? null : _callStrToStr(_bindings.sanitizeReportText, text);
 
-  List<({String name, String source, String crashedAt, bool isCrash})>? listCoreCrashReports(
-    String workingDir,
-  ) {
+  List<({String name, String source, String crashedAt, bool isCrash})>? listCoreCrashReports(String workingDir) {
     final b = _bindings;
     if (b == null) return null;
     final raw = _callStrToStr(b.listCoreCrashReportsJson, workingDir);
@@ -1199,33 +1132,16 @@ class HiddifyRustNative {
     if (map['ok'] != true) {
       throw StateError((map['error'] as String?) ?? 'exportDiagnosticsReport failed');
     }
-    return (
-      path: map['path'] as String,
-      encrypted: map['encrypted'] as bool,
-    );
+    return (path: map['path'] as String, encrypted: map['encrypted'] as bool);
   }
 
   // --- Phase 4: FetchUrl, Desktop Admin Service Elevation & User System Proxy ---
 
-  ({
-    int statusCode,
-    List<({String name, String value})> headers,
-    Uint8List body,
-    int error,
-    String errorDetail,
-  })?
-  fetchUrl({
-    required String url,
-    String userAgent = '',
-    int timeoutMs = 30000,
-  }) {
+  ({int statusCode, List<({String name, String value})> headers, Uint8List body, int error, String errorDetail})?
+  fetchUrl({required String url, String userAgent = '', int timeoutMs = 30000}) {
     final b = _bindings;
     if (b == null) return null;
-    final reqJson = jsonEncode({
-      'url': url,
-      'userAgent': userAgent,
-      'timeoutMs': timeoutMs,
-    });
+    final reqJson = jsonEncode({'url': url, 'userAgent': userAgent, 'timeoutMs': timeoutMs});
     final raw = _callStrToStr(b.fetchUrlJson, reqJson);
     if (raw == null) return null;
     final map = jsonDecode(raw) as Map<String, dynamic>;
@@ -1234,8 +1150,7 @@ class HiddifyRustNative {
     }
     final headersList = <({String name, String value})>[
       for (final item in (map['headers'] as List<dynamic>? ?? const []))
-        if (item is Map<String, dynamic>)
-          (name: item['name'] as String, value: item['value'] as String),
+        if (item is Map<String, dynamic>) (name: item['name'] as String, value: item['value'] as String),
     ];
     final bodyB64 = (map['bodyB64'] as String?) ?? '';
     return (
@@ -1251,11 +1166,7 @@ class HiddifyRustNative {
 
   bool? tunAllowed() => _bindings == null ? null : _toBool(_bindings.tunAllowed());
 
-  ({
-    int decision,
-    List<({String tag, String summary, String detail})> adminNeededProxies,
-  })?
-  needAdminBgService({
+  ({int decision, List<({String tag, String summary, String detail})> adminNeededProxies})? needAdminBgService({
     required String serviceMode,
     required String hiddifySettingsJson,
     required int adminPreference,
@@ -1279,16 +1190,9 @@ class HiddifyRustNative {
     final proxies = <({String tag, String summary, String detail})>[
       for (final item in (map['adminNeededProxies'] as List<dynamic>? ?? const []))
         if (item is Map<String, dynamic>)
-          (
-            tag: item['tag'] as String,
-            summary: item['summary'] as String,
-            detail: item['detail'] as String,
-          ),
+          (tag: item['tag'] as String, summary: item['summary'] as String, detail: item['detail'] as String),
     ];
-    return (
-      decision: (map['decision'] as num).toInt(),
-      adminNeededProxies: proxies,
-    );
+    return (decision: (map['decision'] as num).toInt(), adminNeededProxies: proxies);
   }
 
   List<({int progress, String message, int servicePort})>? ensureAdminBgService({
@@ -1354,10 +1258,7 @@ class HiddifyRustNative {
     final raw = _callStrToStr(b.setSystemProxyEnabledJson, reqJson);
     if (raw == null) return null;
     final map = jsonDecode(raw) as Map<String, dynamic>;
-    return (
-      ok: (map['ok'] as bool?) ?? false,
-      message: (map['message'] as String?) ?? '',
-    );
+    return (ok: (map['ok'] as bool?) ?? false, message: (map['message'] as String?) ?? '');
   }
 
   ({bool available, bool enabled})? getSystemProxyStatus() {
@@ -1366,10 +1267,7 @@ class HiddifyRustNative {
     final raw = _readAndFree(b.getSystemProxyStatusJson());
     if (raw == null) return null;
     final map = jsonDecode(raw) as Map<String, dynamic>;
-    return (
-      available: (map['available'] as bool?) ?? false,
-      enabled: (map['enabled'] as bool?) ?? false,
-    );
+    return (available: (map['available'] as bool?) ?? false, enabled: (map['enabled'] as bool?) ?? false);
   }
 
   // --- Phase 5 (C-ABI v5): Task Cancellation, Update Download, LAN Servers, Health & Pipeline ---
@@ -1493,9 +1391,7 @@ class HiddifyRustNative {
     );
   }
 
-  ({bool locked, List<({String text, String fromIp, int timestampMs})> entries})? phoneImportServerPoll(
-    int handle,
-  ) {
+  ({bool locked, List<({String text, String fromIp, int timestampMs})> entries})? phoneImportServerPoll(int handle) {
     final b = _bindings;
     if (b == null || handle == 0) return null;
     final raw = _readAndFree(b.phoneImportServerPollJson(handle));
@@ -1619,11 +1515,7 @@ class HiddifyRustNative {
     final raw = _callStrToStr(b.expandLinksNativeJson, reqJson);
     if (raw == null) return null;
     final map = jsonDecode(raw) as Map<String, dynamic>;
-    return (
-      status: map['status'] as String,
-      text: map['text'] as String?,
-      error: map['error'] as String?,
-    );
+    return (status: map['status'] as String, text: map['text'] as String?, error: map['error'] as String?);
   }
 
   // --- Phase 6 (C-ABI v6): Phone-to-TV Client, AppImageService & Speedtest ---
@@ -1790,11 +1682,7 @@ class HiddifyRustNative {
     });
     if (raw == null) return null;
     final map = jsonDecode(raw) as Map<String, dynamic>;
-    return (
-      ok: (map['ok'] as bool?) ?? false,
-      encrypted: map['encrypted'] as String?,
-      error: map['error'] as String?,
-    );
+    return (ok: (map['ok'] as bool?) ?? false, encrypted: map['encrypted'] as String?, error: map['error'] as String?);
   }
 
   String? tryDecryptHencConfig(String keyB64, String valueStr) {
@@ -1813,10 +1701,7 @@ class HiddifyRustNative {
     final raw = _readAndFree(b.generateLoopbackCertPairJson());
     if (raw == null) return null;
     final map = jsonDecode(raw) as Map<String, dynamic>;
-    return (
-      certificatePem: map['certificatePem'] as String,
-      privateKeyPem: map['privateKeyPem'] as String,
-    );
+    return (certificatePem: map['certificatePem'] as String, privateKeyPem: map['privateKeyPem'] as String);
   }
 
   bool? certHasLoopbackSan(String certPem) {
@@ -1857,13 +1742,7 @@ class HiddifyRustNative {
         resMap[entry.key] = base64.decode(entry.value as String);
       }
     }
-    return (
-      ok: true,
-      configJson: map['configJson'] as String,
-      resources: resMap,
-      kind: null,
-      message: null,
-    );
+    return (ok: true, configJson: map['configJson'] as String, resources: resMap, kind: null, message: null);
   }
 
   ({bool ok, String status, String eventId, int fileSize, String? error})? sendDiagnosticsToSentry(
@@ -1991,9 +1870,7 @@ class _Bindings {
       ),
       isUrl = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>('hiddify_net_is_url'),
       isPort = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>('hiddify_net_is_port'),
-      isPortOrPortRange = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>(
-        'hiddify_net_is_port_or_port_range',
-      ),
+      isPortOrPortRange = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>('hiddify_net_is_port_or_port_range'),
       isProcessName = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>('hiddify_net_is_process_name'),
       isProcessPath = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>('hiddify_net_is_process_path'),
       isIpCidr = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>('hiddify_net_is_ip_cidr'),
@@ -2002,22 +1879,16 @@ class _Bindings {
       obscureIp = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_obscure_ip'),
       sanitizeTag = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_sanitize_tag'),
       stripStatusMark = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_strip_status_mark'),
-      isInvalidProxyType = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>(
-        'hiddify_net_is_invalid_proxy_type',
-      ),
+      isInvalidProxyType = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>('hiddify_net_is_invalid_proxy_type'),
       splitScannerEndpointJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_net_split_scanner_endpoint_json',
       ),
-      profileProxiesJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_config_profile_proxies_json',
-      ),
+      profileProxiesJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_config_profile_proxies_json'),
       countProxies = lib.lookupFunction<_StrToI64Native, _StrToI64Dart>('hiddify_config_count_proxies'),
       countryOf = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_config_country_of'),
       flagOf = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_config_flag_of'),
       protocolName = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_config_protocol_name'),
-      editableConfigJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_config_editable_config_json',
-      ),
+      editableConfigJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_config_editable_config_json'),
       singleProxyConfig = lib.lookupFunction<_SingleProxyConfigNative, _SingleProxyConfigDart>(
         'hiddify_config_single_proxy_config',
       ),
@@ -2026,9 +1897,7 @@ class _Bindings {
         'hiddify_config_apply_profile_override',
       ),
       safeDecodeBase64 = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_profile_safe_decode_base64'),
-      decodeBase64Title = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_profile_decode_base64_title',
-      ),
+      decodeBase64Title = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_profile_decode_base64_title'),
       filenameFromContentDisposition = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_profile_filename_from_content_disposition',
       ),
@@ -2039,51 +1908,35 @@ class _Bindings {
         'hiddify_profile_parse_subscription_info_json',
       ),
       detectProtocol = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_profile_detect_protocol'),
-      isSubscriptionLink = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>(
-        'hiddify_profile_is_subscription_link',
-      ),
+      isSubscriptionLink = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>('hiddify_profile_is_subscription_link'),
       parseLinkJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_profile_parse_link_json'),
       parseSimpleLinkJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_profile_parse_simple_link_json',
       ),
-      parseDeepLinkJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_profile_parse_deep_link_json',
-      ),
+      parseDeepLinkJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_profile_parse_deep_link_json'),
       generateSubShareLink = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>(
         'hiddify_profile_generate_sub_share_link',
       ),
-      decodeTextBytes = lib.lookupFunction<_BytesToStrNative, _BytesToStrDart>(
-        'hiddify_profile_decode_text_bytes',
-      ),
+      decodeTextBytes = lib.lookupFunction<_BytesToStrNative, _BytesToStrDart>('hiddify_profile_decode_text_bytes'),
       readZipText = lib.lookupFunction<_BytesToStrNative, _BytesToStrDart>('hiddify_profile_read_zip_text'),
       telegramPayload = lib.lookupFunction<_TelegramPayloadNative, _TelegramPayloadDart>(
         'hiddify_diagnostics_telegram_payload',
       ),
       windowsVersion = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_diagnostics_windows_version'),
-      linuxDistroJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_diagnostics_linux_distro_json',
-      ),
+      linuxDistroJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_diagnostics_linux_distro_json'),
       crashExcerptJson = lib.lookupFunction<_CrashExcerptNative, _CrashExcerptDart>(
         'hiddify_diagnostics_crash_excerpt_json',
       ),
-      extractChangelog = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_diagnostics_extract_changelog',
-      ),
+      extractChangelog = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_diagnostics_extract_changelog'),
       parseReleaseTagJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_diagnostics_parse_release_tag_json',
       ),
-      generateNumericPin = lib.lookupFunction<_SizeToStrNative, _SizeToStrDart>(
-        'hiddify_crypto_generate_numeric_pin',
-      ),
-      generateUrlToken = lib.lookupFunction<_SizeToStrNative, _SizeToStrDart>(
-        'hiddify_crypto_generate_url_token',
-      ),
+      generateNumericPin = lib.lookupFunction<_SizeToStrNative, _SizeToStrDart>('hiddify_crypto_generate_numeric_pin'),
+      generateUrlToken = lib.lookupFunction<_SizeToStrNative, _SizeToStrDart>('hiddify_crypto_generate_url_token'),
       generateAlphanumericSecret = lib.lookupFunction<_SizeToStrNative, _SizeToStrDart>(
         'hiddify_crypto_generate_alphanumeric_secret',
       ),
-      verifySecretPath = lib.lookupFunction<_Str2ToBoolNative, _Str2ToBoolDart>(
-        'hiddify_crypto_verify_secret_path',
-      ),
+      verifySecretPath = lib.lookupFunction<_Str2ToBoolNative, _Str2ToBoolDart>('hiddify_crypto_verify_secret_path'),
       isLocalNetworkBytes = lib.lookupFunction<_BytesToBoolNative, _BytesToBoolDart>(
         'hiddify_net_is_local_network_bytes',
       ),
@@ -2099,33 +1952,17 @@ class _Bindings {
       formatOptionalRange = lib.lookupFunction<_FormatRangeNative, _FormatRangeDart>(
         'hiddify_config_format_optional_range',
       ),
-      extraSecurityMode = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_config_extra_security_mode',
-      ),
-      keepTopHeader = lib.lookupFunction<_StrToI64Native, _StrToI64Dart>(
-        'hiddify_config_keep_top_header',
-      ),
-      fragmentTricksJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_config_fragment_tricks_json',
-      ),
-      keepOwnDnsJson = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>(
-        'hiddify_config_keep_own_dns_json',
-      ),
+      extraSecurityMode = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_config_extra_security_mode'),
+      keepTopHeader = lib.lookupFunction<_StrToI64Native, _StrToI64Dart>('hiddify_config_keep_top_header'),
+      fragmentTricksJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_config_fragment_tricks_json'),
+      keepOwnDnsJson = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>('hiddify_config_keep_own_dns_json'),
       mergeOptionsWithOverrideJson = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>(
         'hiddify_config_merge_options_with_override_json',
       ),
-      builtinRulePbJson = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>(
-        'hiddify_config_builtin_rule_pb_json',
-      ),
-      builtinOfRuleName = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_config_builtin_of_rule_name',
-      ),
-      withBuiltinsPbJson = lib.lookupFunction<_Str3ToStrNative, _Str3ToStrDart>(
-        'hiddify_config_with_builtins_pb_json',
-      ),
-      duplicateRulePbJson = lib.lookupFunction<_DupRuleNative, _DupRuleDart>(
-        'hiddify_config_duplicate_rule_pb_json',
-      ),
+      builtinRulePbJson = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>('hiddify_config_builtin_rule_pb_json'),
+      builtinOfRuleName = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_config_builtin_of_rule_name'),
+      withBuiltinsPbJson = lib.lookupFunction<_Str3ToStrNative, _Str3ToStrDart>('hiddify_config_with_builtins_pb_json'),
+      duplicateRulePbJson = lib.lookupFunction<_DupRuleNative, _DupRuleDart>('hiddify_config_duplicate_rule_pb_json'),
       downloadProblemOfStatus = lib.lookupFunction<_I32ToI32Native, _I32ToI32Dart>(
         'hiddify_profile_download_problem_of_status',
       ),
@@ -2141,48 +1978,32 @@ class _Bindings {
       downloadProblemMetaJson = lib.lookupFunction<_I32PairToStrNative, _I32PairToStrDart>(
         'hiddify_profile_download_problem_meta_json',
       ),
-      flattenHeadersJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_profile_flatten_headers_json',
-      ),
+      flattenHeadersJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_profile_flatten_headers_json'),
       planLinkExpansionJson = lib.lookupFunction<_CrashExcerptNative, _CrashExcerptDart>(
         'hiddify_profile_plan_link_expansion_json',
       ),
-      mergeExpandedLinks = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>(
-        'hiddify_profile_merge_expanded_links',
-      ),
+      mergeExpandedLinks = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>('hiddify_profile_merge_expanded_links'),
       resolveProfileName = lib.lookupFunction<_ResolveNameNative, _ResolveNameDart>(
         'hiddify_profile_resolve_profile_name',
       ),
       parseUpdateIntervalHours = lib.lookupFunction<_UpdateIntervalNative, _UpdateIntervalDart>(
         'hiddify_profile_parse_update_interval_hours',
       ),
-      openLogFile = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>(
-        'hiddify_diagnostics_open_log_file',
-      ),
-      isLogFileOpen = lib.lookupFunction<_NoArgBoolNative, _NoArgBoolDart>(
-        'hiddify_diagnostics_is_log_file_open',
-      ),
+      openLogFile = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>('hiddify_diagnostics_open_log_file'),
+      isLogFileOpen = lib.lookupFunction<_NoArgBoolNative, _NoArgBoolDart>('hiddify_diagnostics_is_log_file_open'),
       writeLogLine = lib.lookupFunction<ffi.Void Function(ffi.Pointer<Utf8>), void Function(ffi.Pointer<Utf8>)>(
         'hiddify_diagnostics_write_log_line',
       ),
-      closeLogFile = lib.lookupFunction<_NoArgVoidNative, _NoArgVoidDart>(
-        'hiddify_diagnostics_close_log_file',
-      ),
+      closeLogFile = lib.lookupFunction<_NoArgVoidNative, _NoArgVoidDart>('hiddify_diagnostics_close_log_file'),
       writeTextToFile = lib.lookupFunction<_Str2ToBoolNative, _Str2ToBoolDart>(
         'hiddify_diagnostics_write_text_to_file',
       ),
-      originOfStack = lib.lookupFunction<_Str3ToStrNative, _Str3ToStrDart>(
-        'hiddify_diagnostics_origin_of_stack',
-      ),
-      ownStackFrames = lib.lookupFunction<_OwnFramesNative, _OwnFramesDart>(
-        'hiddify_diagnostics_own_stack_frames',
-      ),
+      originOfStack = lib.lookupFunction<_Str3ToStrNative, _Str3ToStrDart>('hiddify_diagnostics_origin_of_stack'),
+      ownStackFrames = lib.lookupFunction<_OwnFramesNative, _OwnFramesDart>('hiddify_diagnostics_own_stack_frames'),
       openAppCrashStore = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>(
         'hiddify_diagnostics_open_app_crash_store',
       ),
-      recordAppCrash = lib.lookupFunction<_Str2VoidNative, _Str2VoidDart>(
-        'hiddify_diagnostics_record_app_crash',
-      ),
+      recordAppCrash = lib.lookupFunction<_Str2VoidNative, _Str2VoidDart>('hiddify_diagnostics_record_app_crash'),
       listAppCrashFilesJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_diagnostics_list_app_crash_files_json',
       ),
@@ -2198,9 +2019,7 @@ class _Bindings {
       parseCoreStdoutLineJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_diagnostics_parse_core_stdout_line_json',
       ),
-      coreCrashHeadline = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_diagnostics_core_crash_headline',
-      ),
+      coreCrashHeadline = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_diagnostics_core_crash_headline'),
       coreCrashReasonOf = lib.lookupFunction<_CrashReasonOfNative, _CrashReasonOfDart>(
         'hiddify_diagnostics_core_crash_reason_of',
       ),
@@ -2219,9 +2038,7 @@ class _Bindings {
       generateVlessEncryptionJson = lib.lookupFunction<_NoArgStrNative, _NoArgStrDart>(
         'hiddify_crypto_generate_vless_encryption_json',
       ),
-      sanitizeConfigJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_config_sanitize_json',
-      ),
+      sanitizeConfigJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_config_sanitize_json'),
       sanitizeReportText = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_diagnostics_sanitize_report_text',
       ),
@@ -2231,15 +2048,9 @@ class _Bindings {
       exportDiagnosticsReportJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_diagnostics_export_report_json',
       ),
-      fetchUrlJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_net_fetch_url_json',
-      ),
-      isAdmin = lib.lookupFunction<_NoArgBoolNative, _NoArgBoolDart>(
-        'hiddify_net_is_admin',
-      ),
-      tunAllowed = lib.lookupFunction<_NoArgBoolNative, _NoArgBoolDart>(
-        'hiddify_net_tun_allowed',
-      ),
+      fetchUrlJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_fetch_url_json'),
+      isAdmin = lib.lookupFunction<_NoArgBoolNative, _NoArgBoolDart>('hiddify_net_is_admin'),
+      tunAllowed = lib.lookupFunction<_NoArgBoolNative, _NoArgBoolDart>('hiddify_net_tun_allowed'),
       needAdminBgServiceJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_net_need_admin_bg_service_json',
       ),
@@ -2252,24 +2063,14 @@ class _Bindings {
       getSystemProxyStatusJson = lib.lookupFunction<_NoArgStrNative, _NoArgStrDart>(
         'hiddify_net_get_system_proxy_status_json',
       ),
-      createTask = lib.lookupFunction<_NoArgU64Native, _NoArgU64Dart>(
-        'hiddify_net_create_task',
-      ),
-      cancelTask = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>(
-        'hiddify_net_cancel_task',
-      ),
-      removeTask = lib.lookupFunction<_U64VoidNative, _U64VoidDart>(
-        'hiddify_net_remove_task',
-      ),
-      taskProgressJson = lib.lookupFunction<_U64ToStrNative, _U64ToStrDart>(
-        'hiddify_net_task_progress_json',
-      ),
+      createTask = lib.lookupFunction<_NoArgU64Native, _NoArgU64Dart>('hiddify_net_create_task'),
+      cancelTask = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>('hiddify_net_cancel_task'),
+      removeTask = lib.lookupFunction<_U64VoidNative, _U64VoidDart>('hiddify_net_remove_task'),
+      taskProgressJson = lib.lookupFunction<_U64ToStrNative, _U64ToStrDart>('hiddify_net_task_progress_json'),
       downloadUpdateVerifiedJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_net_download_update_verified_json',
       ),
-      healthCheckJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_net_health_check_json',
-      ),
+      healthCheckJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_health_check_json'),
       phoneImportServerStartJson = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>(
         'hiddify_net_phone_import_server_start_json',
       ),
@@ -2291,9 +2092,7 @@ class _Bindings {
       lanFileServerPollJson = lib.lookupFunction<_U64ToStrNative, _U64ToStrDart>(
         'hiddify_net_lan_file_server_poll_json',
       ),
-      lanFileServerClose = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>(
-        'hiddify_net_lan_file_server_close',
-      ),
+      lanFileServerClose = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>('hiddify_net_lan_file_server_close'),
       fetchAndPrepareRemoteAttemptJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_profile_fetch_and_prepare_remote_attempt_json',
       ),
@@ -2306,48 +2105,30 @@ class _Bindings {
       expandLinksNativeJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_profile_expand_links_native_json',
       ),
-      parseTvImportCode = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_net_parse_tv_import_code',
-      ),
-      sendLinkToTv = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>(
-        'hiddify_net_send_link_to_tv',
-      ),
+      parseTvImportCode = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_parse_tv_import_code'),
+      sendLinkToTv = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>('hiddify_net_send_link_to_tv'),
       appImageServiceStartJson = lib.lookupFunction<_StrI32ToStrNative, _StrI32ToStrDart>(
         'hiddify_net_appimage_service_start_json',
       ),
       appImageServiceIsRunning = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>(
         'hiddify_net_appimage_service_is_running',
       ),
-      appImageServiceStop = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>(
-        'hiddify_net_appimage_service_stop',
-      ),
-      speedtestJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_net_speedtest_json',
-      ),
-      ezytelInvokeJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_net_ezytel_invoke_json',
-      ),
+      appImageServiceStop = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>('hiddify_net_appimage_service_stop'),
+      speedtestJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_speedtest_json'),
+      ezytelInvokeJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_ezytel_invoke_json'),
       coreProcessExecutablePath = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_net_core_process_executable_path',
       ),
-      coreProcessStartJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_net_core_process_start_json',
-      ),
-      coreProcessWaitExit = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>(
-        'hiddify_net_core_process_wait_exit',
-      ),
+      coreProcessStartJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_core_process_start_json'),
+      coreProcessWaitExit = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>('hiddify_net_core_process_wait_exit'),
       coreProcessIsStopping = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>(
         'hiddify_net_core_process_is_stopping',
       ),
       coreProcessCrashReason = lib.lookupFunction<_U64ToStrNative, _U64ToStrDart>(
         'hiddify_net_core_process_crash_reason',
       ),
-      coreProcessStop = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>(
-        'hiddify_net_core_process_stop',
-      ),
-      coreProcessForget = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>(
-        'hiddify_net_core_process_forget',
-      ),
+      coreProcessStop = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>('hiddify_net_core_process_stop'),
+      coreProcessForget = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>('hiddify_net_core_process_forget'),
       windowsCrashReason = lib.lookupFunction<_I64PairToStrNative, _I64PairToStrDart>(
         'hiddify_net_windows_crash_reason',
       ),
@@ -2360,30 +2141,20 @@ class _Bindings {
       generateLoopbackCertPairJson = lib.lookupFunction<_NoArgStrNative, _NoArgStrDart>(
         'hiddify_crypto_generate_loopback_cert_pair_json',
       ),
-      certHasLoopbackSan = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>(
-        'hiddify_crypto_cert_has_loopback_san',
-      ),
-      snapshotVpnJson = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>(
-        'hiddify_config_snapshot_vpn_json',
-      ),
+      certHasLoopbackSan = lib.lookupFunction<_StrToBoolNative, _StrToBoolDart>('hiddify_crypto_cert_has_loopback_san'),
+      snapshotVpnJson = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>('hiddify_config_snapshot_vpn_json'),
       sendSentryEnvelopeJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_net_send_sentry_envelope_json',
       ),
-      parseIpInfoJson = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>(
-        'hiddify_net_parse_ip_info_json',
-      ),
-      lookupIpInfoJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
-        'hiddify_net_lookup_ip_info_json',
-      ),
+      parseIpInfoJson = lib.lookupFunction<_Str2ToStrNative, _Str2ToStrDart>('hiddify_net_parse_ip_info_json'),
+      lookupIpInfoJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_lookup_ip_info_json'),
       fetchLatestReleaseJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_net_fetch_latest_release_json',
       ),
       fetchAutoSelectionJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_net_fetch_auto_selection_json',
       ),
-      processCpuTimeUs = lib.lookupFunction<_NoArgI64Native, _NoArgI64Dart>(
-        'hiddify_net_process_cpu_time_us',
-      ),
+      processCpuTimeUs = lib.lookupFunction<_NoArgI64Native, _NoArgI64Dart>('hiddify_net_process_cpu_time_us'),
       registerUrlProtocolJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_net_register_url_protocol_json',
       ),
