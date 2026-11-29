@@ -1,0 +1,16 @@
+include: package:lint/strict.yaml
+
+analyzer:
+  exclude:
+    - "test/drift/db/generated/**"
+  errors:
+    invalid_annotation_target: ignore
+
+formatter:
+  page_width: 120
+
+linter:
+  rules:
+    sort_pub_dependencies: false
+    sort_unnamed_constructors_first: false
+    avoid_classes_with_only_static_members: false

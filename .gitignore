@@ -83,4 +83,9 @@ windows/sign.cer
 .ci-secrets-export/
 
 # Local-only legacy non-Rust archive (not tracked in Git)
+archive/
 /archive/
+
+# Standalone test suite build outputs
+/standalone_tests/rust/target/
+/standalone_tests/dart/build/

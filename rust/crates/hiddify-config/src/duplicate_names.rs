@@ -181,28 +181,3 @@ fn apply_singbox_rename(
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn duplicate_detour_and_group_members() {
-        let mut endpoints: Vec<Value> = vec![];
-        let mut outbounds: Vec<Value> = vec![
-            json!({"type": "vless", "tag": "X"}),
-            json!({"type": "vless", "tag": "X", "detour": "X"}),
-            json!({"type": "selector", "tag": "G", "outbounds": ["X"]}),
-            json!({"type": "selector", "tag": "G", "outbounds": ["X"]}),
-        ];
-        number_singbox_duplicates(&mut endpoints, &mut outbounds);
-        assert_eq!(outbounds[0]["tag"], "X");
-        assert_eq!(outbounds[1]["tag"], "X § 2");
-        assert_eq!(outbounds[1]["detour"], "X");
-        assert_eq!(outbounds[2]["tag"], "G");
-        assert_eq!(outbounds[2]["outbounds"][0], "X");
-        assert_eq!(outbounds[3]["tag"], "G § 2");
-        assert_eq!(outbounds[3]["outbounds"][0], "X § 2");
-    }
-}

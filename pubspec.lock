@@ -649,7 +649,7 @@ packages:
     source: hosted
     version: "2.0.17"
   flutter_test:
-    dependency: "direct dev"
+    dependency: transitive
     description: flutter
     source: sdk
     version: "0.0.0"
@@ -824,7 +824,7 @@ packages:
     source: hosted
     version: "1.6.0"
   http2:
-    dependency: "direct dev"
+    dependency: "direct overridden"
     description:
       name: http2
       sha256: "480bf904908b4e4ec4fac8117f69f5ff54cf48c12b1761f0a192e1e10196ee7b"

@@ -13,7 +13,7 @@ export COPYFILE_DISABLE=1
 #              Optional 2nd arg / MACOS_ARCH: arm64 | x86_64 | universal (default)
 #   android  - Build Android JNI shared libs (`android/app/src/main/jniLibs/<abi>/libhiddify_rust.so`)
 #   linux    - Build Linux shared lib (`rust/dist/linux/libhiddify_rust.so`)
-#   test     - Run full `cargo test --workspace`
+#   test     - Run standalone Rust test suite (`standalone_tests/rust/Cargo.toml`)
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUST_DIR="${ROOT_DIR}/rust"
@@ -295,8 +295,8 @@ build_linux() {
 }
 
 run_tests() {
-    echo "==> Running Rust workspace tests..."
-    cargo test --manifest-path "${RUST_DIR}/Cargo.toml" --workspace
+    echo "==> Running standalone Rust tests..."
+    cargo test --manifest-path "${ROOT_DIR}/standalone_tests/rust/Cargo.toml"
 }
 
 ACTION="${1:-host}"

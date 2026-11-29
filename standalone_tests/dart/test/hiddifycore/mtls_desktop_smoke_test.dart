@@ -7,9 +7,9 @@ import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pbenum.dart';
 
 /// Path [CoreInterfaceDesktop] opens under `FLUTTER_TEST`.
 String _desktopCoreLibPath() {
-  if (Platform.isWindows) return 'hiddify-core/hiddify-core.dll';
-  if (Platform.isMacOS) return 'hiddify-core/hiddify-core.dylib';
-  return 'hiddify-core/hiddify-core.so';
+  if (Platform.isWindows) return '../../hiddify-core/hiddify-core.dll';
+  if (Platform.isMacOS) return '../../hiddify-core/hiddify-core.dylib';
+  return '../../hiddify-core/hiddify-core.so';
 }
 
 /// macOS/desktop smoke: start the native core with mTLS and complete an RPC.

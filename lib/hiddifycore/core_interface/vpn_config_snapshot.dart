@@ -23,7 +23,10 @@ Future<(String, Map<String, Uint8List>)> snapshotVpnConfiguration(String path, D
       case 'limit_exceeded':
         throw StateError(msg);
       case 'io_error':
-        throw FileSystemException(msg, path);
+        final sep = msg.lastIndexOf(': ');
+        final errorPath = sep > 0 ? msg.substring(0, sep) : path;
+        final errorMsg = sep > 0 ? msg.substring(sep + 2) : msg;
+        throw FileSystemException(errorMsg, errorPath);
       default:
         throw FormatException(msg);
     }

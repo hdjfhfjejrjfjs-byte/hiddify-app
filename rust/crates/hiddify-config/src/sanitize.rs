@@ -53,27 +53,3 @@ pub fn sanitize_config_json(content: &str) -> Option<String> {
     formatted.push('\n');
     Some(formatted)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sanitize_config_json_matches_go_rules() {
-        let raw = r#"{"outbounds":[{"type":"vless","tag":"p","server":"my.server.example","server_port":443,"listen":"127.0.0.1","listen_port":1080,"uuid":"0a1b2c3d-1111-2222-3333-444455556666","tls":{"server_name":"sni.example","utls":{"enabled":true}},"transport":{"path":"/secret"}}]}"#;
-        let out = sanitize_config_json(raw).expect("valid json");
-        assert!(!out.contains("my.server.example"));
-        assert!(!out.contains("0a1b2c3d"));
-        assert!(!out.contains("/secret"));
-        assert!(out.contains(r#""type": "vless""#));
-        assert!(out.contains(r#""server": "<redacted>""#));
-        assert!(out.contains(r#""server_port": 443"#));
-        assert!(out.contains(r#""listen": "127.0.0.1""#));
-        assert!(out.contains(r#""listen_port": 1080"#));
-        assert!(out.contains(r#""uuid": "<redacted>""#));
-        assert!(out.contains(r#""path": "<redacted>""#));
-        assert!(!out.contains(r"\u003c"));
-
-        assert!(sanitize_config_json("{not valid json").is_none());
-    }
-}

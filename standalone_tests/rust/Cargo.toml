@@ -1,0 +1,39 @@
+[workspace]
+
+[package]
+name = "hiddify-standalone-tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Decoupled standalone Rust unit, integration, and C-ABI equivalence test suite for Hiddify Rust crates."
+
+[dependencies]
+base64 = "0.22"
+rand = "0.8"
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "logging"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+sha2 = "0.10"
+
+[dev-dependencies]
+hiddify-config = { path = "../../rust/crates/hiddify-config" }
+hiddify-crypto = { path = "../../rust/crates/hiddify-crypto" }
+hiddify-diagnostics = { path = "../../rust/crates/hiddify-diagnostics" }
+hiddify-ffi = { path = "../../rust/crates/hiddify-ffi" }
+hiddify-net = { path = "../../rust/crates/hiddify-net" }
+hiddify-profile = { path = "../../rust/crates/hiddify-profile" }
+hiddify-ray2sing = { path = "../../rust/crates/hiddify-ray2sing" }
+
+age = { version = "0.11", default-features = false }
+flate2 = "1.0"
+indexmap = { version = "2.6", features = ["serde"] }
+libc = "0.2"
+percent-encoding = "2.3"
+regex = "1.11"
+rustls-pki-types = "1.10"
+rustls-rustcrypto = "0.0.2-alpha"
+serde = { version = "1.0", features = ["derive"] }
+serde_yaml = "0.9"
+tempfile = "3.13"
+url = "2.5"
+x509-parser = "0.16"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }

@@ -105,7 +105,10 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Test
-        run: flutter test
+        working-directory: standalone_tests/dart
+        run: |
+          flutter pub get
+          flutter test
 
   # ---- Builds ----
 

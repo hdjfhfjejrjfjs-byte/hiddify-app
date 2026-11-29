@@ -171,30 +171,3 @@ pub fn remove_task(task_id: u64) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cancel_wakes_waiter_immediately_and_tracks_progress() {
-        let id = create_task();
-        assert!(!is_cancelled(id));
-        update_progress(id, 512, 2048);
-        let snap = task_progress(id).expect("snapshot");
-        assert_eq!(snap.received_bytes, 512);
-        assert_eq!(snap.total_bytes, 2048);
-
-        let waiter = std::thread::spawn(move || {
-            let start = Instant::now();
-            let cancelled = wait_or_cancelled(id, Duration::from_secs(5));
-            (cancelled, start.elapsed())
-        });
-        std::thread::sleep(Duration::from_millis(30));
-        assert!(cancel_task(id));
-        let (cancelled, elapsed) = waiter.join().expect("join");
-        assert!(cancelled);
-        assert!(elapsed < Duration::from_secs(1), "elapsed={elapsed:?}");
-        remove_task(id);
-    }
-}

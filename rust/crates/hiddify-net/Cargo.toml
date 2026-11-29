@@ -26,7 +26,3 @@ serde_json.workspace = true
 sha2.workspace = true
 url.workspace = true
 webpki-roots.workspace = true
-
-[dev-dependencies]
-hiddify-crypto = { path = "../hiddify-crypto" }
-tempfile = "3.13"

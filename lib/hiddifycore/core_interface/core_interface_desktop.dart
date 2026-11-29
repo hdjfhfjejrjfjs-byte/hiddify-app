@@ -48,7 +48,9 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
   static String _libraryPath() {
     String fullPath = "";
     if (Platform.environment.containsKey('FLUTTER_TEST')) {
-      fullPath = "hiddify-core";
+      fullPath = Directory("hiddify-core").existsSync()
+          ? "hiddify-core"
+          : (Directory("../../hiddify-core").existsSync() ? "../../hiddify-core" : "hiddify-core");
     }
     if (Platform.isWindows) {
       fullPath = p.join(fullPath, "hiddify-core.dll");

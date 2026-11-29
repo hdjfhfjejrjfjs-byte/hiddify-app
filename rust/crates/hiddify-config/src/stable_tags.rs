@@ -328,37 +328,3 @@ fn hex_lower(bytes: &[u8]) -> String {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn keeps_tags_when_reordered_and_assigns_free_number_for_new() {
-        let prev = json!({
-            "outbounds": [
-                {"type": "vless", "tag": "A § 0", "server": "a.example", "server_port": 443},
-                {"type": "vless", "tag": "B § 1", "server": "b.example", "server_port": 443}
-            ]
-        });
-        let prev_items = proxy_items(prev.as_object().unwrap());
-
-        let next = json!({
-            "outbounds": [
-                {"type": "vless", "tag": "New § 0", "server": "new.example", "server_port": 443},
-                {"type": "vless", "tag": "A § 1", "server": "a.example", "server_port": 443},
-                {"type": "vless", "tag": "B § 2", "server": "b.example", "server_port": 443},
-                {"type": "selector", "tag": "select", "outbounds": ["New § 0", "A § 1", "B § 2"]}
-            ]
-        });
-
-        let res = stable_proxy_tags(next, &prev_items).unwrap();
-        let outs = res.config["outbounds"].as_array().unwrap();
-        // A keeps "A § 0", B keeps "B § 1", New (whose tag wasn't taken since "New § 0" != "A § 0") keeps "New § 0"
-        assert_eq!(outs[0]["tag"], "New § 0");
-        assert_eq!(outs[1]["tag"], "A § 0");
-        assert_eq!(outs[2]["tag"], "B § 1");
-        assert_eq!(outs[3]["outbounds"], json!(["New § 0", "A § 0", "B § 1"]));
-    }
-}

@@ -20,6 +20,3 @@ thiserror.workspace = true
 x25519-dalek.workspace = true
 x509-cert.workspace = true
 x509-parser.workspace = true
-
-[dev-dependencies]
-tempfile = "3.13"

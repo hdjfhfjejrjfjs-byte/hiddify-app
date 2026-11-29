@@ -247,6 +247,8 @@ class HiddifyRustNative {
       yield ffi.DynamicLibrary.process;
       yield () => ffi.DynamicLibrary.open('$cwd/macos/Frameworks/libhiddify_rust.dylib');
       yield () => ffi.DynamicLibrary.open('$cwd/rust/target/release/libhiddify_rust.dylib');
+      yield () => ffi.DynamicLibrary.open('$cwd/../../macos/Frameworks/libhiddify_rust.dylib');
+      yield () => ffi.DynamicLibrary.open('$cwd/../../rust/target/release/libhiddify_rust.dylib');
       return;
     }
 
@@ -255,6 +257,8 @@ class HiddifyRustNative {
       yield () => ffi.DynamicLibrary.open('libhiddify_rust.so');
       yield () => ffi.DynamicLibrary.open('$cwd/rust/dist/linux/libhiddify_rust.so');
       yield () => ffi.DynamicLibrary.open('$cwd/rust/target/release/libhiddify_rust.so');
+      yield () => ffi.DynamicLibrary.open('$cwd/../../rust/dist/linux/libhiddify_rust.so');
+      yield () => ffi.DynamicLibrary.open('$cwd/../../rust/target/release/libhiddify_rust.so');
       return;
     }
 
@@ -262,6 +266,7 @@ class HiddifyRustNative {
       yield () => ffi.DynamicLibrary.open('$exeDir/hiddify_rust.dll');
       yield () => ffi.DynamicLibrary.open('hiddify_rust.dll');
       yield () => ffi.DynamicLibrary.open('$cwd/rust/target/release/hiddify_rust.dll');
+      yield () => ffi.DynamicLibrary.open('$cwd/../../rust/target/release/hiddify_rust.dll');
     }
   }
 
