@@ -38,9 +38,9 @@ PLUMESIGN_BIN="${PLUMESIGN:-}"
 BUILD_DMG=false
 SKIP_CODEGEN=false
 SKIP_RUST=false
-FORCE_LIBS=true
-FORCE_RUST=true
-FORCE_DEPS=true
+FORCE_LIBS=false
+FORCE_RUST=false
+FORCE_DEPS=false
 DO_CLEAN=false
 CHECK_ONLY=false
 SKIP_UPDATE_CHECK="${SKIP_UPDATE_CHECK:-0}"
@@ -48,6 +48,9 @@ SENTRY_DSN="${SENTRY_DSN:-}"
 FLUTTER_BIN_DIR=""
 FLUTTER_VER=""
 RUSTC_VER=""
+COCOAPODS_READY=false
+ACTIVE_BG_PID=""
+TEMP_XCCONFIG_FILE=""
 BUILT_IOS_IPA=""
 BUILT_ARTIFACTS=()
 
@@ -98,7 +101,8 @@ tui_close_fds() {
 
 tui_show_cursor() {
   if [[ "$TUI_CURSOR_HIDDEN" == true ]]; then
-    printf '\033[?25h' >> "$TUI_OUT" 2>/dev/null || true
+    # 恢复终端自动折行 (DECAWM) 与光标显示
+    printf '\033[?7h\033[?25h' >> "$TUI_OUT" 2>/dev/null || true
     TUI_CURSOR_HIDDEN=false
   fi
 }
@@ -106,7 +110,8 @@ tui_show_cursor() {
 tui_hide_cursor() {
   if [[ "$TUI_CURSOR_HIDDEN" != true ]]; then
     tui_open_fds
-    printf '\033[?25l' >> "$TUI_OUT" 2>/dev/null || true
+    # 隐藏光标并在菜单绘制期间临时关闭自动折行，防止窄终端软换行导致 \033[NA 行数错位刷屏
+    printf '\033[?25l\033[?7l' >> "$TUI_OUT" 2>/dev/null || true
     TUI_CURSOR_HIDDEN=true
   fi
 }
@@ -114,6 +119,15 @@ tui_hide_cursor() {
 tui_cleanup() {
   tui_show_cursor
   tui_close_fds
+  if [[ -n "${ACTIVE_BG_PID:-}" ]]; then
+    kill "$ACTIVE_BG_PID" >/dev/null 2>&1 || true
+    wait "$ACTIVE_BG_PID" 2>/dev/null || true
+    ACTIVE_BG_PID=""
+  fi
+  if [[ -n "${TEMP_XCCONFIG_FILE:-}" && -f "$TEMP_XCCONFIG_FILE" ]]; then
+    rm -f "$TEMP_XCCONFIG_FILE" 2>/dev/null || true
+    TEMP_XCCONFIG_FILE=""
+  fi
 }
 
 trap 'tui_cleanup' EXIT INT TERM
@@ -672,9 +686,9 @@ repo_has_local_edits() {
   [[ -n "$dirty" ]]
 }
 
-# 轻量探测单个仓库是否有远程更新。
+# 轻量探测单个仓库是否有远程更新（严格按提交祖先关系判定，防止把本地超前/分叉提交误判为落后）。
 # 输出格式: status|local_short|remote_short|branch|dirty|subject
-# status: up_to_date | outdated | offline | missing
+# status: up_to_date | ahead | diverged | outdated | offline | missing
 probe_repo_update() {
   local repo_dir="$1"
   local fallback_branch="${2:-}"
@@ -709,10 +723,24 @@ probe_repo_update() {
     return 0
   fi
 
-  # 仅在 SHA 变化时轻量 fetch 该分支，获取准确提交摘要
-  git_https_cmd "$repo_dir" fetch --no-tags --no-recurse-submodules origin "$branch" >/dev/null 2>&1 || true
+  # 仅在 SHA 变化时轻量 fetch 该分支，以便判断祖先关系并读取提交摘要
+  if ! git_https_cmd "$repo_dir" fetch --no-tags --no-recurse-submodules origin "$branch" >/dev/null 2>&1; then
+    printf 'offline|%s|%s|%s|%s|' "$local_short" "$remote_short" "$branch" "$dirty"
+    return 0
+  fi
+
+  # 若远程提交已是本地 HEAD 的祖先，说明本地包含未推送的新提交，不应提示远程更新或重置本地提交
+  if git -C "$repo_dir" merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+    printf 'ahead|%s|%s|%s|%s|' "$local_short" "$remote_short" "$branch" "$dirty"
+    return 0
+  fi
+
   subject="$(git -C "$repo_dir" log -1 --format='%s' "$remote_sha" 2>/dev/null | tr '|' '/' || true)"
-  printf 'outdated|%s|%s|%s|%s|%s' "$local_short" "$remote_short" "$branch" "$dirty" "$subject"
+  if git -C "$repo_dir" merge-base --is-ancestor "$local_sha" "$remote_sha" 2>/dev/null; then
+    printf 'outdated|%s|%s|%s|%s|%s' "$local_short" "$remote_short" "$branch" "$dirty" "$subject"
+  else
+    printf 'diverged|%s|%s|%s|%s|%s' "$local_short" "$remote_short" "$branch" "$dirty" "$subject"
+  fi
 }
 
 sync_main_app_repo() {
@@ -763,12 +791,31 @@ sync_submodule_repo() {
   local cur_branch=""
   cur_branch="$(git -C "$repo_dir" symbolic-ref --short HEAD 2>/dev/null || true)"
   if [[ -n "$cur_branch" ]]; then
+    # 存在本地分支时仅允许快进更新，防止抹除用户在子模块分支上的本地提交
+    if ! git -C "$repo_dir" merge-base --is-ancestor HEAD "origin/$branch" 2>/dev/null; then
+      log_warn "$name 本地分支 ($cur_branch) 含有未推送提交或与 origin/$branch 分叉，已保留本地提交"
+      return 1
+    fi
     git -C "$repo_dir" branch -u "origin/$branch" "$cur_branch" >/dev/null 2>&1 || true
-    if ! git -C "$repo_dir" reset --hard "origin/$branch" >/dev/null 2>&1; then
-      log_warn "$name 更新分支 $cur_branch 失败，继续使用当前本地版本"
+    if ! git -C "$repo_dir" merge --ff-only "origin/$branch" >/dev/null 2>&1; then
+      log_warn "$name 快进更新分支 $cur_branch 失败，继续使用当前本地版本"
       return 1
     fi
   else
+    # 游离 HEAD 状态（子模块默认态）：仅当 HEAD 是 origin/$branch 的祖先或是父仓库记录的子模块指针时才快进切换
+    local recorded_sha=""
+    if [[ "$repo_dir" == "$HIDDIFY_CORE_DIR" ]]; then
+      recorded_sha="$(git -C "$ROOT_DIR" ls-tree HEAD hiddify-core 2>/dev/null | awk '{print $3}' || true)"
+    elif [[ -d "$HIDDIFY_CORE_DIR/.git" || -f "$HIDDIFY_CORE_DIR/.git" ]]; then
+      recorded_sha="$(git -C "$HIDDIFY_CORE_DIR" ls-tree HEAD "$(basename "$repo_dir")" 2>/dev/null | awk '{print $3}' || true)"
+    fi
+    local head_sha
+    head_sha="$(git -C "$repo_dir" rev-parse HEAD 2>/dev/null || true)"
+    if [[ -n "$head_sha" && "$head_sha" != "$recorded_sha" ]] \
+      && ! git -C "$repo_dir" merge-base --is-ancestor "$head_sha" "origin/$branch" 2>/dev/null; then
+      log_warn "$name 处于包含本地独立提交的游离 HEAD ($head_sha)，已跳过覆盖以保护本地提交"
+      return 1
+    fi
     if ! git -C "$repo_dir" checkout -f "origin/$branch" >/dev/null 2>&1; then
       log_warn "$name 检出 origin/$branch 失败，继续使用当前本地版本"
       return 1
@@ -850,11 +897,21 @@ check_remote_updates_interactive() {
     sb_outdated=true
   fi
 
+  if [[ "$app_st" == "diverged" ]]; then
+    printf "  ${C_YELLOW}[WARN]${C_RESET} hiddify-app 本地 (%s) 与远程 (%s) 已分叉，自动保留本地提交\n" "$app_l" "$app_r" >> "$TUI_OUT"
+  fi
+  if [[ "$core_st" == "diverged" ]]; then
+    printf "  ${C_YELLOW}[WARN]${C_RESET} hiddify-core 本地 (%s) 与远程 (%s) 已分叉，自动保留本地提交\n" "$core_l" "$core_r" >> "$TUI_OUT"
+  fi
+  if [[ "$sb_st" == "diverged" ]]; then
+    printf "  ${C_YELLOW}[WARN]${C_RESET} hiddify-sing-box 本地 (%s) 与远程 (%s) 已分叉，自动保留本地提交\n" "$sb_l" "$sb_r" >> "$TUI_OUT"
+  fi
+
   if [[ $outdated_count -eq 0 ]]; then
     if [[ "$app_st" == "offline" && "$core_st" == "offline" ]]; then
       printf "  ${C_YELLOW}[WARN]${C_RESET} 远程更新检测跳过（网络不可用或超时），将使用当前本地源码\n\n" >> "$TUI_OUT"
     else
-      printf "  ${C_GREEN}[OK]${C_RESET}   源码均为最新 (app=%s | core=%s | sing-box=%s)\n\n" \
+      printf "  ${C_GREEN}[OK]${C_RESET}   源码无需拉取 (app=%s | core=%s | sing-box=%s)\n\n" \
         "${app_l:-n/a}" "${core_l:-n/a}" "${sb_l:-n/a}" >> "$TUI_OUT"
     fi
     return 0
@@ -971,16 +1028,16 @@ run_interactive_wizard() {
   while true; do
     case $step in
       1)
-        # 重置任务相关标志
+        # 重置任务相关标志（默认开启按需增量缓存，仅在文件/配置变化时重编或联网）
         INSTALL_ONLY=false
         CHECK_ONLY=false
         TROLLSTORE_MODE=false
         BUILD_DMG=false
         SKIP_CODEGEN=false
         SKIP_RUST=false
-        FORCE_LIBS=true
-        FORCE_RUST=true
-        FORCE_DEPS=true
+        FORCE_LIBS=false
+        FORCE_RUST=false
+        FORCE_DEPS=false
         DO_CLEAN=false
         multi_state=""
         BUILT_IOS_IPA=""
@@ -1033,10 +1090,10 @@ run_interactive_wizard() {
         ;;
 
       2)
-        TUI_NOTE="两个版本均已内置启用 Rust 原生加速模块！区别仅为正式发布环境与开发调试环境"
+        TUI_NOTE="两渠道共用当前本地 Core 与 Rust 原生加速模块，仅区分 Flutter 生产/调试入口"
         if tui_select "选择构建渠道 (日常使用请直接回车选 prod)" "$sel_channel" true \
-          "正式渠道 prod [含Rust] — 稳定版 Core + 关闭调试开销 (日常使用推荐)" \
-          "开发渠道 dev  [含Rust] — Draft 测试版 Core + 开启调试日志 (排障测试用)"; then
+          "正式渠道 prod [lib/main_prod.dart] — 生产环境配置 + 关闭调试开销 (推荐)" \
+          "开发渠道 dev  [lib/main.dart]      — 开发测试配置 + 启用完整调试诊断日志"; then
           sel_channel=$TUI_RESULT
           if [[ $sel_channel -eq 0 ]]; then
             CHANNEL="prod"
@@ -1207,8 +1264,8 @@ run_interactive_wizard() {
         fi
         multi_opts+=(
           "强制重编 Rust 原生模块 (libhiddify_rust / XCFramework)"
-          "强制同步/重编 hiddify-core 子模块核心库"
-          "强制刷新依赖与代码生成 (pub get / build_runner / pod install)"
+          "强制重编 hiddify-core 子模块核心库"
+          "强制刷新依赖与代码生成 (precache / pub get / build_runner / pod)"
           "跳过 Dart 代码生成 (已有生成文件时跳过 build_runner)"
           "跳过 Rust 重新编译 (已有原生库产物时直接复用)"
           "构建前执行 flutter clean 全量清理缓存"
@@ -1217,13 +1274,13 @@ run_interactive_wizard() {
 
         if [[ -z "$multi_state" ]]; then
           if [[ "$has_dmg_opt" == true ]]; then
-            multi_state="0 1 1 1 0 0 0 0"
+            multi_state="0 0 0 0 0 0 0 0"
           else
-            multi_state="1 1 1 0 0 0 0"
+            multi_state="0 0 0 0 0 0 0"
           fi
         fi
 
-        if tui_multiselect "构建附加开关 (空格勾选/取消，默认已勾选强制重编 Rust / Core / 刷新依赖)" "$multi_state" "${multi_opts[@]}"; then
+        if tui_multiselect "构建附加开关 (默认按内容哈希按需增量构建，按 a 可切换全量重编)" "$multi_state" "${multi_opts[@]}"; then
           multi_state="${TUI_MULTI_SELECTED[*]}"
           local offset=0
           if [[ "$has_dmg_opt" == true ]]; then
@@ -1383,6 +1440,21 @@ prepend_path() {
   esac
 }
 
+promote_path_front() {
+  # 强制将指定目录移至 PATH 最前端（例如确保 ~/.cargo/bin 或匹配的 Flutter SDK 优先于 Homebrew 同名命令）
+  local dir="$1"
+  [[ -d "$dir" ]] || return 0
+  local cleaned=":${PATH}:"
+  cleaned="${cleaned//:$dir:/:}"
+  cleaned="${cleaned#:}"
+  cleaned="${cleaned%:}"
+  if [[ -n "$cleaned" ]]; then
+    export PATH="$dir:$cleaned"
+  else
+    export PATH="$dir"
+  fi
+}
+
 append_path() {
   local dir="$1"
   [[ -d "$dir" ]] || return 0
@@ -1454,16 +1526,16 @@ init_base_env() {
   elif [[ -x "/usr/local/bin/brew" ]]; then
     eval "$(/usr/local/bin/brew shellenv)"
   fi
+  # 确保 ~/.cargo/bin 位于 Homebrew 之前，使 rustup 工具链（若已安装）优先于独立 Homebrew rust
+  promote_path_front "$HOME/.cargo/bin"
 
-  # 解析项目元信息
+  # 解析项目元信息（精确提取首个 X.Y.Z 版本号，避免复合范围约束拼接出错）
   cd "$ROOT_DIR"
   APP_VERSION="$(grep '^version:' pubspec.yaml | head -n 1 | sed -E 's/^version:[[:space:]]*//' | tr -d "\"'")"
-  REQUIRED_FLUTTER="$(sed -n '/^environment:/,/^[a-zA-Z0-9_]*:/p' pubspec.yaml | awk -F: '/flutter:/ {gsub(/[^0-9.]/, "", $2); print $2; exit}')"
-  CORE_VERSION="$(awk -F= '/^core\.version=/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' dependencies.properties)"
+  REQUIRED_FLUTTER="$(sed -n '/^environment:/,/^[a-zA-Z0-9_]*:/p' pubspec.yaml | grep -E '^[[:space:]]+flutter:' | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)"
   APP_COMMIT="$(git rev-parse --short=7 HEAD 2>/dev/null || echo 'unknown')"
 
   [[ -n "$REQUIRED_FLUTTER" ]] || die "无法从 pubspec.yaml 解析所需 Flutter 版本"
-  [[ -n "$CORE_VERSION" ]] || die "无法从 dependencies.properties 解析 core.version"
 
   if [[ "$CHANNEL" == "prod" ]]; then
     BUILD_TARGET="lib/main_prod.dart"
@@ -1512,19 +1584,46 @@ ensure_basic_tools() {
   log_ok "基础 CLI 工具完整 (git/curl/tar/unzip/zip/rsync/make)"
 }
 
+PYTHON3_READY=false
+ensure_python3() {
+  [[ "$PYTHON3_READY" == true ]] && return 0
+  if command -v python3 >/dev/null 2>&1 && python3 -c 'import plistlib, socket' >/dev/null 2>&1; then
+    PYTHON3_READY=true
+    return 0
+  fi
+  ensure_homebrew
+  log_fix "未检测到可用的 python3，正在通过 Homebrew 自动安装 python..."
+  brew install python || die "python3 自动安装失败，请手动执行 brew install python"
+  hash -r
+  command -v python3 >/dev/null 2>&1 && python3 -c 'import plistlib, socket' >/dev/null 2>&1 \
+    || die "python3 仍不可用，请检查 Xcode Command Line Tools 或 Homebrew Python 环境"
+  PYTHON3_READY=true
+  log_ok "Python3 已就绪: $(python3 --version 2>&1)"
+}
+
+run_sudo_cmd() {
+  if sudo -n "$@" 2>/dev/null; then
+    return 0
+  elif [[ -r "$TUI_IN" ]]; then
+    sudo "$@" < "$TUI_IN"
+  elif [[ -t 0 ]]; then
+    sudo "$@"
+  else
+    return 1
+  fi
+}
+
 ensure_xcode() {
-  log_step "2/6 检测 Xcode 与苹果 SDK 环境"
+  log_step "2/6 检测 Xcode 与目标平台 SDK 环境"
 
   local dev_dir=""
   dev_dir="$(xcode-select -p 2>/dev/null || true)"
 
   if [[ -z "$dev_dir" || "$dev_dir" == *CommandLineTools* ]]; then
     if [[ -d "/Applications/Xcode.app/Contents/Developer" ]]; then
-      log_fix "当前 xcode-select 指向 '${dev_dir:-空}'，正在尝试切换至完整 Xcode..."
-      if sudo -n xcode-select --switch /Applications/Xcode.app/Contents/Developer 2>/dev/null; then
+      log_fix "当前 xcode-select 指向 '${dev_dir:-空}'，需要切换至完整 Xcode..."
+      if run_sudo_cmd xcode-select --switch /Applications/Xcode.app/Contents/Developer; then
         log_ok "已切换至 /Applications/Xcode.app/Contents/Developer"
-      elif [[ -t 0 ]]; then
-        sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
       else
         die "请先执行: sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer"
       fi
@@ -1536,11 +1635,8 @@ ensure_xcode() {
   local xcode_ver_out=""
   if ! xcode_ver_out="$(xcodebuild -version 2>&1)"; then
     if [[ "$xcode_ver_out" == *license* ]]; then
-      log_fix "Xcode 许可协议未同意，正在尝试自动接受..."
-      if sudo -n xcodebuild -license accept 2>/dev/null; then
-        xcode_ver_out="$(xcodebuild -version 2>&1)"
-      elif [[ -t 0 ]]; then
-        sudo xcodebuild -license accept
+      log_fix "Xcode 许可协议尚未同意，正在请求授权接受..."
+      if run_sudo_cmd xcodebuild -license accept; then
         xcode_ver_out="$(xcodebuild -version 2>&1)"
       else
         die "请先执行: sudo xcodebuild -license accept"
@@ -1671,14 +1767,44 @@ install_flutter_sdk() {
 
   log_fix "正在下载官方 Flutter SDK ($REQUIRED_FLUTTER, $ARCH)..."
   if curl -fL --retry 3 --retry-delay 3 -o "$tmp_dir/$zip_name" "$url"; then
-    log_info "正在解压 Flutter SDK 到 $install_dir..."
-    unzip -q "$tmp_dir/$zip_name" -d "$tmp_dir/extract"
-    rm -rf "$install_dir"
-    mv "$tmp_dir/extract/flutter" "$install_dir"
-    rm -rf "$tmp_dir"
-    if [[ -x "$install_dir/bin/flutter" ]]; then
-      FLUTTER_BIN_DIR="$install_dir/bin"
-      return 0
+    # 校验官方发布清单中的 SHA-256 摘要，防止归档损坏或中间人篡改
+    local manifest_json="$tmp_dir/releases_macos.json"
+    local expected_sha="" actual_sha=""
+    if curl -fsSL --retry 2 --max-time 15 -o "$manifest_json" \
+      "https://storage.googleapis.com/flutter_infra_release/releases/releases_macos.json" 2>/dev/null \
+      && command -v python3 >/dev/null 2>&1; then
+      expected_sha="$(python3 - "$manifest_json" "$zip_name" <<'PY' 2>/dev/null || true
+import json, sys
+data = json.load(open(sys.argv[1], "r", encoding="utf-8"))
+target = "stable/macos/" + sys.argv[2]
+for rel in data.get("releases", []):
+    if rel.get("archive") == target and rel.get("sha256"):
+        print(rel["sha256"].strip().lower())
+        break
+PY
+)"
+    fi
+    local archive_valid=true
+    if [[ -n "$expected_sha" ]]; then
+      actual_sha="$(shasum -a 256 "$tmp_dir/$zip_name" | awk '{print tolower($1)}')"
+      if [[ "$actual_sha" != "$expected_sha" ]]; then
+        log_warn "Flutter SDK 归档 SHA-256 校验不匹配 (expected=$expected_sha, got=$actual_sha)，放弃解压"
+        archive_valid=false
+      else
+        log_ok "Flutter SDK 归档 SHA-256 校验通过"
+      fi
+    fi
+
+    if [[ "$archive_valid" == true ]]; then
+      log_info "正在解压 Flutter SDK 到 $install_dir..."
+      unzip -q "$tmp_dir/$zip_name" -d "$tmp_dir/extract"
+      rm -rf "$install_dir"
+      mv "$tmp_dir/extract/flutter" "$install_dir"
+      rm -rf "$tmp_dir"
+      if [[ -x "$install_dir/bin/flutter" ]]; then
+        FLUTTER_BIN_DIR="$install_dir/bin"
+        return 0
+      fi
     fi
   fi
 
@@ -1686,13 +1812,15 @@ install_flutter_sdk() {
   log_warn "官方归档下载失败，尝试通过 git clone Flutter tag $REQUIRED_FLUTTER..."
   rm -rf "$install_dir"
   git clone --branch "$REQUIRED_FLUTTER" --depth 1 https://github.com/flutter/flutter.git "$install_dir"
-  git config --global --add safe.directory "$install_dir" || true
+  if ! git config --global --get-all safe.directory 2>/dev/null | grep -Fxq "$install_dir"; then
+    git config --global --add safe.directory "$install_dir" || true
+  fi
   [[ -x "$install_dir/bin/flutter" ]] || die "Flutter SDK 自动安装失败"
   FLUTTER_BIN_DIR="$install_dir/bin"
 }
 
 ensure_flutter() {
-  log_step "3/6 检测 Flutter SDK、CocoaPods 与 Rust 工具链"
+  log_step "3/6 检测 Flutter SDK 与核心源码就绪状态"
 
   FLUTTER_BIN_DIR=""
   FLUTTER_VER=""
@@ -1712,10 +1840,7 @@ ensure_flutter() {
     log_ok "Flutter SDK 已安装就绪: $FLUTTER_BIN_DIR"
   fi
 
-  # 确保 Flutter 工具链初始化并开启 macOS 桌面支持
   export FLUTTER_SUPPRESS_ANALYTICS=true
-  flutter --no-version-check --version --suppress-analytics >/dev/null
-  flutter config --enable-macos-desktop --no-analytics >/dev/null 2>&1 || true
 
   local precache_flags=()
   if [[ "$PLATFORM" == "all" || "$PLATFORM" == "macos" ]]; then
@@ -1725,12 +1850,13 @@ ensure_flutter() {
     precache_flags+=(--ios)
   fi
 
-  # Flutter 版本未变化且所需平台的引擎产物仍在缓存中时，跳过重复的 precache 检查
+  # Flutter 版本与目标平台未变化且引擎产物仍在缓存中时，跳过重复的 flutter config / precache 进程启动
   local sdk_root cache_root precache_stamp precache_key artifacts_ready=true flag
   sdk_root="$(cd "$FLUTTER_BIN_DIR/.." && pwd)"
   cache_root="$sdk_root/bin/cache"
   precache_stamp="$ROOT_DIR/.dart_tool/.build_sh_precache_stamp"
-  precache_key="flutter=$FLUTTER_VER"
+  precache_key="flutter=$FLUTTER_VER;flags=${precache_flags[*]}"
+  [[ -d "$cache_root/dart-sdk" ]] || artifacts_ready=false
   for flag in "${precache_flags[@]}"; do
     case "$flag" in
       --macos)
@@ -1747,16 +1873,20 @@ ensure_flutter() {
   if [[ "$FORCE_DEPS" != true && "$artifacts_ready" == true ]] && stamp_matches "$precache_stamp" "$precache_key"; then
     log_skip "Flutter 引擎产物已就绪（$FLUTTER_VER: ${precache_flags[*]}），跳过 flutter precache"
   else
-    log_info "检查并预缓存 Flutter 引擎产物 (${precache_flags[*]})..."
+    flutter --no-version-check --version --suppress-analytics >/dev/null
+    if [[ "$PLATFORM" == "all" || "$PLATFORM" == "macos" ]]; then
+      flutter config --enable-macos-desktop --no-analytics >/dev/null 2>&1 || true
+    fi
+    log_info "按需预缓存目标平台 Flutter 引擎产物 (${precache_flags[*]})..."
     flutter precache "${precache_flags[@]}"
     stamp_write "$precache_stamp" "$precache_key"
   fi
 
-  log_ok "$(flutter --no-version-check --version --suppress-analytics | head -n 1)"
-  log_ok "$(dart --version 2>&1)"
+  log_ok "Flutter $FLUTTER_VER | $(dart --version 2>&1)"
 }
 
 ensure_cocoapods() {
+  [[ "$COCOAPODS_READY" == true ]] && return 0
   local pod_ok=false
   if command -v pod >/dev/null 2>&1; then
     local pod_ver=""
@@ -1786,28 +1916,44 @@ ensure_cocoapods() {
     [[ -n "$pod_ver" ]] || die "CocoaPods 自动修复失败，请手动检查 brew install cocoapods"
     log_ok "CocoaPods 已修复就绪: $pod_ver ($(command -v pod))"
   fi
+  COCOAPODS_READY=true
 }
 
+GO_READY=false
+GOMOBILE_READY=false
 ensure_go() {
-  if ! command -v go >/dev/null 2>&1; then
-    ensure_homebrew
-    log_fix "未检测到 Go 工具链，正在通过 Homebrew 安装 go..."
-    brew install go || die "Go 工具链安装失败，请手动执行 brew install go"
-    hash -r
+  local need_gomobile="${1:-false}"
+  if [[ "$GO_READY" != true ]]; then
+    if ! command -v go >/dev/null 2>&1; then
+      ensure_homebrew
+      log_fix "未检测到 Go 工具链，正在按需通过 Homebrew 安装 go..."
+      brew install go || die "Go 工具链安装失败，请手动执行 brew install go"
+      hash -r
+    fi
+    local gopath_bin gomod_cache
+    gopath_bin="$(go env GOPATH 2>/dev/null || echo "$HOME/go")/bin"
+    gomod_cache="$(go env GOMODCACHE 2>/dev/null || echo "$HOME/go/pkg/mod")"
+    export GOMODCACHE="$gomod_cache"
+    prepend_path "$gopath_bin"
+    GO_READY=true
+    if [[ "$need_gomobile" != true ]]; then
+      log_ok "Go 工具链: $(go version)"
+    fi
   fi
-  local gopath_bin gomod_cache gomobile_ver="v0.1.12" gomobile_stamp="$ROOT_DIR/.dart_tool/.build_sh_gomobile_stamp"
-  gopath_bin="$(go env GOPATH 2>/dev/null || echo "$HOME/go")/bin"
-  gomod_cache="$(go env GOMODCACHE 2>/dev/null || echo "$HOME/go/pkg/mod")"
-  export GOMODCACHE="$gomod_cache"
-  prepend_path "$gopath_bin"
-  if ! [[ -x "$gopath_bin/gomobile" && -x "$gopath_bin/gobind" ]] || ! stamp_matches "$gomobile_stamp" "$gomobile_ver"; then
-    log_info "安装/对齐 gomobile 与 gobind ($gomobile_ver)..."
-    go install "github.com/sagernet/gomobile/cmd/gomobile@${gomobile_ver}" \
-      && go install "github.com/sagernet/gomobile/cmd/gobind@${gomobile_ver}" \
-      || die "安装 gomobile/gobind (${gomobile_ver}) 失败"
-    stamp_write "$gomobile_stamp" "$gomobile_ver"
+
+  if [[ "$need_gomobile" == true && "$GOMOBILE_READY" != true ]]; then
+    local gopath_bin gomobile_ver="v0.1.12" gomobile_stamp="$ROOT_DIR/.dart_tool/.build_sh_gomobile_stamp"
+    gopath_bin="$(go env GOPATH 2>/dev/null || echo "$HOME/go")/bin"
+    if ! [[ -x "$gopath_bin/gomobile" && -x "$gopath_bin/gobind" ]] || ! stamp_matches "$gomobile_stamp" "$gomobile_ver"; then
+      log_info "按需安装/对齐 gomobile 与 gobind ($gomobile_ver)..."
+      go install "github.com/sagernet/gomobile/cmd/gomobile@${gomobile_ver}" \
+        && go install "github.com/sagernet/gomobile/cmd/gobind@${gomobile_ver}" \
+        || die "安装 gomobile/gobind (${gomobile_ver}) 失败"
+      stamp_write "$gomobile_stamp" "$gomobile_ver"
+    fi
+    GOMOBILE_READY=true
+    log_ok "Go 工具链: $(go version) | gomobile=${gomobile_ver}"
   fi
-  log_ok "Go 工具链: $(go version) | gomobile=${gomobile_ver}"
 }
 
 ensure_core_submodule() {
@@ -1820,7 +1966,7 @@ ensure_core_submodule() {
     -c url."https://github.com/".insteadOf="ssh://git@github.com/"
   )
 
-  # 若子模块尚未检出（或仅有旧残留目录、缺少 Makefile / Rust launcher），从 .gitmodules 指定的远程 Git 拉取
+  # 仅在子模块目录缺失或不完整时从远程拉取；已存在时绝不静默 git checkout -f，避免覆盖本地修改或回滚已同步的嵌套子模块
   if [[ ! -f "$HIDDIFY_CORE_DIR/Makefile" || ! -f "$HIDDIFY_CORE_DIR/cmd/launcher/Cargo.toml" ]]; then
     log_fix "未检测到完整的 hiddify-core 子模块源码，正在从远程 Git 拉取 ($core_url @ $core_branch)..."
     rm -rf "$HIDDIFY_CORE_DIR"
@@ -1833,19 +1979,25 @@ ensure_core_submodule() {
       git "${git_https_flags[@]}" clone --recurse-submodules -b "$core_branch" "$core_url" "$HIDDIFY_CORE_DIR" \
         || die "无法从远程拉取 hiddify-core: $core_url"
     fi
-  elif [[ "$FORCE_LIBS" == true && -e "$HIDDIFY_CORE_DIR/.git" ]]; then
-    log_info "正在从远程同步最新 hiddify-core ($core_url @ $core_branch)..."
-    git -C "$HIDDIFY_CORE_DIR" "${git_https_flags[@]}" fetch origin "$core_branch" \
-      && git -C "$HIDDIFY_CORE_DIR" checkout -f "FETCH_HEAD" \
-      && git -C "$HIDDIFY_CORE_DIR" "${git_https_flags[@]}" submodule update --init --recursive \
-      || log_warn "远程拉取更新失败，继续使用当前已检出的 hiddify-core 源码"
   fi
 
-  # 确保嵌套子模块 (hiddify-sing-box / ray2sing) 已递归检出
-  if [[ ! -f "$HIDDIFY_CORE_DIR/hiddify-sing-box/go.mod" || ! -f "$HIDDIFY_CORE_DIR/ray2sing/go.mod" ]]; then
-    log_fix "补齐 hiddify-core 嵌套子模块 (hiddify-sing-box / ray2sing)..."
-    git -C "$HIDDIFY_CORE_DIR" "${git_https_flags[@]}" submodule update --init --recursive \
-      || die "初始化 hiddify-core 嵌套子模块失败"
+  # 仅在 .gitmodules 声明的嵌套子模块实际缺失时按需初始化（动态解析 .gitmodules，避免写死已移除的历史目录）
+  if [[ -f "$HIDDIFY_CORE_DIR/.gitmodules" ]]; then
+    local sub_paths missing_sub=false sub_p
+    sub_paths="$(git config -f "$HIDDIFY_CORE_DIR/.gitmodules" --get-regexp '^submodule\..*\.path$' 2>/dev/null | awk '{print $2}' || true)"
+    while IFS= read -r sub_p; do
+      [[ -n "$sub_p" ]] || continue
+      if [[ ! -e "$HIDDIFY_CORE_DIR/$sub_p/.git" ]]; then
+        missing_sub=true
+        break
+      fi
+    done <<< "$sub_paths"
+    if [[ "$missing_sub" == true ]]; then
+      log_fix "补齐缺失的 hiddify-core 嵌套子模块..."
+      git -C "$HIDDIFY_CORE_DIR" submodule sync --recursive >/dev/null 2>&1 || true
+      git -C "$HIDDIFY_CORE_DIR" "${git_https_flags[@]}" submodule update --init --recursive \
+        || die "初始化 hiddify-core 嵌套子模块失败"
+    fi
   fi
 
   local core_head
@@ -1853,59 +2005,90 @@ ensure_core_submodule() {
   log_ok "hiddify-core 子模块已就绪: commit=$core_head ($core_url)"
 }
 
+RUST_BASE_READY=false
+rustc_target_ready() {
+  local target="$1"
+  local libdir=""
+  libdir="$(rustc --print target-libdir --target "$target" 2>/dev/null || true)"
+  [[ -n "$libdir" && -d "$libdir" ]] && compgen -G "$libdir/libcore*" >/dev/null
+}
+
+install_rustup_toolchain() {
+  curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
+    | sh -s -- -y --no-modify-path --profile minimal --default-toolchain stable \
+    || die "Rust 工具链自动安装失败，请手动执行: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
+  promote_path_front "$HOME/.cargo/bin"
+  hash -r
+}
+
 ensure_rust() {
-  prepend_path "$HOME/.cargo/bin"
+  local requested_targets=("$@")
+  promote_path_front "$HOME/.cargo/bin"
 
-  if ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1; then
-    log_fix "未检测到 Rust 工具链 (cargo/rustc)，正在通过官方 rustup 自动安装 stable..."
-    curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
-      | sh -s -- -y --no-modify-path --profile minimal --default-toolchain stable \
-      || die "Rust 工具链自动安装失败，请手动执行: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
-    prepend_path "$HOME/.cargo/bin"
-    hash -r
+  if [[ "$RUST_BASE_READY" != true ]]; then
+    if ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1; then
+      log_fix "未检测到 Rust 工具链 (cargo/rustc)，正在按需通过官方 rustup 安装 stable..."
+      install_rustup_toolchain
+    fi
+
+    command -v cargo >/dev/null 2>&1 || die "cargo 仍不可用，请检查 ~/.cargo/bin"
+    command -v rustc >/dev/null 2>&1 || die "rustc 仍不可用，请检查 ~/.cargo/bin"
+
+    RUSTC_VER="$(rustc --version 2>/dev/null || echo unknown)"
+    local cargo_ver
+    cargo_ver="$(cargo --version 2>/dev/null || echo unknown)"
+    log_ok "Rust 工具链: $RUSTC_VER | $cargo_ver"
+    RUST_BASE_READY=true
   fi
-
-  command -v cargo >/dev/null 2>&1 || die "cargo 仍不可用，请检查 ~/.cargo/bin"
-  command -v rustc >/dev/null 2>&1 || die "rustc 仍不可用，请检查 ~/.cargo/bin"
-
-  RUSTC_VER="$(rustc --version 2>/dev/null || echo unknown)"
-  local cargo_ver
-  cargo_ver="$(cargo --version 2>/dev/null || echo unknown)"
-  log_ok "Rust 工具链: $RUSTC_VER | $cargo_ver"
 
   local required_targets=()
-  if [[ "$PLATFORM" == "all" || "$PLATFORM" == "macos" ]]; then
-    if [[ "$CHECK_ONLY" == true || "$MACOS_ARCH" == "universal" ]]; then
-      required_targets+=(aarch64-apple-darwin x86_64-apple-darwin)
-    elif [[ "$MACOS_ARCH" == "x86_64" ]]; then
-      required_targets+=(x86_64-apple-darwin)
-    else
-      required_targets+=(aarch64-apple-darwin)
+  if [[ ${#requested_targets[@]} -gt 0 ]]; then
+    required_targets=("${requested_targets[@]}")
+  else
+    if [[ "$PLATFORM" == "all" || "$PLATFORM" == "macos" ]]; then
+      if [[ "$CHECK_ONLY" == true || "$MACOS_ARCH" == "universal" ]]; then
+        required_targets+=(aarch64-apple-darwin x86_64-apple-darwin)
+      elif [[ "$MACOS_ARCH" == "x86_64" ]]; then
+        required_targets+=(x86_64-apple-darwin)
+      else
+        required_targets+=(aarch64-apple-darwin)
+      fi
     fi
-  fi
-  if [[ "$PLATFORM" == "all" || "$PLATFORM" == "ios" ]]; then
-    if [[ "$CHECK_ONLY" == true || "$IOS_RUST_ARCH" != "arm64" ]]; then
-      required_targets+=(aarch64-apple-ios aarch64-apple-ios-sim)
-    else
-      required_targets+=(aarch64-apple-ios)
+    if [[ "$PLATFORM" == "all" || "$PLATFORM" == "ios" ]]; then
+      if [[ "$CHECK_ONLY" == true || "$IOS_RUST_ARCH" != "arm64" ]]; then
+        required_targets+=(aarch64-apple-ios aarch64-apple-ios-sim)
+      else
+        required_targets+=(aarch64-apple-ios)
+      fi
     fi
   fi
 
-  if command -v rustup >/dev/null 2>&1 && [[ ${#required_targets[@]} -gt 0 ]]; then
-    local installed_targets missing_targets=() t
-    installed_targets="$(rustup target list --installed 2>/dev/null || true)"
+  if [[ ${#required_targets[@]} -gt 0 ]]; then
+    local missing_targets=() t
     for t in "${required_targets[@]}"; do
-      if ! printf '%s\n' "$installed_targets" | grep -qx "$t"; then
+      if ! rustc_target_ready "$t"; then
         missing_targets+=("$t")
       fi
     done
+
     if [[ ${#missing_targets[@]} -gt 0 ]]; then
-      log_fix "自动安装缺失的 Rust 交叉编译目标: ${missing_targets[*]}"
-      rustup target add "${missing_targets[@]}" || die "安装 Rust 目标失败: ${missing_targets[*]}"
+      if ! command -v rustup >/dev/null 2>&1; then
+        log_fix "当前独立 rustc 缺少交叉编译目标 (${missing_targets[*]})，正在自动安装 rustup 以补齐目标标准库..."
+        install_rustup_toolchain
+        RUSTC_VER="$(rustc --version 2>/dev/null || echo unknown)"
+        missing_targets=()
+        for t in "${required_targets[@]}"; do
+          if ! rustc_target_ready "$t"; then
+            missing_targets+=("$t")
+          fi
+        done
+      fi
+      if [[ ${#missing_targets[@]} -gt 0 ]]; then
+        log_fix "按需安装缺失的 Rust 交叉编译目标: ${missing_targets[*]}"
+        rustup target add "${missing_targets[@]}" || die "安装 Rust 目标失败: ${missing_targets[*]}"
+      fi
     fi
     log_ok "Rust 目标架构已就绪: ${required_targets[*]}"
-  elif [[ ${#required_targets[@]} -gt 0 ]]; then
-    log_warn "未检测到 rustup（使用的是独立安装的 rustc），跨架构编译若报错请安装 rustup"
   fi
 }
 
@@ -1941,12 +2124,20 @@ run_pub_get() {
 }
 
 codegen_input_hash() {
-  # 哈希所有影响生成代码的输入：Dart 源码、资源文件、build/pubspec 配置
+  # 哈希所有影响生成代码的输入：排除全部自动生成文件 (*.g / *.freezed / *.gen / *.mapper)，纳入 Drift 数据库 schema 与静态资源
   local files_hash
   files_hash="$(
     {
-      find "$ROOT_DIR/lib" -type f -name '*.dart' ! -name '*.g.dart' ! -name '*.freezed.dart' -print
-      find "$ROOT_DIR/assets" -type f -print
+      find "$ROOT_DIR/lib" -type f -name '*.dart' \
+        ! -name '*.g.dart' \
+        ! -name '*.freezed.dart' \
+        ! -name '*.gen.dart' \
+        ! -name '*.mapper.dart' \
+        -print
+      if [[ -d "$ROOT_DIR/lib/core/db/schemas" ]]; then
+        find "$ROOT_DIR/lib/core/db/schemas" -type f -name '*.json' -print
+      fi
+      find "$ROOT_DIR/assets" -type f ! -name '.*' -print
       printf '%s\n' "$ROOT_DIR/build.yaml" "$ROOT_DIR/pubspec.yaml"
       if [[ -f "$ROOT_DIR/pubspec.lock" ]]; then
         printf '%s\n' "$ROOT_DIR/pubspec.lock"
@@ -1958,6 +2149,7 @@ codegen_input_hash() {
 
 codegen_outputs_exist() {
   [[ -f "$ROOT_DIR/lib/gen/translations.g.dart" ]] || return 1
+  [[ -f "$ROOT_DIR/lib/gen/assets.gen.dart" ]] || return 1
   [[ -n "$(find "$ROOT_DIR/lib" -name '*.g.dart' -type f -print -quit 2>/dev/null)" ]]
 }
 
@@ -2016,13 +2208,15 @@ hiddify_core_input_hash() {
   [[ -d "$HIDDIFY_CORE_DIR" ]] || die "未找到本地 hiddify-core 源码目录: $HIDDIFY_CORE_DIR"
   local head_rev sub_hash status_hash diff_hash
   head_rev="$(git -C "$HIDDIFY_CORE_DIR" rev-parse HEAD 2>/dev/null || echo nogit)"
-  sub_hash="$(git -C "$HIDDIFY_CORE_DIR" submodule status --recursive 2>/dev/null | shasum -a 256 | awk '{print $1}')"
-  status_hash="$(git -C "$HIDDIFY_CORE_DIR" status --porcelain --untracked-files=all 2>/dev/null | shasum -a 256 | awk '{print $1}')"
+  sub_hash="$({ git -C "$HIDDIFY_CORE_DIR" submodule status --recursive 2>/dev/null || true; } | shasum -a 256 | awk '{print $1}')"
+  status_hash="$({ git -C "$HIDDIFY_CORE_DIR" status --porcelain --untracked-files=all 2>/dev/null || true; } | shasum -a 256 | awk '{print $1}')"
   diff_hash="$(
     {
       git -C "$HIDDIFY_CORE_DIR" diff 2>/dev/null || true
-      git -C "$HIDDIFY_CORE_DIR" ls-files --others --exclude-standard 2>/dev/null | LC_ALL=C sort | while IFS= read -r rel; do
-        [[ -f "$HIDDIFY_CORE_DIR/$rel" ]] && shasum -a 256 "$HIDDIFY_CORE_DIR/$rel"
+      { git -C "$HIDDIFY_CORE_DIR" ls-files --others --exclude-standard 2>/dev/null || true; } | LC_ALL=C sort | while IFS= read -r rel; do
+        if [[ -f "$HIDDIFY_CORE_DIR/$rel" ]]; then
+          shasum -a 256 "$HIDDIFY_CORE_DIR/$rel"
+        fi
       done
     } | shasum -a 256 | awk '{print $1}'
   )"
@@ -2041,7 +2235,58 @@ macos_core_dylib_ready() {
   esac
 }
 
+sync_xcode_macos_core_dylib() {
+  # macos/Runner.xcodeproj 固定从 ../hiddify-core/bin/hiddify-core.dylib 拷贝核心库；
+  # 当外部自定义了 HIDDIFY_CORE_DIR 时，按需同步到默认相对路径以保证 Xcode 嵌入最新产物。
+  local src="$HIDDIFY_CORE_DIR/bin/hiddify-core.dylib"
+  local dst_dir="$ROOT_DIR/hiddify-core/bin"
+  local dst="$dst_dir/hiddify-core.dylib"
+  [[ -f "$src" ]] || return 0
+  if [[ ! -e "$dst" ]] || [[ ! "$src" -ef "$dst" ]]; then
+    mkdir -p "$dst_dir"
+    if ! cmp -s "$src" "$dst" 2>/dev/null; then
+      cp -f "$src" "$dst"
+    fi
+  fi
+}
+
+macos_tunnel_xcf_ready() {
+  local xcf="$ROOT_DIR/macos/Frameworks/HiddifyTunnelCore.xcframework"
+  [[ -f "$xcf/Info.plist" ]] || return 1
+  local bin archs=""
+  bin="$(find "$xcf" -type f -name 'HiddifyTunnelCore' -print -quit 2>/dev/null || true)"
+  [[ -n "$bin" && -f "$bin" ]] || return 1
+  archs="$(lipo -archs "$bin" 2>/dev/null || true)"
+  case "$MACOS_ARCH" in
+    arm64)  [[ " $archs " == *" arm64 "* ]] ;;
+    x86_64) [[ " $archs " == *" x86_64 "* ]] ;;
+    *)      [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]] ;;
+  esac
+}
+
+macos_core_needs_build() {
+  local core_hash="$1"
+  local want="${core_hash};arch=${MACOS_ARCH}"
+  [[ "$FORCE_LIBS" == true ]] && return 0
+  if ! macos_core_dylib_ready || ! stamp_matches "$ROOT_DIR/.dart_tool/.build_sh_core_macos_stamp" "$want"; then
+    return 0
+  fi
+  if ! macos_tunnel_xcf_ready || ! stamp_matches "$ROOT_DIR/.dart_tool/.build_sh_core_macos_tunnel_stamp" "$core_hash"; then
+    return 0
+  fi
+  return 1
+}
+
+ios_core_needs_build() {
+  local core_hash="$1"
+  [[ "$FORCE_LIBS" == true ]] && return 0
+  [[ -d "$ROOT_DIR/ios/Frameworks/HiddifyCore.xcframework" ]] || return 0
+  stamp_matches "$ROOT_DIR/.dart_tool/.build_sh_core_ios_stamp" "$core_hash" && return 1
+  return 0
+}
+
 prepare_macos_core_libs() {
+  local core_hash="${1:-$(hiddify_core_input_hash)}"
   [[ -d "$HIDDIFY_CORE_DIR" && -f "$HIDDIFY_CORE_DIR/Makefile" ]] \
     || die "未找到本地 hiddify-core 源码目录或 Makefile: $HIDDIFY_CORE_DIR"
   [[ -f "$HIDDIFY_CORE_DIR/cmd/launcher/Cargo.toml" ]] \
@@ -2049,9 +2294,7 @@ prepare_macos_core_libs() {
 
   local stamp="$ROOT_DIR/.dart_tool/.build_sh_core_macos_stamp"
   local tunnel_stamp="$ROOT_DIR/.dart_tool/.build_sh_core_macos_tunnel_stamp"
-  local core_hash want
-  core_hash="$(hiddify_core_input_hash)"
-  want="${core_hash};arch=${MACOS_ARCH}"
+  local want="${core_hash};arch=${MACOS_ARCH}"
 
   local need_dylib=false
   local need_tunnel=false
@@ -2062,16 +2305,19 @@ prepare_macos_core_libs() {
     if ! macos_core_dylib_ready || ! stamp_matches "$stamp" "$want"; then
       need_dylib=true
     fi
-    if [[ ! -d "$ROOT_DIR/macos/Frameworks/HiddifyTunnelCore.xcframework" ]] \
-      || ! stamp_matches "$tunnel_stamp" "$core_hash"; then
+    if ! macos_tunnel_xcf_ready || ! stamp_matches "$tunnel_stamp" "$core_hash"; then
       need_tunnel=true
     fi
   fi
 
   if [[ "$need_dylib" == false && "$need_tunnel" == false ]]; then
-    log_skip "本地 macOS 核心库已是最新 ($HIDDIFY_CORE_DIR, arch=$MACOS_ARCH)，跳过编译"
+    sync_xcode_macos_core_dylib
+    log_skip "本地 macOS 核心库已是最新 ($HIDDIFY_CORE_DIR, arch=$MACOS_ARCH)，跳过 Go/gomobile 编译"
     return 0
   fi
+
+  # 仅在实际需要编译 Go 核心时按需准备 Go；仅在需要构建 Tunnel XCFramework 时准备 gomobile/gobind
+  ensure_go "$need_tunnel"
 
   mkdir -p "$HIDDIFY_CORE_DIR/bin" "$ROOT_DIR/macos/Frameworks"
 
@@ -2105,14 +2351,45 @@ prepare_macos_core_libs() {
     esac
     cp -f "$HIDDIFY_CORE_DIR/bin/hiddify-core.dylib" "$HIDDIFY_CORE_DIR/hiddify-core.dylib"
     macos_core_dylib_ready || die "生成的 $HIDDIFY_CORE_DIR/bin/hiddify-core.dylib 架构与目标 $MACOS_ARCH 不匹配"
+    sync_xcode_macos_core_dylib
     stamp_write "$stamp" "$want"
     log_ok "本地 macOS hiddify-core.dylib 编译完成 ($(lipo -archs "$HIDDIFY_CORE_DIR/bin/hiddify-core.dylib"), $(du -sh "$HIDDIFY_CORE_DIR/bin/hiddify-core.dylib" | awk '{print $1}'))"
+  else
+    sync_xcode_macos_core_dylib
   fi
 
   if [[ "$need_tunnel" == true ]]; then
-    log_info "编译 macOS HiddifyTunnelCore.xcframework (hiddify-core 子模块)..."
+    local tunnel_target="macos"
+    local tunnel_skip_prereqs=()
+    case "$MACOS_ARCH" in
+      arm64)
+        tunnel_target="macos/arm64"
+        # 单架构 arm64 无需交叉编译 amd64 Rust 静态库；若上一步已编好 arm64 静态库也避免重复编译
+        tunnel_skip_prereqs+=(-o rust-lib-darwin-amd64)
+        if [[ "$need_dylib" == true && -f "$HIDDIFY_CORE_DIR/rust/lib/darwin_arm64/libhiddify_core_rs.a" ]]; then
+          tunnel_skip_prereqs+=(-o rust-lib-darwin-arm64)
+        fi
+        ;;
+      x86_64)
+        tunnel_target="macos/amd64"
+        tunnel_skip_prereqs+=(-o rust-lib-darwin-arm64)
+        if [[ "$need_dylib" == true && -f "$HIDDIFY_CORE_DIR/rust/lib/darwin_amd64/libhiddify_core_rs.a" ]]; then
+          tunnel_skip_prereqs+=(-o rust-lib-darwin-amd64)
+        fi
+        ;;
+      *)
+        if [[ "$need_dylib" == true \
+          && -f "$HIDDIFY_CORE_DIR/rust/lib/darwin_amd64/libhiddify_core_rs.a" \
+          && -f "$HIDDIFY_CORE_DIR/rust/lib/darwin_arm64/libhiddify_core_rs.a" ]]; then
+          tunnel_skip_prereqs+=(-o rust-lib-darwin-amd64 -o rust-lib-darwin-arm64)
+        fi
+        ;;
+    esac
+    log_info "编译 macOS HiddifyTunnelCore.xcframework (target=$tunnel_target)..."
     rm -rf "$HIDDIFY_CORE_DIR/build" "$HIDDIFY_CORE_DIR/bin/HiddifyTunnelCore.xcframework"
-    make -C "$HIDDIFY_CORE_DIR" -f Makefile macos-tunnel \
+    make -C "$HIDDIFY_CORE_DIR" -f Makefile \
+      ${tunnel_skip_prereqs[@]+"${tunnel_skip_prereqs[@]}"} \
+      macos-tunnel "MACOS_TUNNEL_TARGET=$tunnel_target" \
       || die "编译 macOS HiddifyTunnelCore.xcframework 失败"
     [[ -d "$HIDDIFY_CORE_DIR/bin/HiddifyTunnelCore.xcframework" ]] \
       || die "缺少编译产物: $HIDDIFY_CORE_DIR/bin/HiddifyTunnelCore.xcframework"
@@ -2125,19 +2402,20 @@ prepare_macos_core_libs() {
 }
 
 prepare_ios_core_libs() {
+  local want="${1:-$(hiddify_core_input_hash)}"
   [[ -d "$HIDDIFY_CORE_DIR" && -f "$HIDDIFY_CORE_DIR/Makefile" ]] \
     || die "未找到 hiddify-core 子模块源码目录或 Makefile: $HIDDIFY_CORE_DIR"
 
   local stamp="$ROOT_DIR/.dart_tool/.build_sh_core_ios_stamp"
-  local want
-  want="$(hiddify_core_input_hash)"
 
   if [[ "$FORCE_LIBS" != true ]] \
     && [[ -d "$ROOT_DIR/ios/Frameworks/HiddifyCore.xcframework" ]] \
     && stamp_matches "$stamp" "$want"; then
-    log_skip "iOS 核心库已是最新 (hiddify-core 子模块)，跳过编译"
+    log_skip "iOS 核心库已是最新 (hiddify-core 子模块)，跳过 Go/gomobile 编译"
     return 0
   fi
+
+  ensure_go true
 
   log_info "编译 iOS HiddifyCore.xcframework (hiddify-core 子模块)..."
   mkdir -p "$HIDDIFY_CORE_DIR/bin" "$ROOT_DIR/ios/Frameworks"
@@ -2153,20 +2431,25 @@ prepare_ios_core_libs() {
 }
 
 rust_input_hash() {
+  promote_path_front "$HOME/.cargo/bin"
+  local ver="${RUSTC_VER:-}"
+  if [[ -z "$ver" ]] && command -v rustc >/dev/null 2>&1; then
+    ver="$(rustc --version 2>/dev/null || echo unknown)"
+  fi
   local files_hash
   files_hash="$(
     {
-      find "$ROOT_DIR/rust/crates" -type f \( -name '*.rs' -o -name 'Cargo.toml' \) -print
+      # 纳入 crates 与 include 下全部非隐藏源码/静态嵌入资源（如 grpcweb_index.html 等）
+      find "$ROOT_DIR/rust/crates" "$ROOT_DIR/rust/include" -type f ! -name '.*' -print
       printf '%s\n' \
         "$ROOT_DIR/rust/Cargo.toml" \
-        "$ROOT_DIR/rust/include/hiddify_rust.h" \
         "$ROOT_DIR/scripts/build_rust.sh"
       if [[ -f "$ROOT_DIR/rust/Cargo.lock" ]]; then
         printf '%s\n' "$ROOT_DIR/rust/Cargo.lock"
       fi
     } | LC_ALL=C sort | tr '\n' '\0' | xargs -0 shasum -a 256 | shasum -a 256 | awk '{print $1}'
   )"
-  printf 'rustc=%s;%s' "${RUSTC_VER:-unknown}" "$files_hash"
+  printf 'rustc=%s;%s' "${ver:-missing}" "$files_hash"
 }
 
 macos_rust_artifacts_ready() {
@@ -2198,6 +2481,32 @@ ios_rust_artifacts_ready() {
   fi
 }
 
+macos_rust_needs_build() {
+  local want="${1};arch=${MACOS_ARCH}"
+  if [[ "$SKIP_RUST" == true ]] && macos_rust_artifacts_ready; then
+    return 1
+  fi
+  if [[ "$FORCE_RUST" != true ]] \
+    && macos_rust_artifacts_ready \
+    && stamp_matches "$ROOT_DIR/.dart_tool/.build_sh_rust_macos_stamp" "$want"; then
+    return 1
+  fi
+  return 0
+}
+
+ios_rust_needs_build() {
+  local want="${1};arch=${IOS_RUST_ARCH}"
+  if [[ "$SKIP_RUST" == true ]] && ios_rust_artifacts_ready; then
+    return 1
+  fi
+  if [[ "$FORCE_RUST" != true ]] \
+    && ios_rust_artifacts_ready \
+    && stamp_matches "$ROOT_DIR/.dart_tool/.build_sh_rust_ios_stamp" "$want"; then
+    return 1
+  fi
+  return 0
+}
+
 prepare_macos_rust_libs() {
   local stamp="$ROOT_DIR/.dart_tool/.build_sh_rust_macos_stamp"
   local dylib="$ROOT_DIR/macos/Frameworks/libhiddify_rust.dylib"
@@ -2208,7 +2517,7 @@ prepare_macos_rust_libs() {
     return 0
   fi
 
-  if [[ "$FORCE_LIBS" != true && "$FORCE_RUST" != true ]] \
+  if [[ "$FORCE_RUST" != true ]] \
     && macos_rust_artifacts_ready \
     && stamp_matches "$stamp" "$want"; then
     log_skip "macOS Rust 原生库已是最新 ($MACOS_ARCH)，跳过编译"
@@ -2232,7 +2541,7 @@ prepare_ios_rust_libs() {
     return 0
   fi
 
-  if [[ "$FORCE_LIBS" != true && "$FORCE_RUST" != true ]] \
+  if [[ "$FORCE_RUST" != true ]] \
     && ios_rust_artifacts_ready \
     && stamp_matches "$stamp" "$want"; then
     log_skip "iOS Rust 原生框架已是最新 (HiddifyRust.xcframework, arch=$IOS_RUST_ARCH)，跳过编译"
@@ -2247,15 +2556,54 @@ prepare_ios_rust_libs() {
 }
 
 prepare_core_libs() {
-  log_step "5/6 检测与准备 hiddify-core 与 Rust 原生库"
-  local rust_hash
+  log_step "5/6 按需准备 hiddify-core 与 Rust 原生库"
+
+  local core_hash rust_hash
+  local need_macos_core=false need_ios_core=false
+  local need_macos_rust=false need_ios_rust=false
+  core_hash="$(hiddify_core_input_hash)"
   rust_hash="$(rust_input_hash)"
+
   if [[ "$PLATFORM" == "all" || "$PLATFORM" == "macos" ]]; then
-    prepare_macos_core_libs
+    macos_core_needs_build "$core_hash" && need_macos_core=true
+    macos_rust_needs_build "$rust_hash" && need_macos_rust=true
+  fi
+  if [[ "$PLATFORM" == "all" || "$PLATFORM" == "ios" ]]; then
+    ios_core_needs_build "$core_hash" && need_ios_core=true
+    ios_rust_needs_build "$rust_hash" && need_ios_rust=true
+  fi
+
+  # 先按需准备 Rust 工具链（hiddify-core/Makefile 编译核心库时同样依赖 cargo 构建 libhiddify_core_rs.a）
+  local needed_rust_targets=()
+  if [[ "$PLATFORM" == "all" || "$PLATFORM" == "macos" ]]; then
+    case "$MACOS_ARCH" in
+      arm64)  needed_rust_targets+=(aarch64-apple-darwin) ;;
+      x86_64) needed_rust_targets+=(x86_64-apple-darwin) ;;
+      *)      needed_rust_targets+=(aarch64-apple-darwin x86_64-apple-darwin) ;;
+    esac
+  fi
+  if [[ "$need_ios_core" == true || "$need_ios_rust" == true ]]; then
+    if [[ "$need_ios_core" == true || "$IOS_RUST_ARCH" != "arm64" ]]; then
+      needed_rust_targets+=(aarch64-apple-ios aarch64-apple-ios-sim)
+    else
+      needed_rust_targets+=(aarch64-apple-ios)
+    fi
+  fi
+
+  if [[ ${#needed_rust_targets[@]} -gt 0 ]]; then
+    ensure_rust "${needed_rust_targets[@]}"
+    # 若首次安装 Rust 前 rustc 尚未就绪，补算包含真实 rustc 版本的哈希用于写入戳记
+    rust_hash="$(rust_input_hash)"
+  else
+    log_skip "核心库与 Rust 原生框架均已是最新，跳过 Rust 工具链检测"
+  fi
+
+  if [[ "$PLATFORM" == "all" || "$PLATFORM" == "macos" ]]; then
+    prepare_macos_core_libs "$core_hash"
     prepare_macos_rust_libs "$rust_hash"
   fi
   if [[ "$PLATFORM" == "all" || "$PLATFORM" == "ios" ]]; then
-    prepare_ios_core_libs
+    prepare_ios_core_libs "$core_hash"
     prepare_ios_rust_libs "$rust_hash"
   fi
 }
@@ -2264,16 +2612,20 @@ prepare_core_libs() {
 # CocoaPods 安装与自愈封装
 # ==============================================================================
 pods_config_hash() {
-  # Pods 配置的内容哈希：Podfile / Podfile.lock / Generated.xcconfig / 插件清单
+  # Pods 配置的内容哈希：Podfile / Podfile.lock / 插件清单 / Generated.xcconfig 中的 FLUTTER_ROOT
+  # （排除 flutter build 追加重写的 DART_DEFINES / FLUTTER_TARGET 等编译宏，避免构建后误判 Pods 过期）
   local platform_dir="$1"
-  local gen=""
+  local gen="" flutter_root_line=""
   if [[ "$platform_dir" == "ios" ]]; then
     gen="$ROOT_DIR/ios/Flutter/Generated.xcconfig"
   else
     gen="$ROOT_DIR/macos/Flutter/ephemeral/Flutter-Generated.xcconfig"
   fi
-  hash_files "$ROOT_DIR/$platform_dir/Podfile" "$ROOT_DIR/$platform_dir/Podfile.lock" \
-    "$gen" "$ROOT_DIR/.flutter-plugins-dependencies"
+  if [[ -f "$gen" ]]; then
+    flutter_root_line="$(grep '^FLUTTER_ROOT=' "$gen" 2>/dev/null | head -n 1 || true)"
+  fi
+  printf 'root=%s;%s' "$flutter_root_line" \
+    "$(hash_files "$ROOT_DIR/$platform_dir/Podfile" "$ROOT_DIR/$platform_dir/Podfile.lock" "$ROOT_DIR/.flutter-plugins-dependencies")"
 }
 
 pods_up_to_date() {
@@ -2311,6 +2663,9 @@ run_pod_install() {
     return 0
   fi
 
+  # 仅在真正需要执行 pod install 时才按需检测/修复 CocoaPods
+  ensure_cocoapods
+
   log_info "在 $platform_dir 执行 pod install..."
   (
     cd "$ROOT_DIR/$platform_dir"
@@ -2321,7 +2676,7 @@ run_pod_install() {
     if pod install --repo-update; then
       exit 0
     fi
-    log_fix "$platform_dir pod install 仍失败，清理 Pods 与 Podfile.lock 缓存后重试..."
+    log_fix "$platform_dir pod install 仍失败，清理 $platform_dir/Pods 目录缓存后重试..."
     rm -rf Pods
     pod install --repo-update
   ) || die "$platform_dir CocoaPods 依赖安装失败"
@@ -2355,6 +2710,44 @@ resolve_macos_sign_mode() {
   esac
 }
 
+load_env_file() {
+  local env_file="$1"
+  if [[ -f "$env_file" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    . "$env_file"
+    set +a
+  fi
+}
+
+DETECTED_MACOS_SIGN_ID="-"
+DETECTED_MACOS_USE_RUNTIME=false
+detect_macos_sign_params() {
+  local app="$1"
+  local effective_sign="$2"
+  DETECTED_MACOS_SIGN_ID="-"
+  DETECTED_MACOS_USE_RUNTIME=false
+
+  if [[ "$effective_sign" != "unsigned" ]]; then
+    local cs_info detected_auth cert_sha1
+    cs_info="$(codesign -dvv "$app" 2>&1 || true)"
+    detected_auth="$(printf '%s\n' "$cs_info" | sed -n 's/^Authority=//p' | head -n 1)"
+    if [[ -n "$detected_auth" ]]; then
+      # 优先解析 40 位证书 SHA-1 指纹签名，防止钥匙串存在同名新旧证书时因名称歧义报错
+      cert_sha1="$(security find-identity -v -p codesigning 2>/dev/null \
+        | awk -v auth="\"$detected_auth\"" 'index($0, auth) > 0 {print $2; exit}')"
+      if [[ "$cert_sha1" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+        DETECTED_MACOS_SIGN_ID="$cert_sha1"
+      else
+        DETECTED_MACOS_SIGN_ID="$detected_auth"
+      fi
+    fi
+    if printf '%s\n' "$cs_info" | grep -q '(runtime)'; then
+      DETECTED_MACOS_USE_RUNTIME=true
+    fi
+  fi
+}
+
 resign_macos_target() {
   local target="$1"
   local sign_id="$2"
@@ -2365,75 +2758,86 @@ resign_macos_target() {
   else
     flags+=(--timestamp=none)
   fi
+
+  # 预先备份目标原有的 entitlements，防止 --preserve-metadata 失败回退时静默丢失沙盒或扩展权限
+  local ent_xml=""
+  ent_xml="$(codesign -d --entitlements :- "$target" 2>/dev/null || true)"
+
   if ! codesign "${flags[@]}" --preserve-metadata=entitlements,requirements,flags,runtime "$target" >/dev/null 2>&1; then
-    codesign "${flags[@]}" "$target" >/dev/null 2>&1 || die "重签 macOS 组件失败: $target"
+    if [[ "$ent_xml" == *"<plist"* ]]; then
+      local tmp_ent
+      tmp_ent="$(mktemp "${TMPDIR:-/tmp}/hiddify-ent.XXXXXX")"
+      printf '%s\n' "$ent_xml" > "$tmp_ent"
+      if ! codesign "${flags[@]}" --entitlements "$tmp_ent" "$target" >/dev/null 2>&1; then
+        rm -f "$tmp_ent"
+        die "重签 macOS 组件失败 (带 entitlements): $target"
+      fi
+      rm -f "$tmp_ent"
+    else
+      codesign "${flags[@]}" "$target" >/dev/null 2>&1 || die "重签 macOS 组件失败: $target"
+    fi
   fi
+}
+
+resign_macos_bundle_inside_out() {
+  local app="$1"
+  local sign_id="$2"
+  local use_runtime="$3"
+
+  # 按路径深度从深到浅依次重签所有嵌套二进制与子 Bundle（覆盖扩展内部嵌套 Frameworks）
+  local item
+  while IFS= read -r item; do
+    [[ -n "$item" && -e "$item" ]] || continue
+    resign_macos_target "$item" "$sign_id" "$use_runtime"
+  done < <(
+    find "$app/Contents" \( \
+      -type f \( -name '*.dylib' -o -name '*.so' \) \
+      -o -type d \( -name '*.framework' -o -name '*.xpc' -o -name '*.appex' -o -name '*.systemextension' -o -name '*.app' \) \
+    \) -print 2>/dev/null | awk -F/ '{print NF "\t" $0}' | LC_ALL=C sort -rn | cut -f2-
+  )
+
+  resign_macos_target "$app" "$sign_id" "$use_runtime"
+  codesign --verify --deep --strict "$app" >/dev/null 2>&1 || die "macOS 应用包代码签名校验失败: $app"
 }
 
 thin_macos_app_bundle() {
   local app="$1"
   local target_arch="$2"
   local effective_sign="$3"
+  local force_resign="${4:-false}"
   [[ "$target_arch" == "arm64" || "$target_arch" == "x86_64" ]] || return 0
 
   local size_before core_before
   size_before="$(du -sh "$app" | awk '{print $1}')"
   core_before="$(du -sh "$app/Contents/Frameworks/hiddify-core.dylib" 2>/dev/null | awk '{print $1}' || echo 'N/A')"
 
-  # 裁剪前先读取现有签名身份与 Hardened Runtime 状态
-  local sign_id="-"
-  local use_runtime=false
-  if [[ "$effective_sign" != "unsigned" ]]; then
-    local cs_info detected_auth
-    cs_info="$(codesign -dvv "$app" 2>&1 || true)"
-    detected_auth="$(printf '%s\n' "$cs_info" | sed -n 's/^Authority=//p' | head -n 1)"
-    if [[ -n "$detected_auth" ]]; then
-      sign_id="$detected_auth"
-    fi
-    if printf '%s\n' "$cs_info" | grep -q '(runtime)'; then
-      use_runtime=true
-    fi
-  fi
+  detect_macos_sign_params "$app" "$effective_sign"
 
-  log_info "正在将 $app 裁剪为单架构 ($target_arch)..."
+  log_info "正在将 $app 中剩余预编译多架构框架裁剪为单架构 ($target_arch)..."
   local thinned_count=0
-  local bin archs
+  local bin archs mode
   while IFS= read -r -d '' bin; do
     archs="$(lipo -archs "$bin" 2>/dev/null || true)"
     # 仅处理含多架构（包含空格）且包含目标架构的胖二进制
     if [[ "$archs" == *" "* && " $archs " == *" $target_arch "* ]]; then
+      mode="$(stat -f '%Lp' "$bin" 2>/dev/null || echo '755')"
       lipo -thin "$target_arch" "$bin" -output "${bin}.thin" || die "lipo 裁剪失败: $bin"
-      chmod --reference="$bin" "${bin}.thin" 2>/dev/null || chmod 0755 "${bin}.thin"
+      chmod "$mode" "${bin}.thin" 2>/dev/null || chmod 0755 "${bin}.thin"
       mv -f "${bin}.thin" "$bin"
       thinned_count=$((thinned_count + 1))
     fi
   done < <(find "$app" -type f \( -perm +111 -o -name '*.dylib' \) -print0)
 
-  # 由内向外重新签名以保证单架构后的代码签名完整有效
-  local item
-  if [[ -d "$app/Contents/Frameworks" ]]; then
-    for item in "$app/Contents/Frameworks"/*.dylib; do
-      [[ -f "$item" ]] && resign_macos_target "$item" "$sign_id" "$use_runtime"
-    done
-    for item in "$app/Contents/Frameworks"/*.framework; do
-      [[ -d "$item" ]] && resign_macos_target "$item" "$sign_id" "$use_runtime"
-    done
+  if [[ $thinned_count -gt 0 || "$force_resign" == true ]]; then
+    resign_macos_bundle_inside_out "$app" "$DETECTED_MACOS_SIGN_ID" "$DETECTED_MACOS_USE_RUNTIME"
+    local size_after core_after
+    size_after="$(du -sh "$app" | awk '{print $1}')"
+    core_after="$(du -sh "$app/Contents/Frameworks/hiddify-core.dylib" 2>/dev/null | awk '{print $1}' || echo 'N/A')"
+    log_ok "单架构 ($target_arch) 裁剪并重签完成: 处理 ${thinned_count} 个胖二进制 | App ${size_before} -> ${size_after} | hiddify-core.dylib ${core_before} -> ${core_after}"
+  else
+    codesign --verify --deep --strict "$app" >/dev/null 2>&1 || die "macOS 应用包代码签名校验失败: $app"
+    log_ok "单架构 ($target_arch) 校验完成: 全部二进制已原生为单架构 (${size_before})"
   fi
-  for item in \
-    "$app/Contents/Helpers"/*.app \
-    "$app/Contents/Library/LoginItems"/*.app \
-    "$app/Contents/Library/SystemExtensions"/*.systemextension \
-    "$app/Contents/PlugIns"/*.appex; do
-    [[ -d "$item" ]] && resign_macos_target "$item" "$sign_id" "$use_runtime"
-  done
-  resign_macos_target "$app" "$sign_id" "$use_runtime"
-
-  codesign --verify --deep --strict "$app" >/dev/null 2>&1 || die "单架构裁剪后代码签名校验失败: $app"
-
-  local size_after core_after
-  size_after="$(du -sh "$app" | awk '{print $1}')"
-  core_after="$(du -sh "$app/Contents/Frameworks/hiddify-core.dylib" 2>/dev/null | awk '{print $1}' || echo 'N/A')"
-  log_ok "单架构 ($target_arch) 裁剪并重签完成: 共处理 ${thinned_count} 个二进制 | App ${size_before} -> ${size_after} | hiddify-core.dylib ${core_before} -> ${core_after}"
 }
 
 build_macos() {
@@ -2446,27 +2850,52 @@ build_macos() {
 
   local extra_defines=()
   local saved_xcconfig="${XCODE_XCCONFIG_FILE:-}"
+  local base_xcconfig=""
 
   case "$effective_sign" in
     unsigned)
-      export XCODE_XCCONFIG_FILE="$ROOT_DIR/macos/Runner/Configs/Unsigned.xcconfig"
+      base_xcconfig="$ROOT_DIR/macos/Runner/Configs/Unsigned.xcconfig"
       ;;
     developer-id)
-      unset XCODE_XCCONFIG_FILE || true
+      load_env_file "$ROOT_DIR/macos/Runner/Configs/Notarization.local.env"
       if ! security find-identity -v -p codesigning 2>/dev/null | grep -q "Developer ID Application"; then
         die "未在本机钥匙串检测到 Developer ID Application 证书，请在菜单中选择无签名构建或先导入证书"
       fi
+      if [[ -z "$saved_xcconfig" && ! -f "$ROOT_DIR/macos/Runner/Configs/NetworkExtension.local.xcconfig" ]]; then
+        log_warn "未检测到 macos/Runner/Configs/NetworkExtension.local.xcconfig（System Extension 需配置 Developer ID 描述文件，若签名报错请参考 .example 创建）"
+      fi
+      base_xcconfig="$saved_xcconfig"
       ;;
     app-store)
-      export XCODE_XCCONFIG_FILE="$ROOT_DIR/macos/Runner/Configs/AppStore.xcconfig"
+      load_env_file "$ROOT_DIR/macos/Runner/Configs/AppStore.local.env"
+      base_xcconfig="$ROOT_DIR/macos/Runner/Configs/AppStore.xcconfig"
       extra_defines+=(--dart-define "release=app-store")
       ;;
   esac
 
-  # 校验核心框架存在
-  bash "$ROOT_DIR/macos/scripts/build-admin-bgservice-core.sh"
+  # 单架构模式下直接通过 XCODE_XCCONFIG_FILE 向 xcodebuild 注入 ARCHS，避免双架构重复编译 Dart/Swift/Pods/Launcher
+  if [[ "$MACOS_ARCH" == "arm64" || "$MACOS_ARCH" == "x86_64" ]]; then
+    TEMP_XCCONFIG_FILE="$(mktemp "${TMPDIR:-/tmp}/hiddify-macos-xcconfig.XXXXXX")"
+    if [[ -n "$base_xcconfig" && -f "$base_xcconfig" ]]; then
+      cat "$base_xcconfig" > "$TEMP_XCCONFIG_FILE"
+      printf '\n' >> "$TEMP_XCCONFIG_FILE"
+    fi
+    printf 'ARCHS = %s\nONLY_ACTIVE_ARCH = NO\n' "$MACOS_ARCH" >> "$TEMP_XCCONFIG_FILE"
+    export XCODE_XCCONFIG_FILE="$TEMP_XCCONFIG_FILE"
+  elif [[ -n "$base_xcconfig" ]]; then
+    export XCODE_XCCONFIG_FILE="$base_xcconfig"
+  else
+    unset XCODE_XCCONFIG_FILE || true
+  fi
 
-  log_info "执行 flutter build macos --release..."
+  # 校验核心框架存在并前置按需准备 macOS Pods（Pods 未变化时 1ms 跳过，避免构建中途失败重跑）
+  bash "$ROOT_DIR/macos/scripts/build-admin-bgservice-core.sh"
+  if [[ ! -f "$ROOT_DIR/macos/Flutter/ephemeral/Flutter-Generated.xcconfig" ]]; then
+    run_pub_get
+  fi
+  run_pod_install "macos"
+
+  log_info "执行 flutter build macos --release (arch=$MACOS_ARCH)..."
   local build_cmd=(
     flutter build macos --release
     --target "$BUILD_TARGET"
@@ -2478,14 +2907,16 @@ build_macos() {
   fi
 
   if ! "${build_cmd[@]}"; then
-    log_fix "首次 macOS 构建失败，尝试修复 macos Pods 依赖并重试..."
-    if [[ -f "$ROOT_DIR/macos/Flutter/ephemeral/Flutter-Generated.xcconfig" ]]; then
-      run_pod_install "macos"
-    fi
+    log_fix "首次 macOS 构建失败，尝试强制刷新 macos Pods 依赖并重试..."
+    FORCE_DEPS=true run_pod_install "macos"
     "${build_cmd[@]}" || die "macOS 客户端编译失败"
   fi
 
-  # 恢复外部环境变量
+  # 清理临时 xcconfig 并恢复外部环境变量
+  if [[ -n "${TEMP_XCCONFIG_FILE:-}" && -f "$TEMP_XCCONFIG_FILE" ]]; then
+    rm -f "$TEMP_XCCONFIG_FILE"
+    TEMP_XCCONFIG_FILE=""
+  fi
   if [[ -n "$saved_xcconfig" ]]; then
     export XCODE_XCCONFIG_FILE="$saved_xcconfig"
   else
@@ -2494,30 +2925,64 @@ build_macos() {
 
   local built_app="$ROOT_DIR/build/macos/Build/Products/Release/Hiddify.app"
   [[ -d "$built_app" ]] || die "未找到编译产物: $built_app"
-  if [[ ! -f "$built_app/Contents/Frameworks/libhiddify_rust.dylib" ]]; then
-    if [[ "$effective_sign" == "unsigned" && -f "$ROOT_DIR/macos/Frameworks/libhiddify_rust.dylib" ]]; then
-      log_fix "补齐嵌入 libhiddify_rust.dylib 到 Hiddify.app/Contents/Frameworks..."
-      mkdir -p "$built_app/Contents/Frameworks"
-      cp -f "$ROOT_DIR/macos/Frameworks/libhiddify_rust.dylib" "$built_app/Contents/Frameworks/libhiddify_rust.dylib"
-      codesign --force --sign - --timestamp=none "$built_app/Contents/Frameworks/libhiddify_rust.dylib" >/dev/null 2>&1 || true
-    else
-      die "macOS 产物缺少嵌入的 libhiddify_rust.dylib: $built_app/Contents/Frameworks/libhiddify_rust.dylib"
-    fi
-  fi
-  find "$built_app" -name '._*' -delete 2>/dev/null || true
 
+  # 先复制到输出目录再做包内修补与裁剪，避免改动 Xcode 构建目录破坏下次增量构建缓存
   mkdir -p "$OUTPUT_DIR"
   local out_app="$OUTPUT_DIR/Hiddify.app"
   rm -rf "$out_app"
   ditto "$built_app" "$out_app"
 
+  local bundle_mutated=false
+  if [[ ! -f "$out_app/Contents/Frameworks/libhiddify_rust.dylib" ]]; then
+    if [[ "$effective_sign" == "unsigned" && -f "$ROOT_DIR/macos/Frameworks/libhiddify_rust.dylib" ]]; then
+      log_fix "补齐嵌入 libhiddify_rust.dylib 到 Hiddify.app/Contents/Frameworks..."
+      mkdir -p "$out_app/Contents/Frameworks"
+      cp -f "$ROOT_DIR/macos/Frameworks/libhiddify_rust.dylib" "$out_app/Contents/Frameworks/libhiddify_rust.dylib"
+      bundle_mutated=true
+    else
+      die "macOS 产物缺少嵌入的 libhiddify_rust.dylib: $out_app/Contents/Frameworks/libhiddify_rust.dylib"
+    fi
+  fi
+  if [[ -n "$(find "$out_app" -name '._*' -print -quit 2>/dev/null)" ]]; then
+    find "$out_app" -name '._*' -delete 2>/dev/null || true
+    bundle_mutated=true
+  fi
+
+  if [[ "$effective_sign" == "app-store" ]]; then
+    local unreadable
+    unreadable="$(find "$out_app" ! -perm -o=r -print 2>/dev/null || true)"
+    if [[ -n "$unreadable" ]]; then
+      chmod -R a+rX "$out_app"
+      bundle_mutated=true
+    fi
+  fi
+
   if [[ "$MACOS_ARCH" != "universal" ]]; then
-    thin_macos_app_bundle "$out_app" "$MACOS_ARCH" "$effective_sign"
+    thin_macos_app_bundle "$out_app" "$MACOS_ARCH" "$effective_sign" "$bundle_mutated"
+  elif [[ "$bundle_mutated" == true ]]; then
+    detect_macos_sign_params "$out_app" "$effective_sign"
+    resign_macos_bundle_inside_out "$out_app" "$DETECTED_MACOS_SIGN_ID" "$DETECTED_MACOS_USE_RUNTIME"
   fi
   touch "$out_app"
   record_built_artifact "$out_app"
 
   log_ok "macOS .app 编译成功: $out_app ($MACOS_ARCH)"
+
+  local out_pkg=""
+  if [[ "$effective_sign" == "app-store" ]]; then
+    local mas_identity="${APPLE_MAS_INSTALLER_SIGN_IDENTITY:-}"
+    if [[ -z "$mas_identity" ]]; then
+      mas_identity="$(security find-identity -v 2>/dev/null | sed -nE 's/.*"(3rd Party Mac Developer Installer: [^"]*)".*/\1/p' | head -n 1 || true)"
+    fi
+    if [[ -n "$mas_identity" ]]; then
+      out_pkg="$OUTPUT_DIR/Hiddify-macOS-${APP_VERSION}-appstore.pkg"
+      productbuild --component "$out_app" /Applications --sign "$mas_identity" "$out_pkg" >/dev/null
+      record_built_artifact "$out_pkg"
+      log_ok "Mac App Store 安装包构建成功: $out_pkg"
+    else
+      log_info "提示: 未检测到 '3rd Party Mac Developer Installer' 证书，已跳过生成上传 App Store Connect 所需的 .pkg"
+    fi
+  fi
 
   if [[ "$BUILD_DMG" == true ]]; then
     local dmg_suffix=""
@@ -2529,6 +2994,15 @@ build_macos() {
     ln -s /Applications "$stage_dir/Applications"
     hdiutil create -volname "Hiddify" -srcfolder "$stage_dir" -format UDZO -ov "$out_dmg" >/dev/null
     rm -rf "$stage_dir"
+    if [[ "$effective_sign" == "developer-id" ]] \
+      && [[ -n "${APPLE_MACOS_INSTALLER_SIGN_IDENTITY:-}" ]] \
+      && [[ -n "${APPLE_NOTARIZATION_APPLE_ID:-}" ]] \
+      && [[ -n "${APPLE_NOTARIZATION_TEAM_ID:-}" ]] \
+      && [[ -n "${APPLE_NOTARIZATION_PASSWORD:-}" ]]; then
+      ensure_python3
+      log_info "检测到公证凭据，正在对 Developer ID .dmg 执行 Apple 公证与装订..."
+      bash "$ROOT_DIR/macos/scripts/notarize-release.sh" "$out_dmg"
+    fi
     record_built_artifact "$out_dmg"
     log_ok "macOS .dmg 打包成功: $out_dmg"
   fi
@@ -2593,7 +3067,7 @@ strip_single_bundle_signature() {
 
 strip_ios_app_signatures() {
   local app="$1"
-  local sub
+  local sub nested_fw
   if [[ -d "$app/Frameworks" ]]; then
     for sub in "$app/Frameworks"/*; do
       [[ -e "$sub" ]] || continue
@@ -2607,6 +3081,16 @@ strip_ios_app_signatures() {
   if [[ -d "$app/PlugIns" ]]; then
     for sub in "$app/PlugIns"/*.appex; do
       [[ -d "$sub" ]] || continue
+      if [[ -d "$sub/Frameworks" ]]; then
+        for nested_fw in "$sub/Frameworks"/*; do
+          [[ -e "$nested_fw" ]] || continue
+          if [[ -d "$nested_fw" ]]; then
+            strip_single_bundle_signature "$nested_fw"
+          else
+            codesign --remove-signature "$nested_fw" >/dev/null 2>&1 || true
+          fi
+        done
+      fi
       strip_single_bundle_signature "$sub"
     done
   fi
@@ -2643,6 +3127,7 @@ render_ios_entitlements() {
   local team_id="$5"
 
   [[ -f "$src_plist" ]] || die "未找到 entitlements 文件: $src_plist"
+  ensure_python3
   python3 - "$src_plist" "$dst_plist" "$base_bundle_id" "$bundle_id" "$team_id" <<'PY'
 import plistlib, sys
 
@@ -2780,9 +3265,14 @@ embed_ios_ad_hoc_entitlements() {
   fi
 
   if [[ -d "$app/PlugIns" ]]; then
-    local appex
+    local appex nested_fw
     for appex in "$app/PlugIns"/*.appex; do
       [[ -d "$appex" ]] || continue
+      if [[ -d "$appex/Frameworks" ]]; then
+        for nested_fw in "$appex/Frameworks"/*; do
+          [[ -e "$nested_fw" ]] && sign_bundle_ad_hoc "$nested_fw"
+        done
+      fi
       if [[ "$(basename "$appex")" == "HiddifyPacketTunnel.appex" && -f "$tunnel_ent" ]]; then
         sign_bundle_ad_hoc "$appex" "$tunnel_ent"
         verify_bundle_entitlements "$appex"
@@ -2946,7 +3436,7 @@ PY
 }
 
 resolve_ios_device() {
-  command -v python3 >/dev/null 2>&1 || die "未找到 python3（枚举 usbmuxd USB 设备所需）"
+  ensure_python3
   local devices
   devices="$(list_usb_ios_devices)" || die "未检测到通过 USB 连接的 iOS 设备（请连接数据线，或在菜单中选择跳过真机安装）"
 
@@ -3089,18 +3579,21 @@ install_ios_ipa_trollstore() {
 
   local push_ipa="$ipa_path"
   local ts_stage_dir=""
-  log_info "安装前校验 Runner 与 HiddifyPacketTunnel.appex 的 VPN / App Group 权限..."
+  log_info "安装前校验主程序与 HiddifyPacketTunnel.appex 的 VPN / App Group 权限..."
   if ! (
     set +e
     TROLLSTORE_MODE=true
-    local check_stage check_app
+    local check_stage check_app main_exe ext_exe main_dump ext_dump
     check_stage="$(mktemp -d)"
     unzip -q "$ipa_path" -d "$check_stage" 2>/dev/null || { rm -rf "$check_stage"; exit 1; }
     check_app="$(find "$check_stage/Payload" -maxdepth 1 -name '*.app' -type d | head -n 1)"
     [[ -n "$check_app" && -d "$check_app/PlugIns/HiddifyPacketTunnel.appex" ]] || { rm -rf "$check_stage"; exit 1; }
-    local main_dump ext_dump
-    main_dump="$(ldid -e "$check_app/Runner" 2>/dev/null || true)"
-    ext_dump="$(ldid -e "$check_app/PlugIns/HiddifyPacketTunnel.appex/HiddifyPacketTunnel" 2>/dev/null || true)"
+    main_exe="$(plutil -extract CFBundleExecutable raw -o - "$check_app/Info.plist" 2>/dev/null || true)"
+    [[ -n "$main_exe" ]] || main_exe="$(basename "$check_app" .app)"
+    ext_exe="$(plutil -extract CFBundleExecutable raw -o - "$check_app/PlugIns/HiddifyPacketTunnel.appex/Info.plist" 2>/dev/null || true)"
+    [[ -n "$ext_exe" ]] || ext_exe="HiddifyPacketTunnel"
+    main_dump="$(ldid -e "$check_app/$main_exe" 2>/dev/null || true)"
+    ext_dump="$(ldid -e "$check_app/PlugIns/HiddifyPacketTunnel.appex/$ext_exe" 2>/dev/null || true)"
     rm -rf "$check_stage"
     [[ "$main_dump" == *com.apple.developer.networking.networkextension* && "$main_dump" == *allow-vpn* && "$ext_dump" == *packet-tunnel-provider* ]]
   ); then
@@ -3127,22 +3620,37 @@ install_ios_ipa_trollstore() {
   [[ -n "$ts_stage_dir" ]] && rm -rf "$ts_stage_dir"
   log_ok "IPA 已传输至真机路径: $remote_abs"
 
-  # 若本机已配置免密 SSH 到越狱设备的 root 账户，自动通过 trollstorehelper 执行静默安装
+  # 若本机已配置免密 SSH 到越狱设备的 root 账户，使用动态空闲端口启动 iproxy 并确认存活后静默安装
   local ssh_installed=false
   if command -v iproxy >/dev/null 2>&1; then
-    local local_ssh_port=22288
-    local iproxy_args=()
-    [[ -n "$RESOLVED_DEVICE_UDID" ]] && iproxy_args+=(-u "$RESOLVED_DEVICE_UDID")
-    iproxy "${iproxy_args[@]}" "${local_ssh_port}:22" >/dev/null 2>&1 &
-    local iproxy_pid=$!
-    sleep 0.4
-    if ssh -p "$local_ssh_port" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 \
-        root@127.0.0.1 \
-        "HELPER=\$(find /var/jb/Applications /Applications /var/containers/Bundle/Application -maxdepth 3 -name 'trollstorehelper' 2>/dev/null | head -n 1); [ -x \"\$HELPER\" ] && \"\$HELPER\" install force custom '$remote_abs'"; then
-      ssh_installed=true
+    ensure_python3
+    local local_ssh_port=""
+    local_ssh_port="$(python3 - <<'PY' 2>/dev/null || true
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1])
+s.close()
+PY
+)"
+    if [[ "$local_ssh_port" =~ ^[0-9]+$ ]]; then
+      local iproxy_args=()
+      [[ -n "$RESOLVED_DEVICE_UDID" ]] && iproxy_args+=(-u "$RESOLVED_DEVICE_UDID")
+      iproxy "${iproxy_args[@]}" "${local_ssh_port}:22" >/dev/null 2>&1 &
+      local iproxy_pid=$!
+      ACTIVE_BG_PID="$iproxy_pid"
+      sleep 0.4
+      if kill -0 "$iproxy_pid" 2>/dev/null; then
+        if ssh -p "$local_ssh_port" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 \
+            root@127.0.0.1 \
+            "HELPER=\$(find /var/jb/Applications /Applications /var/containers/Bundle/Application -maxdepth 3 -name 'trollstorehelper' 2>/dev/null | head -n 1); [ -x \"\$HELPER\" ] && \"\$HELPER\" install force custom '$remote_abs'"; then
+          ssh_installed=true
+        fi
+      fi
+      kill "$iproxy_pid" >/dev/null 2>&1 || true
+      wait "$iproxy_pid" 2>/dev/null || true
+      ACTIVE_BG_PID=""
     fi
-    kill "$iproxy_pid" >/dev/null 2>&1 || true
-    wait "$iproxy_pid" 2>/dev/null || true
   fi
 
   if [[ "$ssh_installed" == true ]]; then
@@ -3390,9 +3898,17 @@ main() {
   if [[ "$INSTALL_ONLY" == true ]]; then
     export LANG="en_US.UTF-8"
     export LC_ALL="en_US.UTF-8"
+    export COPYFILE_DISABLE=1
     prepend_path "/opt/homebrew/bin"
     prepend_path "/opt/homebrew/sbin"
     prepend_path "/usr/local/bin"
+    if [[ -x "/opt/homebrew/bin/brew" ]]; then
+      eval "$(/opt/homebrew/bin/brew shellenv)"
+    elif [[ -x "/usr/local/bin/brew" ]]; then
+      eval "$(/opt/homebrew/bin/brew shellenv)"
+    fi
+    ensure_basic_tools
+    ensure_python3
     cd "$ROOT_DIR"
     APP_VERSION="$(grep '^version:' pubspec.yaml | head -n 1 | sed -E 's/^version:[[:space:]]*//' | tr -d "\"'")"
     install_ios_ipa "$(find_default_ios_ipa)"
@@ -3401,18 +3917,35 @@ main() {
 
   init_base_env
   ensure_basic_tools
+  if [[ "$PLATFORM" == "all" || "$PLATFORM" == "ios" ]]; then
+    ensure_python3
+  fi
   ensure_xcode
   ensure_flutter
-  ensure_cocoapods
-  ensure_go
   ensure_core_submodule
-  ensure_rust
 
   if [[ "$CHECK_ONLY" == true ]]; then
+    # 仅在“环境检测修复”模式下显式全量巡检 CocoaPods / Go / gomobile / Rust
+    ensure_cocoapods
+    ensure_go true
+    ensure_rust
+    if [[ "$PLATFORM" == "all" || "$PLATFORM" == "ios" ]]; then
+      if command -v ldid >/dev/null 2>&1; then
+        log_ok "TrollStore 签名工具已就绪: $(command -v ldid)"
+      else
+        log_info "提示: ldid 未安装（使用 TrollStore 模式时脚本将按需自动安装）"
+      fi
+      if command -v afcclient >/dev/null 2>&1; then
+        log_ok "USB AFC 传输工具已就绪: $(command -v afcclient)"
+      else
+        log_info "提示: afcclient 未安装（使用 TrollStore USB 推送时脚本将按需自动安装）"
+      fi
+    fi
     print_summary
     exit 0
   fi
 
+  # 正常构建模式：CocoaPods / Go / gomobile / Rust 均在对应缓存未命中时按需懒加载检测
   prepare_flutter_project
   prepare_core_libs
 
