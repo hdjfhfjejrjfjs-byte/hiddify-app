@@ -1871,6 +1871,28 @@ class HiddifyRustNative {
     if (raw == null) return null;
     return jsonDecode(raw) as Map<String, dynamic>;
   }
+
+  Map<String, dynamic>? sendUrlRequest(Map<String, dynamic> request) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = _callStrToStr(b.urlRequestJson, jsonEncode(request));
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Map<String, dynamic>? startGrpcWeb(Map<String, dynamic> options) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = _callStrToStr(b.grpcWebStartJson, jsonEncode(options));
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  bool? stopGrpcWeb(int handle) {
+    final b = _bindings;
+    if (b == null) return null;
+    return _toBool(b.grpcWebStop(handle));
+  }
 }
 
 class _Bindings {
@@ -2193,7 +2215,10 @@ class _Bindings {
       ),
       isPortOpen = lib.lookupFunction<_IsPortOpenNative, _IsPortOpenDart>('hiddify_net_is_port_open'),
       httpGetJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_http_get_json'),
-      httpDownloadJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_http_download_json');
+      httpDownloadJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_http_download_json'),
+      urlRequestJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_url_request_json'),
+      grpcWebStartJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_grpcweb_start_json'),
+      grpcWebStop = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>('hiddify_net_grpcweb_stop');
 
   final _AbiVersionDart abiVersion;
   final _FreeStringDart freeString;
@@ -2363,4 +2388,7 @@ class _Bindings {
   final _IsPortOpenDart isPortOpen;
   final _StrToStrDart httpGetJson;
   final _StrToStrDart httpDownloadJson;
+  final _StrToStrDart urlRequestJson;
+  final _StrToStrDart grpcWebStartJson;
+  final _U64ToBoolDart grpcWebStop;
 }

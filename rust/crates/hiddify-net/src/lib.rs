@@ -15,6 +15,7 @@ pub mod cancel;
 pub mod core_process;
 pub mod ezytel;
 pub mod fetch_url;
+pub mod grpcweb;
 pub mod health_check;
 pub mod http_client;
 pub mod http_helpers;

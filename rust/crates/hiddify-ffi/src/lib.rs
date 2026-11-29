@@ -2080,6 +2080,45 @@ pub unsafe extern "C" fn hiddify_net_http_download_json(request_json: *const c_c
     })
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_net_url_request_json(request_json: *const c_char) -> *mut c_char {
+    use hiddify_net::http_helpers::{send_url_request, UrlRequestSpec};
+    ffi_string(|| {
+        let req_str = cstr_to_str(request_json)?;
+        let req: UrlRequestSpec = serde_json::from_str(req_str).ok()?;
+        match send_url_request(&req) {
+            Ok(resp) => Some(json!({ "ok": true, "response": resp }).to_string()),
+            Err(err) => Some(json!({ "ok": false, "error": err }).to_string()),
+        }
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn hiddify_net_grpcweb_start_json(request_json: *const c_char) -> *mut c_char {
+    use hiddify_net::grpcweb::{start_grpcweb_handle, GrpcWebOptions};
+    ffi_string(|| {
+        let req_str = cstr_to_str(request_json)?;
+        let opts: GrpcWebOptions = serde_json::from_str(req_str).ok()?;
+        match start_grpcweb_handle(&opts) {
+            Ok((handle, listen, open_url)) => Some(
+                json!({
+                    "ok": true,
+                    "handle": handle,
+                    "listen": listen,
+                    "openUrl": open_url,
+                })
+                .to_string(),
+            ),
+            Err(err) => Some(json!({ "ok": false, "error": err }).to_string()),
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn hiddify_net_grpcweb_stop(handle: u64) -> i32 {
+    ffi_bool(|| Some(hiddify_net::grpcweb::stop_grpcweb_handle(handle)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2114,5 +2153,19 @@ mod tests {
         assert!(ip_str.contains("AS15169") && ip_str.contains("Google LLC"));
 
         assert!(hiddify_net_process_cpu_time_us() >= 0);
+
+        let bad_url_req = CString::new(r#"{"method":"","url":""}"#).unwrap();
+        let ur_ptr = unsafe { hiddify_net_url_request_json(bad_url_req.as_ptr()) };
+        assert!(!ur_ptr.is_null());
+        let ur_str = unsafe { CStr::from_ptr(ur_ptr).to_str().unwrap().to_owned() };
+        unsafe { hiddify_rust_free_string(ur_ptr) };
+        assert!(ur_str.contains("empty method"));
+
+        let bad_gw_req = CString::new(r#"{"connectOnly":true}"#).unwrap();
+        let gw_ptr = unsafe { hiddify_net_grpcweb_start_json(bad_gw_req.as_ptr()) };
+        assert!(!gw_ptr.is_null());
+        let gw_str = unsafe { CStr::from_ptr(gw_ptr).to_str().unwrap().to_owned() };
+        unsafe { hiddify_rust_free_string(gw_ptr) };
+        assert!(gw_str.contains("--connect requires --grpc host:port"));
     }
 }

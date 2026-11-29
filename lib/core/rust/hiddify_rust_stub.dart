@@ -319,4 +319,7 @@ class HiddifyRustNative {
   bool? isPortOpen({required String host, required int port, int timeoutMs = 5000}) => null;
   Map<String, dynamic>? httpGet(Map<String, dynamic> request) => null;
   Map<String, dynamic>? httpDownload(Map<String, dynamic> request) => null;
+  Map<String, dynamic>? sendUrlRequest(Map<String, dynamic> request) => null;
+  Map<String, dynamic>? startGrpcWeb(Map<String, dynamic> options) => null;
+  bool? stopGrpcWeb(int handle) => null;
 }
