@@ -38,12 +38,13 @@ class CoreProcess {
   Future<int>? _exitFuture;
 
   /// Completes with the exit code when the core process exits. [stop] completes it as well.
-  Future<int> get exitCode => _exitFuture ??= _waitExit();
+  Future<int> get exitCode => _exitFuture ??= _waitExitInIsolate(_handle);
 
-  Future<int> _waitExit() {
-    final handle = _handle;
-    return Isolate.run(() => hiddifyRust.coreProcessWaitExit(handle) ?? -1);
-  }
+  static Future<int> _waitExitInIsolate(int handle) => Isolate.run(() => hiddifyRust.coreProcessWaitExit(handle) ?? -1);
+
+  static Future<String?> _crashReasonInIsolate(int handle) => Isolate.run(() => hiddifyRust.coreProcessCrashReason(handle));
+
+  static Future<void> _stopInIsolate(int handle) => Isolate.run(() => hiddifyRust.coreProcessStop(handle));
 
   /// Whether the exit was asked for by [stop].
   bool get stopping => _stopping || (hiddifyRust.coreProcessIsStopping(_handle) ?? false);
@@ -104,7 +105,7 @@ class CoreProcess {
   Future<String?> crashReason() async {
     hiddifyRust.ensureAvailable('coreProcessCrashReason');
     final handle = _handle;
-    final reason = await Isolate.run(() => hiddifyRust.coreProcessCrashReason(handle));
+    final reason = await _crashReasonInIsolate(handle);
     hiddifyRust.coreProcessForget(handle);
     return reason;
   }
@@ -127,8 +128,7 @@ class CoreProcess {
       return;
     }
     _stopping = true;
-    final handle = _handle;
-    await Isolate.run(() => hiddifyRust.coreProcessStop(handle));
+    await _stopInIsolate(_handle);
     await exitCode;
   }
 }

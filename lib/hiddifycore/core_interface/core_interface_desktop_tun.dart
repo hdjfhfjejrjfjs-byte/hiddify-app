@@ -138,18 +138,12 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
     required AdminPreference adminPreference,
     bool privilegeErrorRemembered = false,
   }) async {
-    final cliPath = _cliPath;
-    final res = await Isolate.run(
-      () => hiddifyRust.require(
-        hiddifyRust.needAdminBgService(
-          serviceMode: serviceMode,
-          hiddifySettingsJson: settingsJson,
-          adminPreference: adminPreference.value,
-          privilegeErrorRemembered: privilegeErrorRemembered,
-          cliPath: cliPath,
-        ),
-        'needAdminBgService',
-      ),
+    final res = await _needAdminBgServiceInIsolate(
+      serviceMode: serviceMode,
+      settingsJson: settingsJson,
+      adminPreference: adminPreference.value,
+      privilegeErrorRemembered: privilegeErrorRemembered,
+      cliPath: _cliPath,
     );
     return NeedAdminBgServiceResponse(
       decision: AdminBgServiceDecision.valueOf(res.decision) ?? AdminBgServiceDecision.ADMIN_BG_SERVICE_NO,
@@ -261,21 +255,16 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
     final proxyOnly = !options.enableTun;
     final currentPid = pid;
 
-    final rawEvents = await Isolate.run(
-      () => hiddifyRust.require(
-        hiddifyRust.ensureAdminBgService(
-          configPath: path,
-          workingDir: workingDirPath,
-          configName: name,
-          settingsJson: settingsStr,
-          disableMemoryLimit: disableMemoryLimit,
-          ownerPid: currentPid,
-          cliPath: cliPath,
-          ownerUser: ownerUser,
-          proxyOnly: proxyOnly,
-        ),
-        'ensureAdminBgService',
-      ),
+    final rawEvents = await _ensureAdminBgServiceInIsolate(
+      configPath: path,
+      workingDir: workingDirPath,
+      configName: name,
+      settingsJson: settingsStr,
+      disableMemoryLimit: disableMemoryLimit,
+      ownerPid: currentPid,
+      cliPath: cliPath,
+      ownerUser: ownerUser,
+      proxyOnly: proxyOnly,
     );
     if (rawEvents.length == 1 && rawEvents.first.message.startsWith('SNAPSHOT_ERR:')) {
       final rest = rawEvents.first.message.substring('SNAPSHOT_ERR:'.length);
@@ -544,17 +533,11 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
     String address = '',
     bool supportSocks = false,
   }) async {
-    final workingDir = _workingDirectory?.path;
-    final res = await Isolate.run(
-      () => hiddifyRust.require(
-        hiddifyRust.setSystemProxyEnabled(
-          workingDir: workingDir,
-          isEnabled: isEnabled,
-          address: address,
-          supportSocks: supportSocks,
-        ),
-        'setSystemProxyEnabled',
-      ),
+    final res = await _setSystemProxyInIsolate(
+      workingDir: _workingDirectory?.path,
+      isEnabled: isEnabled,
+      address: address,
+      supportSocks: supportSocks,
     );
     return Response(
       code: res.ok ? ResponseCode.OK : ResponseCode.FAILED,
@@ -723,3 +706,67 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
     await _status.close();
   }
 }
+
+Future<({int decision, List<({String tag, String summary, String detail})> adminNeededProxies})>
+_needAdminBgServiceInIsolate({
+  required String serviceMode,
+  required String settingsJson,
+  required int adminPreference,
+  required bool privilegeErrorRemembered,
+  required String cliPath,
+}) => Isolate.run(
+  () => hiddifyRust.require(
+    hiddifyRust.needAdminBgService(
+      serviceMode: serviceMode,
+      hiddifySettingsJson: settingsJson,
+      adminPreference: adminPreference,
+      privilegeErrorRemembered: privilegeErrorRemembered,
+      cliPath: cliPath,
+    ),
+    'needAdminBgService',
+  ),
+);
+
+Future<List<({int progress, String message, int servicePort})>> _ensureAdminBgServiceInIsolate({
+  required String configPath,
+  required String workingDir,
+  required String configName,
+  required String settingsJson,
+  required bool disableMemoryLimit,
+  required int ownerPid,
+  required String cliPath,
+  required String ownerUser,
+  required bool proxyOnly,
+}) => Isolate.run(
+  () => hiddifyRust.require(
+    hiddifyRust.ensureAdminBgService(
+      configPath: configPath,
+      workingDir: workingDir,
+      configName: configName,
+      settingsJson: settingsJson,
+      disableMemoryLimit: disableMemoryLimit,
+      ownerPid: ownerPid,
+      cliPath: cliPath,
+      ownerUser: ownerUser,
+      proxyOnly: proxyOnly,
+    ),
+    'ensureAdminBgService',
+  ),
+);
+
+Future<({bool ok, String message})> _setSystemProxyInIsolate({
+  required String? workingDir,
+  required bool isEnabled,
+  required String address,
+  required bool supportSocks,
+}) => Isolate.run(
+  () => hiddifyRust.require(
+    hiddifyRust.setSystemProxyEnabled(
+      workingDir: workingDir,
+      isEnabled: isEnabled,
+      address: address,
+      supportSocks: supportSocks,
+    ),
+    'setSystemProxyEnabled',
+  ),
+);

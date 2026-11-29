@@ -61,14 +61,16 @@ Future<List<ProfileProxy>> readProfileProxies(File file) async {
   if (!file.existsSync()) return const [];
   final config = await file.readAsString();
   // a big subscription is megabytes of JSON
-  return Isolate.run(() {
-    try {
-      return profileProxies(config);
-    } on FormatException {
-      return const <ProfileProxy>[];
-    }
-  });
+  return _parseProfileProxiesInIsolate(config);
 }
+
+Future<List<ProfileProxy>> _parseProfileProxiesInIsolate(String config) => Isolate.run(() {
+  try {
+    return profileProxies(config);
+  } on FormatException {
+    return const <ProfileProxy>[];
+  }
+});
 
 /// How many of [proxies] (groups left out) the test has answered so far: [working] got a ping,
 /// [failing] got none or the core gave up on them. The ones not tested yet are in neither.

@@ -116,10 +116,17 @@ class NativeHttpClient with InfraLogger {
 
   String userAgent;
 
-  Future<bool> isPortOpen(String host, int port, {Duration timeout = const Duration(seconds: 5)}) {
-    final timeoutMs = timeout.inMilliseconds;
-    return Isolate.run(() => _rustIsPortOpen(host, port, timeoutMs));
-  }
+  static Future<bool> _isPortOpenInIsolate(String host, int port, int timeoutMs) =>
+      Isolate.run(() => _rustIsPortOpen(host, port, timeoutMs));
+
+  static Future<Map<String, dynamic>> _httpGetInIsolate(Map<String, dynamic> request) =>
+      Isolate.run(() => _rustHttpGet(request));
+
+  static Future<Map<String, dynamic>> _httpDownloadInIsolate(Map<String, dynamic> request) =>
+      Isolate.run(() => _rustHttpDownload(request));
+
+  Future<bool> isPortOpen(String host, int port, {Duration timeout = const Duration(seconds: 5)}) =>
+      _isPortOpenInIsolate(host, port, timeout.inMilliseconds);
 
   void setProxyPort(int port) {
     this.port = port;
@@ -158,7 +165,7 @@ class NativeHttpClient with InfraLogger {
     };
 
     try {
-      final outcome = await Isolate.run(() => _rustHttpGet(request));
+      final outcome = await _httpGetInIsolate(request);
       if (cancelToken?.cancelError case final cancellation?) throw cancellation;
 
       final statusCode = ((outcome['statusCode'] ?? 0) as num).toInt();
@@ -222,7 +229,7 @@ class NativeHttpClient with InfraLogger {
     };
 
     try {
-      final outcome = await Isolate.run(() => _rustHttpDownload(request));
+      final outcome = await _httpDownloadInIsolate(request);
       if (cancelToken?.cancelError case final cancellation?) throw cancellation;
 
       final statusCode = ((outcome['statusCode'] ?? 0) as num).toInt();

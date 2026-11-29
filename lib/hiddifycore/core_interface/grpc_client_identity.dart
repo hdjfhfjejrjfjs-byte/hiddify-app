@@ -18,13 +18,13 @@ class GrpcClientIdentity {
   static const certificateFile = 'client.crt';
   static const privateKeyFile = 'client.key';
 
+  static Future<({String certificatePem, String privateKeyPem})> _loadOrCreateInIsolate(String dirPath) =>
+      Isolate.run(() => hiddifyRust.require(hiddifyRust.loadOrCreateIdentity(dirPath), 'loadOrCreateIdentity'));
+
   /// Reads the identity from [directory], or makes and saves one when there is none, or it is
   /// unreadable or about to expire.
   static Future<GrpcClientIdentity> loadOrCreate(Directory directory) async {
-    final dirPath = directory.path;
-    final native = await Isolate.run(
-      () => hiddifyRust.require(hiddifyRust.loadOrCreateIdentity(dirPath), 'loadOrCreateIdentity'),
-    );
+    final native = await _loadOrCreateInIsolate(directory.path);
     return GrpcClientIdentity(certificatePem: native.certificatePem, privateKeyPem: native.privateKeyPem);
   }
 

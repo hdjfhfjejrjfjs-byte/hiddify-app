@@ -72,31 +72,51 @@ class ProfileParser with InfraLogger {
       _coreFetch = coreFetch,
       _useRustCoreDirect = false;
 
+  static Future<Map<String, dynamic>> _prepareLocalInIsolate(Map<String, dynamic> request) =>
+      Isolate.run(() => hiddifyRust.require(hiddifyRust.prepareLocalProfile(request), 'prepareLocalProfile'));
+
+  static Future<Map<String, dynamic>> _finalizeRemoteInIsolate(Map<String, dynamic> request) =>
+      Isolate.run(() => hiddifyRust.require(hiddifyRust.finalizeDownloadedRemote(request), 'finalizeDownloadedRemote'));
+
+  static Future<Map<String, dynamic>> _fetchRemoteAttemptInIsolate(Map<String, dynamic> request) => Isolate.run(
+    () => hiddifyRust.require(hiddifyRust.fetchAndPrepareRemoteAttempt(request), 'fetchAndPrepareRemoteAttempt'),
+  );
+
+  static Future<({String status, String? text, String? error})> _expandLinksInIsolate({
+    required String text,
+    required String userAgent,
+    required int proxyPort,
+    required String proxySecret,
+    required int cancelTaskId,
+  }) => Isolate.run(
+    () => hiddifyRust.require(
+      hiddifyRust.expandLinksNative(
+        text: text,
+        userAgent: userAgent,
+        proxyPort: proxyPort,
+        proxySecret: proxySecret,
+        cancelTaskId: cancelTaskId,
+      ),
+      'expandLinksNative',
+    ),
+  );
+
   TaskEither<ProfileFailure, ProfileEntriesCompanion> addLocal({
     required String id,
     required String content,
     required String tempFilePath,
     required UserOverride? userOverride,
   }) => TaskEither.tryCatch(() async {
-    final userAgent = _httpClient.userAgent;
-    final proxyPort = _httpClient.port;
-    final proxySecret = _httpClient.secret;
-    final meta = _metadataInput(userOverride: userOverride);
-    final result = await Isolate.run(
-      () => hiddifyRust.require(
-        hiddifyRust.prepareLocalProfile({
-          'content': content,
-          'tempFilePath': tempFilePath,
-          'userAgent': userAgent,
-          'proxyPort': proxyPort,
-          'proxySecret': proxySecret,
-          'timeoutMs': 15000,
-          'cancelTaskId': 0,
-          'metadata': meta,
-        }),
-        'prepareLocalProfile',
-      ),
-    );
+    final result = await _prepareLocalInIsolate({
+      'content': content,
+      'tempFilePath': tempFilePath,
+      'userAgent': _httpClient.userAgent,
+      'proxyPort': _httpClient.port,
+      'proxySecret': _httpClient.secret,
+      'timeoutMs': 15000,
+      'cancelTaskId': 0,
+      'metadata': _metadataInput(userOverride: userOverride),
+    });
     final resolved = _extractResolvedOrThrow(result);
     return ProfileEntity.local(
       id: id,
@@ -248,22 +268,17 @@ class ProfileParser with InfraLogger {
             final hdrs = [
               for (final h in rs.headers) {'name': h.name, 'value': h.value},
             ];
-            final finalized = await Isolate.run(
-              () => hiddifyRust.require(
-                hiddifyRust.finalizeDownloadedRemote({
-                  'bodyB64': bodyB64,
-                  'headers': hdrs,
-                  'tempFilePath': tempFilePath,
-                  'userAgent': userAgent,
-                  'proxyPort': proxyPort,
-                  'proxySecret': proxySecret,
-                  'timeoutMs': 15000,
-                  'cancelTaskId': taskId,
-                  'metadata': meta,
-                }),
-                'finalizeDownloadedRemote',
-              ),
-            );
+            final finalized = await _finalizeRemoteInIsolate({
+              'bodyB64': bodyB64,
+              'headers': hdrs,
+              'tempFilePath': tempFilePath,
+              'userAgent': userAgent,
+              'proxyPort': proxyPort,
+              'proxySecret': proxySecret,
+              'timeoutMs': 15000,
+              'cancelTaskId': taskId,
+              'metadata': meta,
+            });
             if (token.isCancelled) throw _cancelled;
             return _extractResolvedOrThrow(finalized);
           }
@@ -275,24 +290,19 @@ class ProfileParser with InfraLogger {
       }
 
       final skipCoreDirect = !_useRustCoreDirect || priorCoreFailure != null;
-      final res = await Isolate.run(
-        () => hiddifyRust.require(
-          hiddifyRust.fetchAndPrepareRemoteAttempt({
-            'url': link,
-            'tempFilePath': tempFilePath,
-            'userAgent': userAgent,
-            'proxyPort': proxyPort,
-            'proxySecret': proxySecret,
-            'coreTimeoutMs': 30000,
-            'appTimeoutMs': 15000,
-            'skipCoreDirect': skipCoreDirect,
-            if (priorCoreFailure != null) 'priorCoreFailure': priorCoreFailure,
-            'cancelTaskId': taskId,
-            'metadata': meta,
-          }),
-          'fetchAndPrepareRemoteAttempt',
-        ),
-      );
+      final res = await _fetchRemoteAttemptInIsolate({
+        'url': link,
+        'tempFilePath': tempFilePath,
+        'userAgent': userAgent,
+        'proxyPort': proxyPort,
+        'proxySecret': proxySecret,
+        'coreTimeoutMs': 30000,
+        'appTimeoutMs': 15000,
+        'skipCoreDirect': skipCoreDirect,
+        if (priorCoreFailure != null) 'priorCoreFailure': priorCoreFailure,
+        'cancelTaskId': taskId,
+        'metadata': meta,
+      });
       if (token.isCancelled) throw _cancelled;
       return _extractResolvedOrThrow(res);
     } finally {
@@ -360,17 +370,12 @@ class ProfileParser with InfraLogger {
     final taskId = hiddifyRust.require(hiddifyRust.createTask(), 'createTask');
     unawaited(cancelToken.whenCancel.then((_) => hiddifyRust.cancelTask(taskId)));
     try {
-      final res = await Isolate.run(
-        () => hiddifyRust.require(
-          hiddifyRust.expandLinksNative(
-            text: text,
-            userAgent: userAgent,
-            proxyPort: proxyPort,
-            proxySecret: proxySecret,
-            cancelTaskId: taskId,
-          ),
-          'expandLinksNative',
-        ),
+      final res = await _expandLinksInIsolate(
+        text: text,
+        userAgent: userAgent,
+        proxyPort: proxyPort,
+        proxySecret: proxySecret,
+        cancelTaskId: taskId,
       );
       if (cancelToken.isCancelled || res.status == 'cancelled') throw _innerCancelled;
       if (res.status != 'ok' || res.text == null) {

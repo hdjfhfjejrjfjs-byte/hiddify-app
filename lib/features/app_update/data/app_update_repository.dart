@@ -22,6 +22,9 @@ class AppUpdateRepositoryImpl with ExceptionHandler, InfraLogger implements AppU
 
   final NativeHttpClient httpClient;
 
+  static Future<Map<String, dynamic>> _fetchLatestReleaseInIsolate(Map<String, dynamic> request) =>
+      Isolate.run(() => hiddifyRust.require(hiddifyRust.fetchLatestRelease(request), 'fetchLatestRelease'));
+
   @override
   TaskEither<AppUpdateFailure, RemoteVersionEntity> getLatestVersion({
     bool includePreReleases = false,
@@ -39,9 +42,7 @@ class AppUpdateRepositoryImpl with ExceptionHandler, InfraLogger implements AppU
         'proxySecret': httpClient.secret,
         'timeoutMs': 15000,
       };
-      final outcome = await Isolate.run(
-        () => hiddifyRust.require(hiddifyRust.fetchLatestRelease(request), 'fetchLatestRelease'),
-      );
+      final outcome = await _fetchLatestReleaseInIsolate(request);
       if (outcome['ok'] != true || outcome['release'] is! Map<String, dynamic>) {
         loggy.warning("failed to fetch latest version info: ${outcome['error']}");
         return left(const AppUpdateFailure.unexpected());

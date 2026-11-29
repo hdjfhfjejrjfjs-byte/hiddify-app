@@ -38,6 +38,10 @@ class DiagnosticsSender {
 
   static const _defaultTimeout = Duration(minutes: 3);
 
+  static Future<({bool ok, String status, String eventId, int fileSize, String? error})> _sendDiagnosticsInIsolate(
+    Map<String, dynamic> request,
+  ) => Isolate.run(() => hiddifyRust.require(hiddifyRust.sendDiagnosticsToSentry(request), 'sendDiagnosticsToSentry'));
+
   Future<bool> send(DiagnosticsReport report, {String? crashName, String? description, String? crashText}) async {
     final dsn = _dsnOverride ?? Environment.sentryDSN;
     if (dsn.isEmpty) {
@@ -67,9 +71,7 @@ class DiagnosticsSender {
       'timeoutMs': _timeout.inMilliseconds,
     };
 
-    final out = await Isolate.run(
-      () => hiddifyRust.require(hiddifyRust.sendDiagnosticsToSentry(request), 'sendDiagnosticsToSentry'),
-    );
+    final out = await _sendDiagnosticsInIsolate(request);
 
     if (out.ok) {
       _log.info('report $name sent to Sentry as ${out.eventId}');

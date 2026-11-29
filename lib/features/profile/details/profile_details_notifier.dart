@@ -63,8 +63,10 @@ class ProfileDetailsNotifier extends _$ProfileDetailsNotifier with AppLogger {
       content = await _profilesRepo.getRawConfig(id).run().then((e) => e.getOrElse((f) => ""));
     }
     // decoding and encoding a large config takes long: off the UI thread
-    return Isolate.run(() => _editableConfig(content));
+    return _editableConfigInIsolate(content);
   }
+
+  static Future<EditableConfig> _editableConfigInIsolate(String content) => Isolate.run(() => _editableConfig(content));
 
   Future<T?> doAsync<T>(Future<T> Function() operation) async {
     if (state case AsyncData(value: final ProfileDetailsState data)) {

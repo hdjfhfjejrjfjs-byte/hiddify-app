@@ -17,6 +17,9 @@ class AutoSelectionRepositoryImpl with AppLogger implements AutoSelectionReposit
   AutoSelectionRepositoryImpl({required Ref ref}) : _ref = ref;
   final Ref _ref;
 
+  static Future<Map<String, dynamic>> _fetchAutoSelectionInIsolate(Map<String, dynamic> request) =>
+      Isolate.run(() => hiddifyRust.require(hiddifyRust.fetchAutoSelection(request), 'fetchAutoSelection'));
+
   @override
   Future<(Set<String>?, AutoSelectionResult)> getByAppProxyMode({
     required AppProxyMode mode,
@@ -32,9 +35,7 @@ class AutoSelectionRepositoryImpl with AppLogger implements AutoSelectionReposit
         'proxySecret': http.secret,
         'timeoutMs': 15000,
       };
-      final outcome = await Isolate.run(
-        () => hiddifyRust.require(hiddifyRust.fetchAutoSelection(request), 'fetchAutoSelection'),
-      );
+      final outcome = await _fetchAutoSelectionInIsolate(request);
       switch (outcome['status']) {
         case 'success':
           final pkgs = {for (final p in (outcome['packages'] as List<dynamic>? ?? const [])) p as String};

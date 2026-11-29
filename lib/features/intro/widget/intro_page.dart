@@ -252,6 +252,16 @@ class IntroPage extends HookConsumerWidget with PresLogger {
     );
   }
 
+  static Future<Map<String, dynamic>?> _lookupGeoIpInIsolate() => Isolate.run(
+    () => hiddifyRust.lookupIpInfo({
+      'sources': [
+        {'url': 'https://api.ip.sb/geoip/', 'format': 'ipsb'},
+      ],
+      'userAgent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:123.0) Gecko/20100101 Firefox/123.0',
+      'timeoutMs': 2000,
+    }),
+  );
+
   Future<void> autoSelectRegion(WidgetRef ref) async {
     try {
       final countryCode = RegionDetector.detect();
@@ -266,15 +276,7 @@ class IntroPage extends HookConsumerWidget with PresLogger {
     }
 
     try {
-      final outcome = await Isolate.run(
-        () => hiddifyRust.lookupIpInfo({
-          'sources': [
-            {'url': 'https://api.ip.sb/geoip/', 'format': 'ipsb'},
-          ],
-          'userAgent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:123.0) Gecko/20100101 Firefox/123.0',
-          'timeoutMs': 2000,
-        }),
-      );
+      final outcome = await _lookupGeoIpInIsolate();
 
       if (outcome != null && outcome['ok'] == true && outcome['info'] is Map<String, dynamic>) {
         final info = outcome['info'] as Map<String, dynamic>;

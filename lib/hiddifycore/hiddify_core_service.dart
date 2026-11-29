@@ -72,6 +72,43 @@ class HiddifyCoreService with InfraLogger {
   /// [tempPath] includes base config, possibly invalid
   /// [debug] indicates if debug mode (avoid in prod)
 
+  static Future<({bool ok, String content, String error})> _normalizeConfigInIsolate(
+    String rawContent,
+    String? prevContent,
+  ) => Isolate.run(() {
+    final parsed = hiddifyRust.require(
+      hiddifyRust.parseConfigOffline(content: rawContent),
+      'parseConfigOffline',
+    );
+    if (parsed['ok'] != true) {
+      return (ok: false, content: '', error: (parsed['error'] as String?) ?? 'unable to determine config format');
+    }
+    var content = parsed['content'] as String;
+    if (prevContent != null && prevContent.isNotEmpty) {
+      final stabilized = hiddifyRust.stableProxyTags(configJson: content, previousConfigJson: prevContent);
+      if (stabilized != null && stabilized['ok'] == true && stabilized['content'] is String) {
+        content = stabilized['content'] as String;
+      }
+    }
+    return (ok: true, content: content, error: '');
+  });
+
+  static Future<
+    ({
+      int statusCode,
+      List<({String name, String value})> headers,
+      Uint8List body,
+      int error,
+      String errorDetail,
+    })
+  >
+  _fetchUrlInIsolate(String url, String userAgent, int timeoutMs) => Isolate.run(
+    () => hiddifyRust.require(
+      hiddifyRust.fetchUrl(url: url, userAgent: userAgent, timeoutMs: timeoutMs),
+      'fetchUrl',
+    ),
+  );
+
   TaskEither<String, Unit> validateConfigByPath(String path, String tempPath, bool debug) {
     return TaskEither(() async {
       final sourcePath = tempPath.isNotEmpty ? tempPath : path;
@@ -80,23 +117,7 @@ class HiddifyCoreService with InfraLogger {
           ? await File(path).readAsString()
           : null;
 
-      final normalized = await Isolate.run(() {
-        final parsed = hiddifyRust.require(
-          hiddifyRust.parseConfigOffline(content: rawContent),
-          'parseConfigOffline',
-        );
-        if (parsed['ok'] != true) {
-          return (ok: false, content: '', error: (parsed['error'] as String?) ?? 'unable to determine config format');
-        }
-        var content = parsed['content'] as String;
-        if (prevContent != null && prevContent.isNotEmpty) {
-          final stabilized = hiddifyRust.stableProxyTags(configJson: content, previousConfigJson: prevContent);
-          if (stabilized != null && stabilized['ok'] == true && stabilized['content'] is String) {
-            content = stabilized['content'] as String;
-          }
-        }
-        return (ok: true, content: content, error: '');
-      });
+      final normalized = await _normalizeConfigInIsolate(rawContent, prevContent);
       if (!normalized.ok) return left(normalized.error);
 
       if (tempPath.isNotEmpty) {
@@ -124,13 +145,7 @@ class HiddifyCoreService with InfraLogger {
     required Duration timeout,
     Future<void>? cancel,
   }) async {
-    final timeoutMs = timeout.inMilliseconds;
-    final rustFuture = Isolate.run(
-      () => hiddifyRust.require(
-        hiddifyRust.fetchUrl(url: url, userAgent: userAgent, timeoutMs: timeoutMs),
-        'fetchUrl',
-      ),
-    );
+    final rustFuture = _fetchUrlInIsolate(url, userAgent, timeout.inMilliseconds);
     final outcome = cancel == null
         ? await rustFuture
         : await Future.any<
@@ -159,16 +174,7 @@ class HiddifyCoreService with InfraLogger {
   TaskEither<String, String> generateFullConfigByPath(String path) {
     return TaskEither(() async {
       final rawContent = await File(path).readAsString();
-      final normalized = await Isolate.run(() {
-        final parsed = hiddifyRust.require(
-          hiddifyRust.parseConfigOffline(content: rawContent),
-          'parseConfigOffline',
-        );
-        if (parsed['ok'] != true) {
-          return (ok: false, content: '', error: (parsed['error'] as String?) ?? 'unable to determine config format');
-        }
-        return (ok: true, content: parsed['content'] as String, error: '');
-      });
+      final normalized = await _normalizeConfigInIsolate(rawContent, null);
       if (!normalized.ok) return left(normalized.error);
       final response = await core.fgClient.parse(
         ParseRequest(content: normalized.content, configPath: path, debug: false),

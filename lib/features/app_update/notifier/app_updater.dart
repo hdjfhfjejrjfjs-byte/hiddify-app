@@ -173,20 +173,15 @@ class AppUpdater extends _$AppUpdater with AppLogger {
       });
 
       try {
-        final res = await Isolate.run(
-          () => hiddifyRust.require(
-            hiddifyRust.downloadUpdateVerified(
-              url: url,
-              destinationPath: destPath,
-              expectedSize: expectedSize,
-              expectedSha256: digest,
-              userAgent: userAgent,
-              proxyPort: proxyPort,
-              proxySecret: proxySecret,
-              cancelTaskId: taskId,
-            ),
-            'downloadUpdateVerified',
-          ),
+        final res = await _downloadUpdateInIsolate(
+          url: url,
+          destinationPath: destPath,
+          expectedSize: expectedSize,
+          expectedSha256: digest,
+          userAgent: userAgent,
+          proxyPort: proxyPort,
+          proxySecret: proxySecret,
+          cancelTaskId: taskId,
         );
         if (_cancel?.cancelError case final cancellation?) throw cancellation;
         switch (res.status) {
@@ -233,6 +228,31 @@ class AppUpdater extends _$AppUpdater with AppLogger {
     }
     return file;
   }
+
+  static Future<({String status, String path, int bytesWritten, String? error})> _downloadUpdateInIsolate({
+    required String url,
+    required String destinationPath,
+    required int expectedSize,
+    required String expectedSha256,
+    required String userAgent,
+    required int proxyPort,
+    required String proxySecret,
+    required int cancelTaskId,
+  }) => Isolate.run(
+    () => hiddifyRust.require(
+      hiddifyRust.downloadUpdateVerified(
+        url: url,
+        destinationPath: destinationPath,
+        expectedSize: expectedSize,
+        expectedSha256: expectedSha256,
+        userAgent: userAgent,
+        proxyPort: proxyPort,
+        proxySecret: proxySecret,
+        cancelTaskId: cancelTaskId,
+      ),
+      'downloadUpdateVerified',
+    ),
+  );
 
   static Future<bool> _verifyFileSha256(String path, int expectedSize, String digest) => Isolate.run(
     () => hiddifyRust.require(hiddifyRust.verifyFileSha256(path, expectedSize, digest), 'verifyFileSha256'),

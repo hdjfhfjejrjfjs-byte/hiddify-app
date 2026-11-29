@@ -107,6 +107,9 @@ class ProxyRepositoryImpl with ExceptionHandler, InfraLogger implements ProxyRep
     );
   }
 
+  static Future<Map<String, dynamic>> _lookupIpInfoInIsolate(Map<String, dynamic> request) =>
+      Isolate.run(() => hiddifyRust.require(hiddifyRust.lookupIpInfo(request), 'lookupIpInfo'));
+
   @override
   TaskEither<ProxyFailure, IpInfo> getCurrentIpInfo(NativeCancelToken cancelToken, {String? customIpInfoUrl}) {
     return TaskEither.tryCatch(() async {
@@ -126,7 +129,7 @@ class ProxyRepositoryImpl with ExceptionHandler, InfraLogger implements ProxyRep
         'cancelTaskId': taskId,
       };
       try {
-        final outcome = await Isolate.run(() => hiddifyRust.require(hiddifyRust.lookupIpInfo(request), 'lookupIpInfo'));
+        final outcome = await _lookupIpInfoInIsolate(request);
         if (outcome['ok'] == true && outcome['info'] is Map<String, dynamic>) {
           return IpInfo.fromRustMap(outcome['info'] as Map<String, dynamic>);
         }

@@ -47,11 +47,12 @@ class AppImageService {
     }
   }
 
+  static Future<void> _stopInIsolate(int handle) => Isolate.run(() => hiddifyRust.appImageServiceStop(handle));
+
   /// Closes the service's stdin so its engine restores TUN/routes and exits.
   Future<void> stop() async {
     if (_stopped) return;
     _stopped = true;
-    final handle = _handle;
-    await Isolate.run(() => hiddifyRust.appImageServiceStop(handle));
+    await _stopInIsolate(_handle);
   }
 }
