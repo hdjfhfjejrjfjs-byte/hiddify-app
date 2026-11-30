@@ -1,12 +1,13 @@
 import 'dart:async';
 
-import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/rust/hiddify_rust.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
@@ -371,7 +372,7 @@ class KeepTagsDialog extends HookConsumerWidget {
             children: [
               // the title, and how many are chosen
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 16, 0),
+                padding: const EdgeInsetsDirectional.fromSTEB(20, 18, 16, 0),
                 child: Row(
                   children: [
                     Container(
@@ -502,8 +503,11 @@ class KeepTagsDialog extends HookConsumerWidget {
               ),
               // choose many at once
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 16, 0),
-                child: Row(
+                padding: const EdgeInsetsDirectional.fromSTEB(8, 4, 16, 0),
+                child: Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     TextButton(
                       onPressed: shown.isEmpty ? null : () => selected.value = {...selected.value, ...shown},
@@ -515,10 +519,12 @@ class KeepTagsDialog extends HookConsumerWidget {
                         child: Text(text.selectFastest(n: _fastest)),
                       ),
                     TextButton(onPressed: n == 0 ? null : () => selected.value = {}, child: Text(text.none)),
-                    const Spacer(),
-                    Text(
-                      text.shown(n: shown.length),
-                      style: theme.textTheme.labelMedium?.copyWith(color: s.onSurfaceVariant),
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 8),
+                      child: Text(
+                        text.shown(n: shown.length),
+                        style: theme.textTheme.labelMedium?.copyWith(color: s.onSurfaceVariant),
+                      ),
                     ),
                   ],
                 ),
@@ -528,11 +534,11 @@ class KeepTagsDialog extends HookConsumerWidget {
                 const _ConnectCard()
               else if (pausedCount > 0 && !woke.value)
                 _Banner(
-                  icon: Icons.bedtime_outlined,
+                  icon: Icons.bedtime_rounded,
                   text: text.paused(n: pausedCount),
                   action: TextButton.icon(
                     onPressed: wake,
-                    icon: const Icon(Icons.wb_sunny_outlined, size: 18),
+                    icon: const Icon(Icons.wb_sunny_rounded, size: 18),
                     label: Text(text.wake),
                   ),
                 ),
@@ -589,14 +595,14 @@ class KeepTagsDialog extends HookConsumerWidget {
                               heroTag: 'keep-tags-speed-test',
                               onPressed: shownLive.isEmpty && chosenLive.isEmpty ? null : speedTest,
                               tooltip: t.pages.proxies.speedTest.title,
-                              child: const Icon(Icons.speed_rounded, size: 26),
+                              child: const Icon(Icons.speed_rounded),
                             ),
                             const Gap(12),
                             FloatingActionButton(
                               heroTag: 'keep-tags-ping',
                               onPressed: shownLive.isEmpty ? null : ping,
                               tooltip: t.pages.proxies.testDelay,
-                              child: const Icon(FluentIcons.flash_24_filled),
+                              child: const Icon(Icons.bolt_rounded),
                             ),
                           ],
                         ),
@@ -829,7 +835,7 @@ class _PickRow extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: s.primary,
                   shape: BoxShape.circle,
-                  border: Border.all(color: s.surface, width: 2),
+                  border: Border.all(color: s.surfaceContainerHigh, width: 2),
                 ),
                 child: Icon(Icons.check_rounded, size: 11, color: s.onPrimary),
               ),
@@ -864,12 +870,7 @@ class _ChosenTray extends ConsumerWidget {
     final text = t.dialogs.keepTags;
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
-    Color pingColor(int delay) => switch (delay) {
-      < 800 => dark ? Colors.lightGreen : Colors.green,
-      < 1500 => dark ? Colors.orange : Colors.deepOrangeAccent,
-      _ => dark ? Colors.redAccent : Colors.red,
-    };
+    final semantic = AppSemanticColors.of(context);
     final emoji = PlatformUtils.isWindows ? FontFamily.emoji : null;
 
     return AnimatedContainer(
@@ -879,7 +880,7 @@ class _ChosenTray extends ConsumerWidget {
       padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 8, 8),
       decoration: BoxDecoration(
         color: Color.alphaBlend(s.primary.withValues(alpha: count == 0 ? .04 : .10), s.surfaceContainerHigh),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.card,
         border: Border.all(color: s.primary.withValues(alpha: count == 0 ? .08 : .22)),
       ),
       child: Row(
@@ -943,7 +944,7 @@ class _ChosenTray extends ConsumerWidget {
                                     Text(
                                       '$delay',
                                       style: theme.textTheme.labelSmall?.copyWith(
-                                        color: pingColor(delay),
+                                        color: semantic.delayColor(delay),
                                         fontWeight: FontWeight.w700,
                                         fontFeatures: const [FontFeature.tabularFigures()],
                                       ),
@@ -1025,7 +1026,7 @@ class _ConnectCard extends ConsumerWidget {
       margin: const EdgeInsets.fromLTRB(16, 6, 16, 0),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: AppRadius.card,
         gradient: LinearGradient(
           begin: AlignmentDirectional.topStart,
           end: AlignmentDirectional.bottomEnd,
@@ -1033,29 +1034,37 @@ class _ConnectCard extends ConsumerWidget {
         ),
         border: Border.all(color: s.primary.withValues(alpha: .2)),
       ),
-      child: Row(
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: RadialGradient(colors: [s.primary.withValues(alpha: .28), s.primary.withValues(alpha: .12)]),
-            ),
-            child: Icon(Icons.cloud_off_rounded, color: s.primary, size: 26),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(colors: [s.primary.withValues(alpha: .28), s.primary.withValues(alpha: .12)]),
+                ),
+                child: Icon(Icons.cloud_off_rounded, color: s.primary, size: 24),
+              ),
+              const Gap(14),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(text.offlineTitle, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                    const Gap(2),
+                    Text(text.offline, style: theme.textTheme.bodyMedium?.copyWith(color: s.onSurfaceVariant)),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const Gap(14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(text.offlineTitle, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-                const Gap(2),
-                Text(text.offline, style: theme.textTheme.bodyMedium?.copyWith(color: s.onSurfaceVariant)),
-              ],
-            ),
-          ),
-          const Gap(12),
           if (connecting)
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -1094,7 +1103,7 @@ class _Banner extends StatelessWidget {
       padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 6, 6),
       decoration: BoxDecoration(
         color: Color.alphaBlend(s.primary.withValues(alpha: .08), s.surfaceContainerHigh),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: AppRadius.card,
       ),
       child: Row(
         children: [

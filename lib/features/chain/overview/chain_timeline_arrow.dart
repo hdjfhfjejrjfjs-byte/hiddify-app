@@ -52,6 +52,6 @@ class _ChainTimeLineArrowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ChainTimeLineArrowPainter oldDelegate) {
-    return oldDelegate.showArrow != showArrow;
+    return oldDelegate.showArrow != showArrow || oldDelegate.color != color;
   }
 }

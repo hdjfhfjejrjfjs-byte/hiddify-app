@@ -30,9 +30,8 @@ class SettingsSliderDialog extends HookConsumerWidget with PresLogger {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
-    final localizations = MaterialLocalizations.of(context);
 
-    final sliderValue = useState(initialValue);
+    final sliderValue = useState(initialValue.clamp(min, max));
     final sliderFocusNode = useFocusNode(
       onKeyEvent: (node, event) {
         if (KeyboardConst.verticalArrows.contains(event.logicalKey) && event is KeyDownEvent) {
@@ -47,15 +46,18 @@ class SettingsSliderDialog extends HookConsumerWidget with PresLogger {
 
     return AlertDialog(
       title: Text(title),
-      content: IntrinsicHeight(
-        child: Slider(
-          focusNode: sliderFocusNode,
-          value: sliderValue.value,
-          min: min,
-          max: max,
-          divisions: divisions,
-          onChanged: (value) => sliderValue.value = value,
-          label: labelGen?.call(sliderValue.value),
+      content: ConstrainedBox(
+        constraints: AlertDialogConst.boxConstraints,
+        child: IntrinsicHeight(
+          child: Slider(
+            focusNode: sliderFocusNode,
+            value: sliderValue.value,
+            min: min,
+            max: max,
+            divisions: divisions,
+            onChanged: (value) => sliderValue.value = value,
+            label: labelGen?.call(sliderValue.value),
+          ),
         ),
       ),
       actions: [
@@ -67,10 +69,10 @@ class SettingsSliderDialog extends HookConsumerWidget with PresLogger {
             },
             child: Text(t.common.reset),
           ),
-        TextButton(onPressed: () => context.pop(), child: Text(localizations.cancelButtonLabel.toUpperCase())),
-        TextButton(
+        TextButton(onPressed: () => context.pop(), child: Text(t.common.cancel)),
+        FilledButton(
           onPressed: () => context.pop(sliderValue.value),
-          child: Text(localizations.okButtonLabel.toUpperCase()),
+          child: Text(t.common.ok),
         ),
       ],
     );

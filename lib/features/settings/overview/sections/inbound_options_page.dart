@@ -3,6 +3,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/environment.dart';
+import 'package:hiddify/core/widget/section_header.dart';
 import 'package:hiddify/features/common/qr_code_dialog.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/settings/widget/lan_sharing_tile.dart';
@@ -159,13 +160,7 @@ class _GroupHeader extends StatelessWidget {
   final String title;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 24, 16, 4),
-      child: Text(title, style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary)),
-    );
-  }
+  Widget build(BuildContext context) => SectionHeader(title);
 }
 
 /// The password of the user "hiddify" that the LAN sharing port asks for, and the local port while
@@ -200,7 +195,7 @@ class _ProxySecretTile extends HookConsumerWidget {
           ? null
           : IconButton(
               tooltip: revealed.value ? t.dialogs.qrCode.hidePassword : t.dialogs.qrCode.showPassword,
-              icon: Icon(revealed.value ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+              icon: Icon(revealed.value ? Icons.visibility_off_rounded : Icons.visibility_rounded),
               onPressed: () => revealed.value = !revealed.value,
             ),
       onTap: () => editProxySecret(ref),

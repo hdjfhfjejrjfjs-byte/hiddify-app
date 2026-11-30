@@ -55,7 +55,7 @@ class FixBtns extends ConsumerWidget {
             key: const ValueKey('add_from_clipboard_button'),
             height: height,
             title: t.common.clipboard,
-            icon: Icons.content_paste,
+            icon: Icons.content_paste_rounded,
             onTap: () async {
               final cr = await Clipboard.getData(Clipboard.kTextPlain).then((value) => value?.text ?? '');
               ref.read(addProfileNotifierProvider.notifier).addClipboard(cr);
@@ -66,7 +66,7 @@ class FixBtns extends ConsumerWidget {
             key: const ValueKey('add_from_file_button'),
             height: height,
             title: t.common.file,
-            icon: Icons.insert_drive_file,
+            icon: Icons.insert_drive_file_rounded,
             onTap: () async {
               final result = await pickProfileFile();
               if (result == null) return;
@@ -93,7 +93,7 @@ class FixBtns extends ConsumerWidget {
               key: const ValueKey('add_by_qr_code_button'),
               height: height,
               title: t.common.qrCode,
-              icon: Icons.qr_code_scanner,
+              icon: Icons.qr_code_scanner_rounded,
               onTap: () async {
                 final cr = await ref.read(dialogNotifierProvider.notifier).showQrScanner();
                 if (cr == null) return;
@@ -106,7 +106,7 @@ class FixBtns extends ConsumerWidget {
             key: const ValueKey('add_manually_button'),
             height: height,
             title: t.common.manually,
-            icon: Icons.add,
+            icon: Icons.add_rounded,
             onTap: () {
               ref.read(addProfilePageNotifierProvider.notifier).goManual();
             },

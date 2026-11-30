@@ -10,6 +10,7 @@ class FreeProfileConsentDialog extends HookConsumerWidget {
   const FreeProfileConsentDialog({super.key, required this.title, required this.consent});
   final String title;
   final String consent;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
@@ -17,17 +18,20 @@ class FreeProfileConsentDialog extends HookConsumerWidget {
       title: Text(title),
       content: ConstrainedBox(
         constraints: AlertDialogConst.boxConstraints,
-        child: MarkdownBody(
-          // a space between a link's text and its address, "[text] (https://…)", breaks the link in
-          // markdown; the consents come from a remote list, so the dialog doesn't rely on it
-          data: consent.replaceAllMapped(RegExp(r'\]\s+\((https?://)'), (m) => '](${m[1]}'),
-          // styleSheet: MarkdownStyleSheet(textAlign: WrapAlignment.spaceBetween),
-          onTapLink: (text, href, title) => UriUtils.tryLaunch(Uri.parse(href!)),
+        child: SingleChildScrollView(
+          child: MarkdownBody(
+            // a space between a link's text and its address, "[text] (https://…)", breaks the link in
+            // markdown; the consents come from a remote list, so the dialog doesn't rely on it
+            data: consent.replaceAllMapped(RegExp(r'\]\s+\((https?://)'), (m) => '](${m[1]}'),
+            onTapLink: (text, href, title) {
+              if (href != null) UriUtils.tryLaunch(Uri.parse(href));
+            },
+          ),
         ),
       ),
       actions: [
-        TextButton(child: Text(t.common.cancel), onPressed: () => context.pop(false)),
-        TextButton(child: Text(t.common.kContinue), onPressed: () => context.pop(true)),
+        TextButton(onPressed: () => context.pop(false), child: Text(t.common.cancel)),
+        FilledButton(onPressed: () => context.pop(true), child: Text(t.common.kContinue)),
       ],
     );
   }

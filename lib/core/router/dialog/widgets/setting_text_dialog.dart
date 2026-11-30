@@ -6,12 +6,20 @@ import 'package:hiddify/core/model/constants.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class SettingTextDialog extends HookConsumerWidget {
-  const SettingTextDialog({super.key, required this.lable, this.value = '', this.defaultValue, this.validator});
+  const SettingTextDialog({
+    super.key,
+    required this.label,
+    this.value = '',
+    this.defaultValue,
+    this.validator,
+    this.emptyErrorText,
+  });
 
-  final String lable;
+  final String label;
   final String value;
   final String? defaultValue;
   final FormFieldValidator<String>? validator;
+  final String? emptyErrorText;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -19,32 +27,38 @@ class SettingTextDialog extends HookConsumerWidget {
     final formKey = useMemoized(() => GlobalKey<FormState>());
     final tController = useTextEditingController(text: value);
     return AlertDialog(
+      title: Text(label),
       content: ConstrainedBox(
         constraints: AlertDialogConst.boxConstraints,
-        child: Form(
-          key: formKey,
-          child: TextFormField(
-            decoration: InputDecoration(label: Text(lable)),
-            controller: tController,
-            validator: (value) {
-              if (value == null || value.isEmpty) return t.pages.settings.routing.routeRule.rule.canNotBeEmpty;
-              if (validator == null) return null;
-              return validator!.call(value);
-            },
-            autofocus: true,
+        child: SingleChildScrollView(
+          child: Form(
+            key: formKey,
+            child: TextFormField(
+              decoration: InputDecoration(hintText: label),
+              controller: tController,
+              validator: (value) {
+                if (value == null || value.isEmpty) {
+                  return emptyErrorText ?? t.pages.settings.routing.routeRule.rule.canNotBeEmpty;
+                }
+                if (validator == null) return null;
+                return validator!.call(value);
+              },
+              autofocus: true,
+            ),
           ),
         ),
       ),
       actions: [
-        if (defaultValue != null) TextButton(child: Text(t.common.reset), onPressed: () => context.pop(defaultValue)),
-        TextButton(child: Text(t.common.cancel), onPressed: () => context.pop()),
-        TextButton(
-          child: Text(t.common.ok),
+        if (defaultValue != null)
+          TextButton(onPressed: () => context.pop(defaultValue), child: Text(t.common.reset)),
+        TextButton(onPressed: () => context.pop(), child: Text(t.common.cancel)),
+        FilledButton(
           onPressed: () {
             if (formKey.currentState!.validate()) {
               context.pop(tController.text.trim());
             }
           },
+          child: Text(t.common.ok),
         ),
       ],
     );

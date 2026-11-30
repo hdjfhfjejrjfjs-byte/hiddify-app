@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart' show Bidi;
@@ -20,9 +21,9 @@ class CustomAlertDialog extends HookConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     return AlertDialog(
       title: title != null ? Text(title!) : null,
-      content: SingleChildScrollView(
-        child: SizedBox(
-          width: 468,
+      content: ConstrainedBox(
+        constraints: AlertDialogConst.boxConstraints,
+        child: SingleChildScrollView(
           // left to right for technical text; a message that starts in Persian or Arabic is a hint to
           // read, right to left
           child: SelectableText(
@@ -41,12 +42,7 @@ class CustomAlertDialog extends HookConsumerWidget {
           icon: const Icon(Icons.copy_rounded, size: 18),
           label: Text(t.common.addToClipboard),
         ),
-        TextButton(
-          onPressed: () {
-            context.pop();
-          },
-          child: Text(t.common.ok),
-        ),
+        FilledButton(onPressed: () => context.pop(), child: Text(t.common.ok)),
       ],
     );
   }

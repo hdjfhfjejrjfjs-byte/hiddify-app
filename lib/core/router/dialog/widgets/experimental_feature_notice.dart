@@ -1,9 +1,9 @@
-import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/utils/preferences_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -25,27 +25,27 @@ class ExperimentalFeatureNoticeDialog extends HookConsumerWidget {
 
     return AlertDialog(
       title: Text(t.dialogs.experimentalNotice.title),
-      content: SingleChildScrollView(
-        child: SizedBox(
-          width: 468,
+      content: ConstrainedBox(
+        constraints: AlertDialogConst.boxConstraints,
+        child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(t.dialogs.experimentalNotice.msg),
               const Gap(8),
-              CheckboxListTile(
+              CheckboxListTile.adaptive(
                 value: disableNotice,
                 title: Text(t.dialogs.experimentalNotice.disable),
-                secondary: const Icon(FluentIcons.eye_off_24_regular),
+                secondary: const Icon(Icons.visibility_off_rounded),
                 onChanged: (value) async =>
                     await ref.read(disableExperimentalFeatureNoticeProvider.notifier).update(value ?? false),
                 dense: true,
               ),
               ListTile(
                 title: Text(t.pages.settings.title),
-                leading: const Icon(FluentIcons.box_edit_24_regular),
-                trailing: const Icon(FluentIcons.chevron_right_20_regular),
+                leading: const Icon(Icons.tune_rounded),
+                trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () {
                   context.pop(false);
                   context.goNamed('settings');
@@ -57,11 +57,8 @@ class ExperimentalFeatureNoticeDialog extends HookConsumerWidget {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => context.pop(false),
-          child: Text(MaterialLocalizations.of(context).cancelButtonLabel.toUpperCase()),
-        ),
-        TextButton(onPressed: () => context.pop(true), child: Text(t.connection.connect)),
+        TextButton(onPressed: () => context.pop(false), child: Text(t.common.cancel)),
+        FilledButton(onPressed: () => context.pop(true), child: Text(t.connection.connect)),
       ],
     );
   }

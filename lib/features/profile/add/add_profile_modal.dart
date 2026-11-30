@@ -186,23 +186,26 @@ class AddProfileManual extends HookConsumerWidget {
         return KeyEventResult.ignored;
       },
     );
-    return Form(
-      key: formKey,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 8, 12),
-            child: Row(
-              children: [
-                Expanded(child: Text(t.common.manually, style: theme.textTheme.headlineMedium)),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => ref.read(addProfilePageNotifierProvider.notifier).goOptions(),
-                ),
-              ],
+    return SingleChildScrollView(
+      child: Form(
+        key: formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 16, 12),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                    icon: const Icon(Icons.arrow_back_rounded),
+                    onPressed: () => ref.read(addProfilePageNotifierProvider.notifier).goOptions(),
+                  ),
+                  const Gap(4),
+                  Expanded(child: Text(t.common.manually, style: theme.textTheme.titleLarge)),
+                ],
+              ),
             ),
-          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: CustomTextFormField(
@@ -267,7 +270,7 @@ class AddProfileManual extends HookConsumerWidget {
                           value: updateInterval.value,
                           max: 96,
                           divisions: 96,
-                          label: updateInterval.value.round().toString(),
+                          label: _genSliderText(t, updateInterval.value.round()),
                           onChanged: (double value) => updateInterval.value = value,
                         ),
                       ),
@@ -304,8 +307,8 @@ class AddProfileManual extends HookConsumerWidget {
               ],
             ),
           ),
-          // const Gap(16),
         ],
+      ),
       ),
     );
   }

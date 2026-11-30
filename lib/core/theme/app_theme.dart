@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/theme/app_theme_mode.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 
@@ -8,57 +8,79 @@ class AppTheme {
   final AppThemeMode mode;
   final String fontFamily;
 
-  ThemeData lightTheme(ColorScheme? lightColorScheme) {
-    final ColorScheme scheme = lightColorScheme ?? ColorScheme.fromSeed(seedColor: const Color(0xFF293CA0));
+  static const _seedColor = Color(0xFF293CA0);
+
+  /// `dynamic_color: ^1.7.0` leaves the newer M3 `surfaceContainer*` tones
+  /// unset (falling back to `surface`), which causes filled chips/inputs/cards
+  /// to disappear into the page on Android 12+. Populate them from a seeded
+  /// scheme when missing.
+  ColorScheme _ensureSurfaceContainers(ColorScheme scheme) {
+    if (scheme.surfaceContainerHighest != scheme.surface) return scheme;
+    final seeded = ColorScheme.fromSeed(seedColor: scheme.primary, brightness: scheme.brightness);
+    return scheme.copyWith(
+      surfaceContainerLowest: seeded.surfaceContainerLowest,
+      surfaceContainerLow: seeded.surfaceContainerLow,
+      surfaceContainer: seeded.surfaceContainer,
+      surfaceContainerHigh: seeded.surfaceContainerHigh,
+      surfaceContainerHighest: seeded.surfaceContainerHighest,
+    );
+  }
+
+  ThemeData _buildTheme(ColorScheme scheme, {required bool isDark}) {
+    final trueBlack = isDark && mode.trueBlack;
+    final effectiveScheme = trueBlack
+        ? scheme.copyWith(
+            surface: Colors.black,
+            surfaceContainerLowest: Colors.black,
+            surfaceContainerLow: const Color(0xFF0A0A0D),
+            surfaceContainer: const Color(0xFF111116),
+            surfaceContainerHigh: const Color(0xFF17171D),
+            surfaceContainerHighest: const Color(0xFF1F1F27),
+            outlineVariant: const Color(0xFF2B2B35),
+          )
+        : _ensureSurfaceContainers(scheme);
+
+    final trueBlackBorder = trueBlack ? BorderSide(color: effectiveScheme.outlineVariant) : BorderSide.none;
+
     return ThemeData(
       useMaterial3: true,
-      colorScheme: scheme,
+      colorScheme: effectiveScheme,
+      scaffoldBackgroundColor: trueBlack ? Colors.black : effectiveScheme.surface,
       fontFamily: fontFamily,
-      extensions: const <ThemeExtension<dynamic>>{ConnectionButtonTheme.light},
+      appBarTheme: trueBlack
+          ? const AppBarTheme(backgroundColor: Colors.black, surfaceTintColor: Colors.transparent)
+          : null,
+      navigationBarTheme: trueBlack
+          ? const NavigationBarThemeData(backgroundColor: Colors.black, surfaceTintColor: Colors.transparent)
+          : null,
+      navigationRailTheme: trueBlack ? const NavigationRailThemeData(backgroundColor: Colors.black) : null,
+      cardTheme: CardThemeData(
+        shape: RoundedRectangleBorder(borderRadius: AppRadius.card, side: trueBlackBorder),
+      ),
+      dialogTheme: DialogThemeData(
+        shape: RoundedRectangleBorder(borderRadius: AppRadius.dialog, side: trueBlackBorder),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: effectiveScheme.surfaceContainerLow,
+        shape: const RoundedRectangleBorder(borderRadius: BottomSheetConst.borderRadius),
+        showDragHandle: true,
+      ),
+      dividerTheme: DividerThemeData(thickness: 1, space: 1, color: effectiveScheme.outlineVariant),
+      extensions: <ThemeExtension<dynamic>>{
+        if (isDark) ConnectionButtonTheme.dark else ConnectionButtonTheme.light,
+        if (isDark) AppSemanticColors.dark else AppSemanticColors.light,
+      },
     );
+  }
+
+  ThemeData lightTheme(ColorScheme? lightColorScheme) {
+    final ColorScheme scheme = lightColorScheme ?? ColorScheme.fromSeed(seedColor: _seedColor);
+    return _buildTheme(scheme, isDark: false);
   }
 
   ThemeData darkTheme(ColorScheme? darkColorScheme) {
     final ColorScheme scheme =
-        darkColorScheme ?? ColorScheme.fromSeed(seedColor: const Color(0xFF293CA0), brightness: Brightness.dark);
-    return ThemeData(
-      useMaterial3: true,
-      colorScheme: scheme,
-      scaffoldBackgroundColor: mode.trueBlack ? Colors.black : scheme.surface,
-      fontFamily: fontFamily,
-      extensions: const <ThemeExtension<dynamic>>{ConnectionButtonTheme.light},
-    );
-  }
-
-  CupertinoThemeData cupertinoThemeData(bool sysDark, ColorScheme? lightColorScheme, ColorScheme? darkColorScheme) {
-    final bool isDark = switch (mode) {
-      AppThemeMode.system => sysDark,
-      AppThemeMode.light => false,
-      AppThemeMode.dark => true,
-      AppThemeMode.black => true,
-    };
-    final def = CupertinoThemeData(brightness: isDark ? Brightness.dark : Brightness.light);
-    // final def = CupertinoThemeData(brightness: Brightness.dark);
-
-    // return def;
-    final defaultMaterialTheme = isDark ? darkTheme(darkColorScheme) : lightTheme(lightColorScheme);
-    return MaterialBasedCupertinoThemeData(
-      materialTheme: defaultMaterialTheme.copyWith(
-        cupertinoOverrideTheme: def.copyWith(
-          textTheme: CupertinoTextThemeData(
-            textStyle: def.textTheme.textStyle.copyWith(fontFamily: fontFamily),
-            actionTextStyle: def.textTheme.actionTextStyle.copyWith(fontFamily: fontFamily),
-            navActionTextStyle: def.textTheme.navActionTextStyle.copyWith(fontFamily: fontFamily),
-            navTitleTextStyle: def.textTheme.navTitleTextStyle.copyWith(fontFamily: fontFamily),
-            navLargeTitleTextStyle: def.textTheme.navLargeTitleTextStyle.copyWith(fontFamily: fontFamily),
-            pickerTextStyle: def.textTheme.pickerTextStyle.copyWith(fontFamily: fontFamily),
-            dateTimePickerTextStyle: def.textTheme.dateTimePickerTextStyle.copyWith(fontFamily: fontFamily),
-            tabLabelTextStyle: def.textTheme.tabLabelTextStyle.copyWith(fontFamily: fontFamily),
-          ).copyWith(),
-          barBackgroundColor: def.barBackgroundColor,
-          scaffoldBackgroundColor: def.scaffoldBackgroundColor,
-        ),
-      ),
-    );
+        darkColorScheme ?? ColorScheme.fromSeed(seedColor: _seedColor, brightness: Brightness.dark);
+    return _buildTheme(scheme, isDark: true);
   }
 }

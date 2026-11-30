@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
@@ -18,7 +19,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 Color healthColor(BuildContext context, HealthState state) {
   final theme = Theme.of(context);
   return switch (state) {
-    HealthState.ok => theme.extension<ConnectionButtonTheme>()!.connectedColor!,
+    HealthState.ok => AppSemanticColors.of(context).success,
     HealthState.pending => theme.colorScheme.primary,
     HealthState.failed => theme.colorScheme.error,
     HealthState.blocked => theme.colorScheme.outline,
@@ -34,7 +35,7 @@ IconData chainIcon(ChainType type) => switch (type) {
 String _serverDetail(OutboundInfo server) => '${server.name}  ·  ${server.urlTestDelay} ms';
 
 /// The path the traffic takes, step by step, each with its state and what fixes it.
-class ConnectionHealthSheet extends ConsumerWidget {
+class ConnectionHealthSheet extends HookConsumerWidget {
   const ConnectionHealthSheet({super.key});
 
   @override
@@ -43,6 +44,8 @@ class ConnectionHealthSheet extends ConsumerWidget {
     final h = t.connection.health;
     final theme = Theme.of(context);
     final health = ref.watch(connectionHealthProvider);
+    final rememberedChain = useRef<ChainType?>(null);
+    if (health?.chain != null) rememberedChain.value = health!.chain;
     if (health == null) {
       return SafeArea(
         child: Padding(
@@ -87,9 +90,11 @@ class ConnectionHealthSheet extends ConsumerWidget {
       _ => (HealthState.ok, h.allGood),
     };
 
-    // The chain row stays while the chain is off, greyed, so its switch can turn it back on; with the
-    // chain off it offers extra security.
-    final rowType = chain ?? ChainType.extraSecurity;
+    // The chain row stays while the chain is off, greyed, so its switch can turn it back on;
+    // remember the chain that was active when the sheet opened so toggling Unblocker off and
+    // back on restores Unblocker instead of mutating into Extra security.
+    final rowType = chain ?? rememberedChain.value ?? ChainType.extraSecurity;
+    final rowIsUnblocker = rowType == ChainType.unblocker;
     Future<void> setChain(bool on) => ref
         .read(ConfigOptions.chainStatus.notifier)
         .update(on ? ChainStatus.values.byName(rowType.name) : ChainStatus.off);
@@ -118,7 +123,7 @@ class ConnectionHealthSheet extends ConsumerWidget {
         HealthState.failed => health.hopNoReply ? h.hopNoReply : h.hopBroken,
       },
       onTap: () => setChain(chain == null),
-      trailing: Switch(value: chain != null, onChanged: setChain),
+      trailing: Switch.adaptive(value: chain != null, onChanged: setChain),
       actions: [
         if (chain != null && hopState == HealthState.failed)
           OutlinedButton(
@@ -133,7 +138,7 @@ class ConnectionHealthSheet extends ConsumerWidget {
 
     // the steps in the order they connect: the unblocker before the servers, extra security after
     final steps = <_Step>[
-      if (unblocker) hopStep,
+      if (rowIsUnblocker) hopStep,
       // the fastest server is the pick itself with lowest, and the way out when the picked proxy is dead
       if (health.fastest != null && (!health.pickedByHand || offer))
         _Step(
@@ -152,14 +157,15 @@ class ConnectionHealthSheet extends ConsumerWidget {
           icon: switch (group) {
             null => Icons.touch_app_rounded,
             balanceGroupTag => Icons.call_split_rounded,
-            _ => Icons.layers_outlined,
+            _ => Icons.layers_rounded,
           },
           title: group ?? h.yourServer,
           detail: switch (health.pick) {
             HealthState.ok when group == balanceGroupTag => ref.watch(ConfigOptions.balancerStrategy).present(t),
             HealthState.ok => _serverDetail(health.server!),
             HealthState.failed when group != null => h.notResponding,
-            HealthState.failed => '${health.server?.name ?? ''}  ·  ${h.notResponding}',
+            HealthState.failed =>
+              health.server?.name.isNotEmpty == true ? '${health.server!.name}  ·  ${h.notResponding}' : h.notResponding,
             _ => h.testing,
           },
           actions: [
@@ -171,27 +177,16 @@ class ConnectionHealthSheet extends ConsumerWidget {
               ),
           ],
         ),
-      if (!unblocker) hopStep,
+      if (!rowIsUnblocker) hopStep,
     ];
 
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsetsDirectional.fromSTEB(24, 8, 24, 16),
+        padding: const EdgeInsetsDirectional.fromSTEB(24, 0, 24, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.onSurfaceVariant.withValues(alpha: .4),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const Gap(20),
             _Summary(state: summaryState, title: h.title, summary: summary),
             const Gap(20),
             for (final (i, step) in steps.indexed)

@@ -9,6 +9,7 @@ import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/core/model/trusted_links.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/widget/adaptive_icon.dart';
 import 'package:hiddify/core/widget/adaptive_menu.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
@@ -179,7 +180,7 @@ class ProfileTile extends HookConsumerWidget {
     final Widget? trailing = isMain
         ? _mainTrailing(t, theme, proxyCount)
         : profile.pinned
-        ? Icon(Icons.push_pin, size: 16, color: theme.colorScheme.onSurfaceVariant)
+        ? Icon(Icons.push_pin_rounded, size: 16, color: theme.colorScheme.onSurfaceVariant)
         : null;
 
     if (trailing == null) return nameText;
@@ -286,7 +287,7 @@ class ProfileActionButton extends HookConsumerWidget {
           liveRegion: true,
           child: Icon(
             success ? Icons.check_circle_outline_rounded : Icons.error_outline_rounded,
-            color: success ? Colors.green : Theme.of(context).colorScheme.error,
+            color: success ? AppSemanticColors.of(context).success : Theme.of(context).colorScheme.error,
           ),
         );
       }
@@ -369,7 +370,7 @@ class ProfileActionsMenu extends HookConsumerWidget {
     final menuItems = [
       AdaptiveMenuItem(
         title: profile.pinned ? t.common.unpin : t.common.pin,
-        leadingIcon: Icon(profile.pinned ? Icons.push_pin : Icons.push_pin_outlined),
+        leadingIcon: Icon(profile.pinned ? Icons.push_pin_rounded : Icons.push_pin_rounded),
         onTap: () => ref.read(profilesNotifierProvider.notifier).togglePin(profile),
       ),
       if (profile case RemoteProfileEntity())
@@ -418,6 +419,9 @@ class ProfileActionsMenu extends HookConsumerWidget {
             .showConfirmation(
               title: t.dialogs.confirmation.profile.delete.title,
               message: t.dialogs.confirmation.profile.delete.msg,
+              icon: Icons.delete_outline_rounded,
+              positiveBtnTxt: t.common.delete,
+              isDestructive: true,
             )
             .then((deleteConfirmed) async {
               if (!deleteConfirmed) return;
@@ -489,7 +493,7 @@ class ProfileLinkButtons extends HookConsumerWidget {
     if (confirmed) await UriUtils.tryLaunch(Uri.parse(url));
   }
 
-  static const _chipRadius = BorderRadius.only(bottomLeft: Radius.circular(12), bottomRight: Radius.circular(12));
+  static const _chipRadius = BorderRadius.vertical(bottom: ProfileTileConst.radius);
 
   static Widget _chip(ThemeData theme, VoidCallback onTap, String url, String title) => Container(
     clipBehavior: Clip.antiAlias,
@@ -687,7 +691,6 @@ class ProfileSubscriptionInfo extends HookConsumerWidget {
   }
 }
 
-// TODO change colors
 class RemainingTrafficIndicator extends StatelessWidget {
   const RemainingTrafficIndicator(this.ratio, {super.key});
 
@@ -695,6 +698,18 @@ class RemainingTrafficIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LinearProgressIndicator(value: ratio, borderRadius: BorderRadius.circular(16), minHeight: 6);
+    final colors = Theme.of(context).colorScheme;
+    final semantic = AppSemanticColors.of(context);
+    final Color? barColor = ratio >= 1
+        ? colors.error
+        : ratio >= 0.85
+        ? semantic.warning
+        : null;
+    return LinearProgressIndicator(
+      value: ratio.clamp(0.0, 1.0),
+      color: barColor,
+      borderRadius: BorderRadius.circular(16),
+      minHeight: 6,
+    );
   }
 }

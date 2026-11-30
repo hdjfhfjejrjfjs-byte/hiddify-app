@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_top.dart';
 import 'package:hiddify/gen/fonts.gen.dart';
@@ -79,7 +81,7 @@ class _SubscriptionFilterBar extends ConsumerWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final t = ref.watch(translationsProvider).requireValue;
-    final dark = theme.brightness == Brightness.dark;
+    final semantic = AppSemanticColors.of(context);
 
     final keepTop = profile.keepTop;
     final isFiltering =
@@ -87,7 +89,7 @@ class _SubscriptionFilterBar extends ConsumerWidget {
 
     final (Widget statusIndicator, String subtitle, Color subtitleColor) = isConnected
         ? (
-            _StatusDot(color: dark ? Colors.lightGreen : Colors.green),
+            _StatusDot(color: semantic.success),
             t.pages.profiles.nodeCount(n: totalCount),
             colorScheme.onSurfaceVariant,
           )
@@ -105,7 +107,7 @@ class _SubscriptionFilterBar extends ConsumerWidget {
     return Material(
       color: colorScheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: AppRadius.card,
         side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: .6)),
       ),
       clipBehavior: Clip.antiAlias,
@@ -134,7 +136,7 @@ class _SubscriptionFilterBar extends ConsumerWidget {
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Icon(
-                            isFiltering ? Icons.filter_alt_rounded : Icons.filter_alt_outlined,
+                            Icons.filter_alt_rounded,
                             size: 20,
                             color: isFiltering ? colorScheme.onPrimaryContainer : colorScheme.primary,
                           ),

@@ -77,142 +77,158 @@ class IntroPage extends HookConsumerWidget with PresLogger {
     // for focus management
     final focusStates = <String, ValueNotifier<bool>>{
       IntroConst.termsAndConditionsKey: useState<bool>(false),
-      IntroConst.privacyPolicyKey: useState<bool>(false),
       IntroConst.githubKey: useState<bool>(false),
       IntroConst.licenseKey: useState<bool>(false),
     };
     final focusNodes = <String, FocusNode>{
       IntroConst.termsAndConditionsKey: useFocusNode(),
-      IntroConst.privacyPolicyKey: useFocusNode(),
       IntroConst.githubKey: useFocusNode(),
       IntroConst.licenseKey: useFocusNode(),
     };
+    final termsRecognizer = useMemoized(TapGestureRecognizer.new);
+    final githubRecognizer = useMemoized(TapGestureRecognizer.new);
+    final licenseRecognizer = useMemoized(TapGestureRecognizer.new);
+
     useEffect(() {
+      final listeners = <FocusNode, VoidCallback>{};
       for (final entry in focusNodes.entries) {
-        entry.value.addListener(() => focusStates[entry.key]!.value = entry.value.hasPrimaryFocus);
+        void listener() => focusStates[entry.key]!.value = entry.value.hasPrimaryFocus;
+        listeners[entry.value] = listener;
+        entry.value.addListener(listener);
       }
-      return null;
-    }, []);
+      return () {
+        for (final entry in listeners.entries) {
+          entry.key.removeListener(entry.value);
+        }
+        termsRecognizer.dispose();
+        githubRecognizer.dispose();
+        licenseRecognizer.dispose();
+      };
+    }, [termsRecognizer, githubRecognizer, licenseRecognizer]);
+
+    termsRecognizer.onTap = () => UriUtils.tryLaunch(Uri.parse(Constants.termsAndConditionsUrl));
+    githubRecognizer.onTap = () => UriUtils.tryLaunch(Uri.parse(Constants.githubUrl));
+    licenseRecognizer.onTap = () => UriUtils.tryLaunch(Uri.parse(Constants.licenseUrl));
+
+    TextStyle linkStyle(bool focused) => TextStyle(
+      color: focused ? theme.colorScheme.tertiary : theme.colorScheme.primary,
+      fontWeight: FontWeight.w600,
+      decoration: TextDecoration.underline,
+      decorationColor: focused ? theme.colorScheme.tertiary : theme.colorScheme.primary,
+    );
 
     return Scaffold(
-      body: Center(
-        child: ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-          child: SingleChildScrollView(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 620),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final width = constraints.maxWidth > IntroConst.maxwidth
-                          ? IntroConst.maxwidth
-                          : constraints.maxWidth;
-                      final size = width * 0.4;
-                      return Assets.images.logo.svg(width: size, height: size);
-                    },
-                  ),
-                  const Gap(16),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    // wraps: in most languages the line is longer than a phone is wide, and was cut with "…"
-                    child: Text(t.intro.banner, style: theme.textTheme.bodyLarge, textAlign: TextAlign.center),
-                  ),
-                  const Gap(24),
-                  LocalePrefTile(
-                    // the language sets the region, even one guessed from the time zone, until the user picks one
-                    onChanged: (locale) async {
-                      if (_regionChosenByUser) return;
-                      final region = regionForLocale(locale, ref.read(ConfigOptions.region));
-                      if (region != null) await _setRegion(ref, region);
-                    },
-                  ),
-                  ChoicePreferenceWidget(
-                    selected: ref.watch(ConfigOptions.region),
-                    preferences: ref.watch(ConfigOptions.region.notifier),
-                    choices: Region.values,
-                    title: t.pages.settings.routing.region,
-                    showFlag: true,
-                    icon: Icons.place_rounded,
-                    presentChoice: (value) => value.present(t),
-                    // with autoUpdate on, onChanged was never called and the direct DNS kept the old region's
-                    autoUpdate: false,
-                    onChanged: (region) async {
-                      _regionChosenByUser = true;
-                      await _setRegion(ref, region);
-                    },
-                  ),
-                  const EnableAnalyticsPrefTile(),
-                  const Gap(24),
-                  Focus(
-                    focusNode: focusNodes[IntroConst.termsAndConditionsKey],
-                    onKeyEvent: (node, event) => _handleKeyEvent(event, IntroConst.termsAndConditionsKey),
-                    child: Text.rich(
-                      t.intro.termsAndPolicyCaution(
-                        tap: (text) => TextSpan(
-                          text: text,
-                          style: TextStyle(
-                            color: focusStates[IntroConst.termsAndConditionsKey]!.value ? Colors.green : Colors.blue,
+      body: SafeArea(
+        bottom: false,
+        child: Center(
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 620),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final width = constraints.maxWidth > IntroConst.maxwidth
+                            ? IntroConst.maxwidth
+                            : constraints.maxWidth;
+                        final size = width * 0.4;
+                        return Assets.images.logo.svg(width: size, height: size);
+                      },
+                    ),
+                    const Gap(16),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      // wraps: in most languages the line is longer than a phone is wide, and was cut with "…"
+                      child: Text(t.intro.banner, style: theme.textTheme.bodyLarge, textAlign: TextAlign.center),
+                    ),
+                    const Gap(24),
+                    LocalePrefTile(
+                      // the language sets the region, even one guessed from the time zone, until the user picks one
+                      onChanged: (locale) async {
+                        if (_regionChosenByUser) return;
+                        final region = regionForLocale(locale, ref.read(ConfigOptions.region));
+                        if (region != null) await _setRegion(ref, region);
+                      },
+                    ),
+                    ChoicePreferenceWidget(
+                      selected: ref.watch(ConfigOptions.region),
+                      preferences: ref.watch(ConfigOptions.region.notifier),
+                      choices: Region.values,
+                      title: t.pages.settings.routing.region,
+                      showFlag: true,
+                      icon: Icons.place_rounded,
+                      presentChoice: (value) => value.present(t),
+                      // with autoUpdate on, onChanged was never called and the direct DNS kept the old region's
+                      autoUpdate: false,
+                      onChanged: (region) async {
+                        _regionChosenByUser = true;
+                        await _setRegion(ref, region);
+                      },
+                    ),
+                    const EnableAnalyticsPrefTile(),
+                    const Gap(24),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Focus(
+                        focusNode: focusNodes[IntroConst.termsAndConditionsKey],
+                        onKeyEvent: (node, event) => _handleKeyEvent(event, IntroConst.termsAndConditionsKey),
+                        child: Text.rich(
+                          t.intro.termsAndPolicyCaution(
+                            tap: (text) => TextSpan(
+                              text: text,
+                              style: linkStyle(focusStates[IntroConst.termsAndConditionsKey]!.value),
+                              recognizer: termsRecognizer,
+                            ),
                           ),
-                          recognizer: TapGestureRecognizer()
-                            ..onTap = () async {
-                              await UriUtils.tryLaunch(Uri.parse(Constants.termsAndConditionsUrl));
-                            },
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall,
                         ),
                       ),
-                      style: theme.textTheme.bodySmall,
                     ),
-                  ),
-                  const Gap(8),
-                  Focus(
-                    focusNode: focusNodes[IntroConst.privacyPolicyKey],
-                    onKeyEvent: (node, event) => _handleKeyEvent(event, IntroConst.privacyPolicyKey),
-                    child: TextButton.icon(
+                    const Gap(8),
+                    TextButton.icon(
                       onPressed: () async {
                         await UriUtils.tryLaunch(Uri.parse(Constants.privacyPolicyUrl));
                       },
-                      icon: const Icon(Icons.privacy_tip_outlined),
+                      icon: const Icon(Icons.privacy_tip_rounded),
                       label: Text(t.pages.about.privacyPolicy),
                     ),
-                  ),
-                  const Gap(8),
-                  Focus(
-                    focusNode: focusNodes[IntroConst.githubKey],
-                    onKeyEvent: (node, event) => _handleKeyEvent(event, IntroConst.githubKey),
-                    child: Text.rich(
-                      t.intro.info(
-                        tap_source: (text) => TextSpan(
-                          text: text,
-                          style: TextStyle(
-                            color: focusStates[IntroConst.githubKey]!.value ? Colors.green : Colors.blue,
+                    const Gap(8),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Focus(
+                        focusNode: focusNodes[IntroConst.githubKey],
+                        onKeyEvent: (node, event) => _handleKeyEvent(event, IntroConst.githubKey),
+                        child: Text.rich(
+                          t.intro.info(
+                            tap_source: (text) => TextSpan(
+                              text: text,
+                              style: linkStyle(focusStates[IntroConst.githubKey]!.value),
+                              recognizer: githubRecognizer,
+                            ),
+                            tap_license: (text) => TextSpan(
+                              text: text,
+                              style: linkStyle(focusStates[IntroConst.licenseKey]!.value),
+                              recognizer: licenseRecognizer,
+                            ),
                           ),
-                          recognizer: TapGestureRecognizer()
-                            ..onTap = () async {
-                              await UriUtils.tryLaunch(Uri.parse(Constants.githubUrl));
-                            },
-                        ),
-                        tap_license: (text) => TextSpan(
-                          text: text,
-                          style: TextStyle(
-                            color: focusStates[IntroConst.githubKey]!.value ? Colors.green : Colors.blue,
-                          ),
-                          recognizer: TapGestureRecognizer()
-                            ..onTap = () async {
-                              await UriUtils.tryLaunch(Uri.parse(Constants.licenseUrl));
-                            },
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall,
                         ),
                       ),
-                      style: theme.textTheme.bodySmall,
                     ),
-                  ),
-                  // only for managing license node focus
-                  Focus(
-                    focusNode: focusNodes[IntroConst.licenseKey],
-                    onKeyEvent: (node, event) => _handleKeyEvent(event, IntroConst.licenseKey),
-                    child: const Gap(16),
-                  ),
-                ],
+                    // only for managing license node focus
+                    Focus(
+                      focusNode: focusNodes[IntroConst.licenseKey],
+                      onKeyEvent: (node, event) => _handleKeyEvent(event, IntroConst.licenseKey),
+                      child: const Gap(16),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -229,22 +245,35 @@ class IntroPage extends HookConsumerWidget with PresLogger {
             heightFactor: 1,
             child: FloatingActionButton.extended(
               icon: isStarting.value
-                  ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator())
-                  : const Icon(Icons.rocket_launch),
-              label: Text(t.common.start, style: theme.textTheme.titleMedium),
-              onPressed: () async {
-                if (isStarting.value) return;
-                isStarting.value = true;
-                if (!ref.read(analyticsControllerProvider).requireValue) {
-                  loggy.info("disabling analytics per user request");
-                  try {
-                    await ref.read(analyticsControllerProvider.notifier).disableAnalytics();
-                  } catch (error, stackTrace) {
-                    loggy.error("could not disable analytics", error, stackTrace);
-                  }
-                }
-                await ref.read(Preferences.introCompleted.notifier).update(true);
-              },
+                  ? SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: theme.colorScheme.onPrimaryContainer,
+                      ),
+                    )
+                  : const Icon(Icons.rocket_launch_rounded),
+              label: Text(t.common.start),
+              onPressed: isStarting.value
+                  ? null
+                  : () async {
+                      isStarting.value = true;
+                      try {
+                        if (!ref.read(analyticsControllerProvider).requireValue) {
+                          loggy.info("disabling analytics per user request");
+                          try {
+                            await ref.read(analyticsControllerProvider.notifier).disableAnalytics();
+                          } catch (error, stackTrace) {
+                            loggy.error("could not disable analytics", error, stackTrace);
+                          }
+                        }
+                        await ref.read(Preferences.introCompleted.notifier).update(true);
+                      } catch (error, stackTrace) {
+                        loggy.error("could not complete intro", error, stackTrace);
+                        if (context.mounted) isStarting.value = false;
+                      }
+                    },
             ),
           ),
         ),

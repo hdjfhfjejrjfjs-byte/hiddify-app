@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/features/route_rules/notifier/rule_notifier.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:protobuf/protobuf.dart';
@@ -35,13 +36,17 @@ class SettingCheckboxDialog extends ConsumerWidget {
     return AlertDialog(
       title: Text(title),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 300),
+        constraints: const BoxConstraints(
+          minWidth: AlertDialogConst.minWidth,
+          maxWidth: AlertDialogConst.maxWidth,
+          maxHeight: 300,
+        ),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: values
                 .map(
-                  (e) => CheckboxListTile(
+                  (e) => CheckboxListTile.adaptive(
                     title: Text(textWithTranslation(e)),
                     value: current.contains(e),
                     onChanged: (_) => ref.read(checkboxNotififier.notifier).update(e),
@@ -52,9 +57,10 @@ class SettingCheckboxDialog extends ConsumerWidget {
         ),
       ),
       actions: [
-        if (defaultValue != null) TextButton(child: Text(t.common.reset), onPressed: () => context.pop(defaultValue)),
-        TextButton(child: Text(t.common.cancel), onPressed: () => context.pop()),
-        TextButton(child: Text(t.common.done), onPressed: () => context.pop(current)),
+        if (defaultValue != null)
+          TextButton(onPressed: () => context.pop(defaultValue), child: Text(t.common.reset)),
+        TextButton(onPressed: () => context.pop(), child: Text(t.common.cancel)),
+        FilledButton(onPressed: () => context.pop(current), child: Text(t.common.done)),
       ],
     );
   }

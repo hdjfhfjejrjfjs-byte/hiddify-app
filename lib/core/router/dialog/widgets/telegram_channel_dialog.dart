@@ -23,19 +23,25 @@ class TelegramChannelDialog extends HookConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final text = t.dialogs.telegramChannel;
     final theme = Theme.of(context);
+    final disableMotion = MediaQuery.disableAnimationsOf(context);
     // one slow loop drives the plane's float and the rings' breathing
     final float = useAnimationController(duration: const Duration(seconds: 4));
     useEffect(() {
-      float.repeat();
+      if (disableMotion) {
+        float.stop();
+      } else {
+        float.repeat();
+      }
       return null;
-    }, const []);
+    }, [disableMotion]);
 
     return Dialog(
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: const RoundedRectangleBorder(borderRadius: AppRadius.dialog),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 360),
-        child: Column(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -68,10 +74,10 @@ class TelegramChannelDialog extends HookConsumerWidget {
                   backgroundColor: _telegramBlue,
                   foregroundColor: Colors.white,
                   minimumSize: const Size.fromHeight(48),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  shape: const RoundedRectangleBorder(borderRadius: AppRadius.card),
                   textStyle: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
                 ),
-                icon: const Icon(Icons.telegram, size: 22),
+                icon: const Icon(Icons.send_rounded, size: 20),
                 label: Text(text.join),
                 onPressed: () async {
                   context.pop();
@@ -93,6 +99,7 @@ class TelegramChannelDialog extends HookConsumerWidget {
               ),
             ),
           ],
+        ),
         ),
       ),
     );
@@ -132,7 +139,7 @@ class _Header extends StatelessWidget {
                 for (final s in _sparkles)
                   Align(
                     alignment: Alignment(s.$1, s.$2 + math.sin(phase + s.$3) * 0.05),
-                    child: Icon(Icons.auto_awesome, size: s.$4, color: Colors.white.withValues(alpha: 0.55)),
+                    child: Icon(Icons.auto_awesome_rounded, size: s.$4, color: Colors.white.withValues(alpha: 0.55)),
                   ),
                 Column(
                   mainAxisSize: MainAxisSize.min,

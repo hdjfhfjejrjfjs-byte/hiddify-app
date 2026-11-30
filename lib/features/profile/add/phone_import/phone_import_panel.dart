@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/features/profile/add/phone_import/phone_import_notifier.dart';
 import 'package:hiddify/features/profile/add/phone_import/phone_import_server.dart';
@@ -39,7 +40,13 @@ class PhoneImportPanel extends ConsumerWidget {
             width: _qrSize,
             height: _qrSize,
             padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(
+              color: switch (import) {
+                AsyncData(value: PhoneImportState(locked: false)) => Colors.white,
+                _ => s.surfaceContainerHighest,
+              },
+              borderRadius: BorderRadius.circular(12),
+            ),
             child: switch (import) {
               AsyncData(value: PhoneImportState(locked: true)) => Icon(Icons.lock_rounded, size: 56, color: s.error),
               AsyncData(value: final state) => QrImageView(data: state.url.toString(), padding: EdgeInsets.zero),
@@ -133,32 +140,34 @@ class PhoneEntryDialog extends ConsumerWidget {
       icon: const Icon(Icons.phone_android_rounded),
       title: Text(t.pages.profiles.fromPhone.received),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(12),
+        constraints: AlertDialogConst.boxConstraints,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest,
+                  borderRadius: AppRadius.card,
+                ),
+                child: Text(
+                  entry.text,
+                  maxLines: 6,
+                  overflow: TextOverflow.ellipsis,
+                  textDirection: TextDirection.ltr,
+                  style: theme.textTheme.bodyMedium?.copyWith(fontFamily: 'monospace'),
+                ),
               ),
-              child: Text(
-                entry.text,
-                maxLines: 6,
-                overflow: TextOverflow.ellipsis,
-                textDirection: TextDirection.ltr,
-                style: theme.textTheme.bodyMedium?.copyWith(fontFamily: 'monospace'),
+              const Gap(8),
+              Text(
+                t.pages.profiles.fromPhone.from(address: entry.from.address),
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
               ),
-            ),
-            const Gap(8),
-            Text(
-              t.pages.profiles.fromPhone.from(address: entry.from.address),
-              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
       actions: [

@@ -66,13 +66,14 @@ class RulePage extends HookConsumerWidget {
             ),
           if (!readOnly)
             IconButton(
+              tooltip: t.common.save,
               onPressed: isRuleEdited
                   ? () async {
                       await ref.read(ruleNotifierProvider(ruleListOrder).notifier).save();
                       if (context.mounted) context.pop();
                     }
                   : null,
-              icon: const Icon(Icons.check),
+              icon: const Icon(Icons.check_rounded),
             ),
           const Gap(8),
         ],
@@ -118,6 +119,7 @@ class RulePage extends HookConsumerWidget {
                     title: RuleEnum.ruleSet.present(t),
                     values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.ruleSets)),
                     expandable: true,
+                    onLockedTap: readOnly ? lock : null,
                     useEllipsis: true,
                     onTap: readOnly
                         ? null
@@ -134,6 +136,7 @@ class RulePage extends HookConsumerWidget {
                     title: RuleEnum.packageName.present(t),
                     values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.packageNames)),
                     expandable: true,
+                    onLockedTap: readOnly ? lock : null,
                     // other platforms can't list the installed apps, so they edit the names as text
                     onTap: readOnly
                         ? null
@@ -156,6 +159,7 @@ class RulePage extends HookConsumerWidget {
                     title: RuleEnum.processName.present(t),
                     values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.processNames)),
                     expandable: true,
+                    onLockedTap: readOnly ? lock : null,
                     showPlatformWarning: !PlatformUtils.isDesktop,
                     onTap: readOnly
                         ? null
@@ -171,6 +175,7 @@ class RulePage extends HookConsumerWidget {
                     title: RuleEnum.processPath.present(t),
                     values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.processPaths)),
                     expandable: true,
+                    onLockedTap: readOnly ? lock : null,
                     onTap: readOnly
                         ? null
                         : () => context.pushNamed(
@@ -201,6 +206,7 @@ class RulePage extends HookConsumerWidget {
                     title: RuleEnum.portRange.present(t),
                     values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.portRanges)),
                     expandable: true,
+                    onLockedTap: readOnly ? lock : null,
                     onTap: readOnly
                         ? null
                         : () => context.pushNamed(
@@ -215,6 +221,7 @@ class RulePage extends HookConsumerWidget {
                     title: RuleEnum.sourcePortRange.present(t),
                     values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.sourcePortRanges)),
                     expandable: true,
+                    onLockedTap: readOnly ? lock : null,
                     onTap: readOnly
                         ? null
                         : () => context.pushNamed(
@@ -243,6 +250,7 @@ class RulePage extends HookConsumerWidget {
                     title: RuleEnum.ipCidr.present(t),
                     values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.ipCidrs)),
                     expandable: true,
+                    onLockedTap: readOnly ? lock : null,
                     onTap: readOnly
                         ? null
                         : () => context.pushNamed(
@@ -257,6 +265,7 @@ class RulePage extends HookConsumerWidget {
                     title: RuleEnum.sourceIpCidr.present(t),
                     values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.sourceIpCidrs)),
                     expandable: true,
+                    onLockedTap: readOnly ? lock : null,
                     onTap: readOnly
                         ? null
                         : () => context.pushNamed(
@@ -272,6 +281,7 @@ class RulePage extends HookConsumerWidget {
                     title: RuleEnum.domain.present(t),
                     values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.domains)),
                     expandable: true,
+                    onLockedTap: readOnly ? lock : null,
                     onTap: readOnly
                         ? null
                         : () => context.pushNamed(
@@ -286,6 +296,7 @@ class RulePage extends HookConsumerWidget {
                     title: RuleEnum.domainSuffix.present(t),
                     values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.domainSuffixes)),
                     expandable: true,
+                    onLockedTap: readOnly ? lock : null,
                     onTap: readOnly
                         ? null
                         : () => context.pushNamed(
@@ -300,6 +311,7 @@ class RulePage extends HookConsumerWidget {
                     title: RuleEnum.domainKeyword.present(t),
                     values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.domainKeywords)),
                     expandable: true,
+                    onLockedTap: readOnly ? lock : null,
                     onTap: readOnly
                         ? null
                         : () => context.pushNamed(
@@ -314,6 +326,7 @@ class RulePage extends HookConsumerWidget {
                     title: RuleEnum.domainRegex.present(t),
                     values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.domainRegexes)),
                     expandable: true,
+                    onLockedTap: readOnly ? lock : null,
                     onTap: readOnly
                         ? null
                         : () => context.pushNamed(

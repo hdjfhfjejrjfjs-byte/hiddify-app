@@ -4,6 +4,7 @@ import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/widget/empty_state_view.dart';
 import 'package:hiddify/features/profile/notifier/profiles_update_notifier.dart';
 import 'package:hiddify/features/profile/overview/profiles_notifier.dart';
 import 'package:hiddify/features/profile/widget/profile_tile.dart';
@@ -38,19 +39,6 @@ class ProfilesModal extends HookConsumerWidget {
           builder: (context, scrollController) => Column(
             children: [
               Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 4),
-                child: Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.onSurfaceVariant.withValues(alpha: .4),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 8, 4),
                 child: Row(
                   children: [
@@ -83,7 +71,7 @@ class ProfilesModal extends HookConsumerWidget {
                   child: Stack(
                     children: [
                       ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 104),
                         separatorBuilder: (context, index) => const Gap(12),
                         controller: scrollController,
                         itemBuilder: (context, index) =>
@@ -128,9 +116,10 @@ class ProfilesModal extends HookConsumerWidget {
           ),
         ),
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stackTrace) => Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text(t.presentShortError(error)),
+        error: (error, stackTrace) => EmptyStateView(
+          icon: Icons.error_outline_rounded,
+          isError: true,
+          message: t.presentShortError(error),
         ),
       ),
     );

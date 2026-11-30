@@ -3,6 +3,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/route_rules/widget/setting_detail_chips.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -36,13 +37,15 @@ class RuleTile extends HookConsumerWidget {
   }
 
   Future handleDelete(BuildContext context, WidgetRef ref) async {
-    final t = ref.watch(translationsProvider).requireValue;
+    final t = ref.read(translationsProvider).requireValue;
     final result = await ref
         .read(dialogNotifierProvider.notifier)
         .showConfirmation(
           title: t.dialogs.confirmation.routeRule.delete.title,
           message: t.dialogs.confirmation.routeRule.delete.msg(rulename: rule.name),
+          icon: Icons.delete_outline_rounded,
           positiveBtnTxt: t.common.delete,
+          isDestructive: true,
         );
     if (result == true) {
       await ref.read(rulesNotifierProvider.notifier).deleteRule(rule.listOrder);
@@ -57,7 +60,7 @@ class RuleTile extends HookConsumerWidget {
     final region = ref.watch(ConfigOptions.region);
     final scrollController = useScrollController();
     ref.listen(rulesNotifierProvider, (_, _) {
-      if (scrollController.offset > 0) scrollController.jumpTo(0);
+      if (scrollController.hasClients && scrollController.offset > 0) scrollController.jumpTo(0);
     });
     Future<void> handleDuplicate() async {
       final order = await ref.read(rulesNotifierProvider.notifier).duplicateRule(rule.listOrder);
@@ -91,7 +94,10 @@ class RuleTile extends HookConsumerWidget {
       ],
     );
 
+    final chipEntries = detailChipsValue().entries.toList();
+    final outboundColor = _outboundColor(context, rule.outbound, theme);
     return Material(
+      type: MaterialType.transparency,
       child: InkWell(
         // a built-in rule opens read-only: it can only be switched and moved
         onTap: () => context.goNamed('rule', pathParameters: {'orderId': rule.listOrder.toString()}),
@@ -109,12 +115,12 @@ class RuleTile extends HookConsumerWidget {
               title: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(_outboundIcon(rule.outbound), size: 14, color: _outboundColor(rule.outbound, theme)),
+                  Icon(_outboundIcon(rule.outbound), size: 14, color: outboundColor),
                   const SizedBox(width: 4),
                   Text(
                     t.pages.settings.routing.routeRule.rule.outbound[rule.outbound.name] ?? rule.outbound.name,
                     style: theme.textTheme.labelMedium?.copyWith(
-                      color: _outboundColor(rule.outbound, theme),
+                      color: outboundColor,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -137,21 +143,22 @@ class RuleTile extends HookConsumerWidget {
                   ],
                 ],
               ),
-              trailing: Switch(
+              trailing: Switch.adaptive(
                 value: rule.enabled,
                 onChanged: (value) async =>
                     await ref.read(rulesNotifierProvider.notifier).updateEnabled(value, rule.listOrder),
               ),
             ),
-            SettingDetailChips<MapEntry>(
-              values: detailChipsValue().entries.toList(),
-              scrollController: scrollController,
-              t: mergeTranslation([
-                t.pages.settings.routing.routeRule.rule.tileTitle,
-                t.pages.settings.routing.routeRule.rule.network,
-                t.pages.settings.routing.routeRule.rule.outbound,
-              ]),
-            ),
+            if (chipEntries.isNotEmpty)
+              SettingDetailChips<MapEntry>(
+                values: chipEntries,
+                scrollController: scrollController,
+                t: mergeTranslation([
+                  t.pages.settings.routing.routeRule.rule.tileTitle,
+                  t.pages.settings.routing.routeRule.rule.network,
+                  t.pages.settings.routing.routeRule.rule.outbound,
+                ]),
+              ),
           ],
         ),
       ),
@@ -165,8 +172,8 @@ IconData _outboundIcon(Outbound outbound) => switch (outbound) {
   _ => Icons.arrow_outward_rounded,
 };
 
-Color _outboundColor(Outbound outbound, ThemeData theme) => switch (outbound) {
+Color _outboundColor(BuildContext context, Outbound outbound, ThemeData theme) => switch (outbound) {
   Outbound.block => theme.colorScheme.error,
   Outbound.proxy => theme.colorScheme.primary,
-  _ => Colors.green.shade700,
+  _ => AppSemanticColors.of(context).success,
 };

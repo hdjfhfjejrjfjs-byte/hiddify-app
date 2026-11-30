@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -10,7 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/model/failures.dart';
-import 'package:hiddify/core/notification/in_app_notification_controller.dart';
+import 'package:hiddify/core/widget/empty_state_view.dart';
 import 'package:hiddify/features/profile/details/json_editor.dart';
 import 'package:hiddify/features/profile/details/profile_details_notifier.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
@@ -38,6 +37,19 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
     final theme = Theme.of(context);
     final t = ref.watch(translationsProvider).requireValue;
     final formKey = useMemoized(() => GlobalKey<FormState>());
+    final sliderFocusNode = useFocusNode(
+      onKeyEvent: (node, event) {
+        if (KeyboardConst.verticalArrows.contains(event.logicalKey) && event is KeyDownEvent) {
+          if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+            node.previousFocus();
+          } else {
+            node.nextFocus();
+          }
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+    );
     final provider = profileDetailsNotifierProvider(id);
 
     return ref
@@ -46,19 +58,6 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
           data: (data) {
             final isLoading = data.loadingState is AsyncLoading;
             final userOverride = data.profile.userOverride ?? const UserOverride();
-            final sliderFocusNode = useFocusNode(
-              onKeyEvent: (node, event) {
-                if (KeyboardConst.verticalArrows.contains(event.logicalKey) && event is KeyDownEvent) {
-                  if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-                    node.previousFocus();
-                  } else {
-                    node.nextFocus();
-                  }
-                  return KeyEventResult.handled;
-                }
-                return KeyEventResult.ignored;
-              },
-            );
             return Scaffold(
               appBar: AppBar(
                 title: Text(t.pages.profileDetails.title),
@@ -68,15 +67,11 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
                         ? null
                         : () async {
                             if (formKey.currentState!.validate()) {
-                              await ref.read(provider.notifier).save().then((success) {
-                                ref
-                                    .read(inAppNotificationControllerProvider)
-                                    .showSuccessToast(t.pages.profiles.msg.save.success);
-                                if (success && context.mounted) context.pop();
-                              });
+                              final success = await ref.read(provider.notifier).save();
+                              if (success && context.mounted) context.pop();
                             }
                           },
-                    icon: const Icon(Icons.check),
+                    icon: const Icon(Icons.check_rounded),
                     label: Text(t.common.save),
                   ),
                   const Gap(8),
@@ -167,7 +162,10 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
                                                     ),
                                                   ),
                                                   Text(
-                                                    _genSliderText(t, userOverride.updateInterval ?? 0),
+                                                    _genSliderText(
+                                                      t,
+                                                      _intervalSlider(userOverride, options).value.round(),
+                                                    ),
                                                     style: theme.textTheme.labelSmall!.copyWith(
                                                       color: theme.colorScheme.onSurfaceVariant,
                                                     ),
@@ -187,7 +185,10 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
                                                 // its end failed its assertion
                                                 max: _intervalSlider(userOverride, options).max,
                                                 divisions: _intervalSlider(userOverride, options).max.toInt(),
-                                                label: (userOverride.updateInterval ?? 0).toString(),
+                                                label: _genSliderText(
+                                                  t,
+                                                  _intervalSlider(userOverride, options).value.round(),
+                                                ),
                                                 onChanged: (double value) => ref
                                                     .read(ProfileDetailsNotifierProvider(id).notifier)
                                                     .setUserOverride(
@@ -226,7 +227,7 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
                               if (Platform.isWindows || Platform.isLinux) const Divider(indent: 16, endIndent: 16),
                               ListTile(
                                 title: Text(t.pages.profileDetails.lastUpdate),
-                                leading: const Icon(FluentIcons.history_24_regular),
+                                leading: const Icon(Icons.history_rounded),
                                 subtitle: Text(data.profile.lastUpdate.format()),
                                 dense: true,
                               ),
@@ -244,19 +245,19 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
                                           TextSpan(
                                             children: [
                                               _buildSubProp(
-                                                FluentIcons.arrow_upload_16_regular,
+                                                Icons.arrow_upward_rounded,
                                                 subInfo.upload.size(),
                                                 t.components.subscriptionInfo.upload,
                                               ),
                                               const TextSpan(text: "     "),
                                               _buildSubProp(
-                                                FluentIcons.arrow_download_16_regular,
+                                                Icons.arrow_downward_rounded,
                                                 subInfo.download.size(),
                                                 t.components.subscriptionInfo.download,
                                               ),
                                               const TextSpan(text: "     "),
                                               _buildSubProp(
-                                                FluentIcons.arrow_bidirectional_up_down_16_regular,
+                                                Icons.swap_vert_rounded,
                                                 subInfo.total.size(),
                                                 t.components.subscriptionInfo.total,
                                               ),
@@ -269,7 +270,7 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
                                           TextSpan(
                                             children: [
                                               _buildSubProp(
-                                                FluentIcons.clock_dismiss_20_regular,
+                                                Icons.event_busy_rounded,
                                                 subInfo.expire.format(),
                                                 t.components.subscriptionInfo.expireDate,
                                               ),
@@ -315,10 +316,14 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
                                   textAlignVertical: TextAlignVertical.top,
                                   decoration: const InputDecoration(
                                     border: InputBorder.none,
-                                    contentPadding: EdgeInsets.only(left: 5, top: 8, bottom: 8),
+                                    contentPadding: EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
                                   ),
                                 ),
-                        AsyncError(:final error) => Center(child: Text(t.presentShortError(error))),
+                        AsyncError(:final error) => EmptyStateView(
+                          icon: Icons.error_outline_rounded,
+                          isError: true,
+                          message: t.presentShortError(error),
+                        ),
                         // only the editor waits for a large config; the details above can be edited
                         _ => const Center(child: CircularProgressIndicator()),
                       },
@@ -330,15 +335,10 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
           },
           error: (error, stackTrace) => Scaffold(
             appBar: AppBar(title: Text(t.pages.profileDetails.title)),
-            body: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(FluentIcons.error_circle_12_filled),
-                  Text(t.presentShortError(error)),
-                  Text(error.toString()),
-                ],
-              ),
+            body: EmptyStateView(
+              icon: Icons.error_outline_rounded,
+              isError: true,
+              message: t.presentShortError(error),
             ),
           ),
           loading: () => Scaffold(

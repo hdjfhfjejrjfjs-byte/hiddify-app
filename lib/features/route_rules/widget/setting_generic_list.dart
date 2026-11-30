@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/route_rules/widget/setting_detail_chips.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -12,6 +14,7 @@ class SettingGenericList<T extends Object> extends ConsumerWidget {
     required this.title,
     required this.values,
     required this.onTap,
+    this.onLockedTap,
     this.useEllipsis = false,
     this.isPackageName = false,
     this.showPlatformWarning = false,
@@ -21,6 +24,7 @@ class SettingGenericList<T extends Object> extends ConsumerWidget {
   final String title;
   final List<T> values;
   final GestureTapCallback? onTap;
+  final VoidCallback? onLockedTap;
   final bool useEllipsis;
 
   /// Offer a dialog with every value in full, opened from the count or, when there is no [onTap], from the row.
@@ -37,21 +41,24 @@ class SettingGenericList<T extends Object> extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(title),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: ListView.separated(
-            shrinkWrap: true,
-            itemCount: values.length,
-            separatorBuilder: (_, _) => const Divider(height: 1),
-            itemBuilder: (context, index) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: isPackageName
-                  ? AndroidAppInfo(packageName: '${values[index]}')
-                  : SelectableText(
-                      '${values[index]}',
-                      textDirection: TextDirection.ltr,
-                      style: theme.textTheme.bodyMedium,
-                    ),
+        content: ConstrainedBox(
+          constraints: AlertDialogConst.boxConstraints,
+          child: SizedBox(
+            width: double.maxFinite,
+            child: ListView.separated(
+              shrinkWrap: true,
+              itemCount: values.length,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (context, index) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: isPackageName
+                    ? AndroidAppInfo(packageName: '${values[index]}')
+                    : SelectableText(
+                        '${values[index]}',
+                        textDirection: TextDirection.ltr,
+                        style: theme.textTheme.bodyMedium,
+                      ),
+              ),
             ),
           ),
         ),
@@ -64,7 +71,7 @@ class SettingGenericList<T extends Object> extends ConsumerWidget {
             icon: const Icon(Icons.copy_rounded, size: 18),
             label: Text(t.pages.settings.routing.routeRule.copyAll),
           ),
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(t.common.close)),
+          FilledButton.tonal(onPressed: () => Navigator.of(context).pop(), child: Text(t.common.close)),
         ],
       ),
     );
@@ -86,8 +93,9 @@ class SettingGenericList<T extends Object> extends ConsumerWidget {
           )
         : Text('${values.length}');
     return Material(
+      type: MaterialType.transparency,
       child: InkWell(
-        onTap: onTap ?? (canExpand ? showAll : null),
+        onTap: onTap ?? (canExpand ? showAll : onLockedTap),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -98,13 +106,15 @@ class SettingGenericList<T extends Object> extends ConsumerWidget {
                       children: [
                         Row(
                           children: [
-                            const Icon(size: 16, Icons.warning_rounded, color: Colors.amber),
-                            const Gap(2),
-                            Text(
-                              t.pages.settings.routing.routeRule.rule.notAvailableInThisPlatform,
-                              style: theme.textTheme.labelSmall!.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                              overflow: TextOverflow.ellipsis,
-                              maxLines: 1,
+                            Icon(size: 16, Icons.warning_rounded, color: AppSemanticColors.of(context).warning),
+                            const Gap(4),
+                            Expanded(
+                              child: Text(
+                                t.pages.settings.routing.routeRule.rule.notAvailableInThisPlatform,
+                                style: theme.textTheme.labelSmall!.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                              ),
                             ),
                           ],
                         ),

@@ -3,7 +3,13 @@ import 'package:flutter/material.dart';
 /// Text that changes with Material's fade through: the old text fades out first, then the new one
 /// fades in, growing slightly. Nothing slides, so a change reads calmly.
 class AnimatedText extends Text {
-  const AnimatedText(super.data, {super.key, super.style, this.duration = const Duration(milliseconds: 600)});
+  const AnimatedText(
+    super.data, {
+    super.key,
+    super.style,
+    super.textAlign,
+    this.duration = const Duration(milliseconds: 600),
+  });
 
   final Duration duration;
 
@@ -29,7 +35,7 @@ class AnimatedText extends Text {
           child: ScaleTransition(scale: shown.drive(Tween(begin: .94, end: 1.0)), child: child),
         );
       },
-      child: Text(data!, key: ValueKey<String>(data!), style: style),
+      child: Text(data!, key: ValueKey<String>(data!), style: style, textAlign: textAlign),
     );
   }
 }

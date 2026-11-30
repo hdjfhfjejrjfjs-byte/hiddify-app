@@ -7,6 +7,7 @@ import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/widget/ambient_motion.dart';
 import 'package:hiddify/core/widget/unique_keys_layout.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
@@ -93,13 +94,14 @@ class ProxyTile extends HookConsumerWidget with PresLogger {
       _ => null,
     };
 
+    final tileBg = selected ? theme.colorScheme.primaryContainer : theme.colorScheme.surface;
     final ping = KeyedSubtree(
       key: ValueKey((state, style, testing)),
       child: !showPing
           ? const SizedBox.shrink()
           : testing
           ? _Signal(_Logo.loading(colors.accent))
-          : _ping(context, state, style, colors, t, arrived: arrived),
+          : _ping(context, state, style, colors, t, arrived: arrived, ringColor: tileBg),
     );
 
     final tile = ListTile(
@@ -122,6 +124,7 @@ class ProxyTile extends HookConsumerWidget with PresLogger {
                 proxy,
                 reconnectingBadge: state == ProxyRowState.reconnecting && style == ProxyPingStyle.number,
                 popIn: !quiet && previousHasIp == false,
+                ringColor: tileBg,
               ),
             ),
             // the top corner, bright on a faded row; the reconnecting sync takes the bottom one
@@ -129,7 +132,10 @@ class ProxyTile extends HookConsumerWidget with PresLogger {
               PositionedDirectional(
                 start: -3,
                 top: -3,
-                child: Tooltip(message: t.dialogs.proxyInfo.keepLoaded, child: const _PinBadge()),
+                child: Tooltip(
+                  message: t.dialogs.proxyInfo.keepLoaded,
+                  child: _PinBadge(ringColor: tileBg),
+                ),
               ),
           ],
         ),
@@ -214,6 +220,7 @@ class ProxyTile extends HookConsumerWidget with PresLogger {
     _RowColors colors,
     Translations t, {
     required bool arrived,
+    required Color ringColor,
   }) {
     final delay = proxy.urlTestDelay;
     final number = style == ProxyPingStyle.number;
@@ -235,7 +242,10 @@ class ProxyTile extends HookConsumerWidget with PresLogger {
       ProxyRowState.pingFailed => pop(
         number
             ? Icon(Icons.close_rounded, size: 18, color: colors.red)
-            : _Signal(_Logo.lit(colors.red, bars: 0), badge: _Badge(colors.red, Icons.close_rounded)),
+            : _Signal(
+                _Logo.lit(colors.red, bars: 0),
+                badge: _Badge(colors.red, Icons.close_rounded, ringColor: ringColor),
+              ),
         350.ms,
       ),
       ProxyRowState.untested => _Signal(_Logo.loading(colors.wait)),
@@ -251,7 +261,7 @@ class ProxyTile extends HookConsumerWidget with PresLogger {
             else if (delay >= ConnectionConst.maxDelay)
               Opacity(opacity: .55, child: Icon(Icons.close_rounded, size: 16, color: colors.red)),
             const Gap(6),
-            Icon(Icons.bedtime_outlined, size: 16, color: colors.wait),
+            Icon(Icons.bedtime_rounded, size: 16, color: colors.wait),
           ],
         ),
       ),
@@ -262,11 +272,14 @@ class ProxyTile extends HookConsumerWidget with PresLogger {
         delay > 0 && delay < 65535
             ? Opacity(opacity: .4, child: _PingNumber(delay, color: delayColor(context, delay)))
             : const SizedBox.shrink(),
-      ProxyRowState.reconnecting => _Signal(_Logo.loading(colors.amber), badge: _Badge(colors.amber, null)),
+      ProxyRowState.reconnecting => _Signal(
+        _Logo.loading(colors.amber),
+        badge: _Badge(colors.amber, null, ringColor: ringColor),
+      ),
       ProxyRowState.failed => pop(
         Text(
           t.pages.proxies.status.failed,
-          style: TextStyle(fontSize: 12, color: colors.red, fontWeight: FontWeight.w600),
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(color: colors.red, fontWeight: FontWeight.w600),
         ),
         400.ms,
       ),
@@ -277,20 +290,7 @@ class ProxyTile extends HookConsumerWidget with PresLogger {
   /// before, which it sends only to sort by.
   int get _lastDelay => ConnectionConst.isValidDelay(proxy.urlTestDelay) ? proxy.urlTestDelay : proxy.sortDelay;
 
-  Color delayColor(BuildContext context, int delay) {
-    if (Theme.of(context).brightness == Brightness.dark) {
-      return switch (delay) {
-        < 800 => Colors.lightGreen,
-        < 1500 => Colors.orange,
-        _ => Colors.redAccent,
-      };
-    }
-    return switch (delay) {
-      < 800 => Colors.green,
-      < 1500 => Colors.deepOrangeAccent,
-      _ => Colors.red,
-    };
-  }
+  Color delayColor(BuildContext context, int delay) => AppSemanticColors.of(context).delayColor(delay);
 }
 
 const _fadedAlpha = .4;
@@ -304,12 +304,12 @@ class _RowColors {
 
   factory _RowColors.of(BuildContext context) {
     final s = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final semantic = AppSemanticColors.of(context);
     return _RowColors(
       wait: s.onSurfaceVariant,
       accent: s.primary,
-      amber: dark ? const Color(0xFFFFB74D) : Colors.orange.shade800,
-      red: dark ? const Color(0xFFFF6E6E) : Colors.red.shade700,
+      amber: semantic.warning,
+      red: semantic.danger,
     );
   }
 }
@@ -369,7 +369,12 @@ class _PingNumber extends StatelessWidget {
   Widget build(BuildContext context) => Text(
     '$delay',
     textDirection: TextDirection.ltr,
-    style: TextStyle(fontSize: 13, height: 1.1, color: color, fontWeight: FontWeight.w600),
+    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+      height: 1.1,
+      color: color,
+      fontWeight: FontWeight.w600,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    ),
   );
 }
 
@@ -396,14 +401,14 @@ class _Signal extends StatelessWidget {
 
 /// A small round badge; with no [icon] it shows the spinning sync of a reconnecting proxy.
 class _Badge extends StatelessWidget {
-  const _Badge(this.color, this.icon);
+  const _Badge(this.color, this.icon, {required this.ringColor});
   final Color color;
   final IconData? icon;
+  final Color ringColor;
 
   @override
   Widget build(BuildContext context) {
-    final bg = Theme.of(context).colorScheme.surface;
-    final glyph = Icon(icon ?? Icons.sync_rounded, size: 8, color: bg);
+    final glyph = Icon(icon ?? Icons.sync_rounded, size: 8, color: ringColor);
     return Container(
       width: 12,
       height: 12,
@@ -411,7 +416,7 @@ class _Badge extends StatelessWidget {
       decoration: BoxDecoration(
         color: color,
         shape: BoxShape.circle,
-        border: Border.all(color: bg, width: 1.5),
+        border: Border.all(color: ringColor, width: 1.5),
       ),
       child: icon == null ? _spinning(glyph) : glyph,
     );
@@ -419,9 +424,10 @@ class _Badge extends StatelessWidget {
 }
 
 /// The pin of a proxy the user keeps loaded whatever its ping: a filled circle in the primary color,
-/// ringed in the surface color so it stands off any flag.
+/// ringed in the tile background color so it stands off any flag.
 class _PinBadge extends StatelessWidget {
-  const _PinBadge();
+  const _PinBadge({required this.ringColor});
+  final Color ringColor;
 
   @override
   Widget build(BuildContext context) {
@@ -433,7 +439,7 @@ class _PinBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: s.primary,
         shape: BoxShape.circle,
-        border: Border.all(color: s.surface, width: 2),
+        border: Border.all(color: ringColor, width: 2),
       ),
       child: Icon(Icons.push_pin_rounded, size: 11, color: s.onPrimary),
     );
@@ -557,12 +563,13 @@ class _WaitingShimmer extends StatelessWidget {
 /// IP: that flag, faded and shimmering. No IP while waiting: a shimmering placeholder; after a failure:
 /// the plain empty square. With [reconnectingBadge] the flag fades and wears the spinning sync.
 class _FlagSlot extends StatelessWidget {
-  const _FlagSlot(this.proxy, {required this.reconnectingBadge, required this.popIn});
+  const _FlagSlot(this.proxy, {required this.reconnectingBadge, required this.popIn, required this.ringColor});
   final OutboundInfo proxy;
   final bool reconnectingBadge;
 
   /// This run's IP just arrived: the flag pops in with a ring.
   final bool popIn;
+  final Color ringColor;
 
   static const size = 40.0;
   static const inner = size - 8; // IPCountryFlag draws the flag 8 px smaller than its box
@@ -597,7 +604,10 @@ class _FlagSlot extends StatelessWidget {
             PositionedDirectional(
               end: -2,
               bottom: -2,
-              child: Transform.scale(scale: 1.3, child: _Badge(_RowColors.of(context).amber, null)),
+              child: Transform.scale(
+                scale: 1.3,
+                child: _Badge(_RowColors.of(context).amber, null, ringColor: ringColor),
+              ),
             ),
           ],
         ),
@@ -614,7 +624,7 @@ class _FlagSlot extends StatelessWidget {
                   height: inner,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.lightGreen, width: 2),
+                    border: Border.all(color: AppSemanticColors.of(context).success, width: 2),
                   ),
                 )
                 .animate(value: popIn ? 0 : 1)

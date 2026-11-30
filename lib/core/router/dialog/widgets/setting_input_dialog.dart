@@ -37,12 +37,11 @@ class SettingInputDialog<T> extends HookConsumerWidget with PresLogger {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
-    final localizations = MaterialLocalizations.of(context);
 
     final textController = useTextEditingController(
       text: valueFormatter?.call(initialValue) ?? initialValue.toString(),
     );
-    // focus management
+    final errorMessage = useState<String?>(null);
     final okBtnFocusNode = useFocusNode();
     KeyEventResult handleKeyEvent(FocusNode node, KeyEvent event) {
       final key = event.logicalKey;
@@ -53,71 +52,110 @@ class SettingInputDialog<T> extends HookConsumerWidget with PresLogger {
       return KeyEventResult.ignored;
     }
 
+    final inputFormatters = [
+      FilteringTextInputFormatter.singleLineFormatter,
+      if (digitsOnly) FilteringTextInputFormatter.digitsOnly,
+    ];
+
+    void submit() {
+      final raw = textController.value.text;
+      if (validator?.call(raw) == false) {
+        errorMessage.value = raw.trim().isEmpty
+            ? t.pages.settings.routing.routeRule.rule.canNotBeEmpty
+            : t.errors.singbox.invalidConfigOptions;
+        return;
+      }
+      errorMessage.value = null;
+      if (mapTo != null) {
+        context.pop(mapTo!.call(raw));
+      } else {
+        context.pop(T == String ? raw : null);
+      }
+    }
+
     return AlertDialog(
       title: Text(title),
       icon: icon != null ? Icon(icon) : null,
-      // material: (context, platform) => MaterialAlertDialogData(
-      //   icon: icon != null ? Icon(icon) : null,
-      // ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (possibleValues != null)
-            // AutocompleteField(initialValue: initialValue.toString(), options: possibleValues!.map((e) => e.toString()).toList())
-            TypeAheadField<String>(
-              controller: textController,
-              builder: (context, controller, focusNode) {
-                focusNode.onKeyEvent = handleKeyEvent;
-                return TextField(
-                  controller: controller,
-                  focusNode: focusNode,
-                  textDirection: TextDirection.ltr,
-                  autofocus: true,
-                  // decoration: InputDecoration(
-                  //     // border: OutlineInputBorder(),
-                  //     // labelText: 'City',
-                  //     )
-                );
-              },
-              // Callback to fetch suggestions based on user input
-              suggestionsCallback: (pattern) {
-                final items = possibleValues!.map((p) => p.toString());
-                var res = items
-                    .where((suggestion) => suggestion.toLowerCase().contains(pattern.toLowerCase()))
-                    .toList();
-                if (res.length <= 1) res = [pattern, ...items.where((s) => s != pattern)];
-                return res;
-              },
-              // Widget to build each suggestion in the list
-              itemBuilder: (context, suggestion) {
-                return ListTile(
-                  contentPadding: const EdgeInsets.symmetric(vertical: 3, horizontal: 10), // Minimize ListTile padding
-                  minTileHeight: 0,
-                  title: Text(
-                    suggestion,
-                    textDirection: TextDirection.ltr,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                );
-              },
-              // Callback when a suggestion is selected
-              onSelected: (suggestion) {
-                // Handle the selected suggestion
-                // print('Selected: $suggestion');
-                textController.text = suggestion;
-              },
-            )
-          else
-            CustomTextFormField(
-              controller: textController,
-              inputFormatters: [
-                FilteringTextInputFormatter.singleLineFormatter,
-                if (digitsOnly) FilteringTextInputFormatter.digitsOnly,
-              ],
-              autoCorrect: true,
-              hint: title,
-            ),
-        ],
+      content: ConstrainedBox(
+        constraints: AlertDialogConst.boxConstraints,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (possibleValues != null)
+                TypeAheadField<String>(
+                  controller: textController,
+                  builder: (context, controller, focusNode) {
+                    focusNode.onKeyEvent = handleKeyEvent;
+                    return TextField(
+                      controller: controller,
+                      focusNode: focusNode,
+                      textDirection: TextDirection.ltr,
+                      inputFormatters: inputFormatters,
+                      keyboardType: digitsOnly ? TextInputType.number : null,
+                      autofocus: true,
+                      onChanged: (_) {
+                        if (errorMessage.value != null) errorMessage.value = null;
+                      },
+                      decoration: InputDecoration(
+                        hintText: title,
+                        errorText: errorMessage.value,
+                      ),
+                    );
+                  },
+                  suggestionsCallback: (pattern) {
+                    final items = possibleValues!.map((p) => p.toString());
+                    var res = items
+                        .where((suggestion) => suggestion.toLowerCase().contains(pattern.toLowerCase()))
+                        .toList();
+                    if (res.length <= 1) res = [pattern, ...items.where((s) => s != pattern)];
+                    return res;
+                  },
+                  itemBuilder: (context, suggestion) {
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(vertical: 3, horizontal: 10),
+                      minTileHeight: 0,
+                      title: Text(
+                        suggestion,
+                        textDirection: TextDirection.ltr,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    );
+                  },
+                  onSelected: (suggestion) {
+                    textController.text = suggestion;
+                    if (errorMessage.value != null) errorMessage.value = null;
+                  },
+                )
+              else
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CustomTextFormField(
+                      controller: textController,
+                      inputFormatters: inputFormatters,
+                      autoCorrect: true,
+                      hint: title,
+                      onChanged: (_) {
+                        if (errorMessage.value != null) errorMessage.value = null;
+                      },
+                    ),
+                    if (errorMessage.value != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        errorMessage.value!,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+            ],
+          ),
+        ),
       ),
       actions: [
         if (optionalAction != null)
@@ -126,7 +164,7 @@ class SettingInputDialog<T> extends HookConsumerWidget with PresLogger {
               optionalAction!.$2();
               context.pop(T == String ? textController.value.text : null);
             },
-            child: Text(optionalAction!.$1.toUpperCase()),
+            child: Text(optionalAction!.$1),
           ),
         if (onReset != null)
           TextButton(
@@ -137,23 +175,13 @@ class SettingInputDialog<T> extends HookConsumerWidget with PresLogger {
             child: Text(t.common.reset),
           ),
         TextButton(
-          onPressed: () {
-            context.pop();
-          },
-          child: Text(localizations.cancelButtonLabel.toUpperCase()),
+          onPressed: () => context.pop(),
+          child: Text(t.common.cancel),
         ),
-        TextButton(
+        FilledButton(
           focusNode: okBtnFocusNode,
-          onPressed: () {
-            if (validator?.call(textController.value.text) == false) {
-              context.pop();
-            } else if (mapTo != null) {
-              context.pop(mapTo!.call(textController.value.text));
-            } else {
-              context.pop(T == String ? textController.value.text : null);
-            }
-          },
-          child: Text(localizations.okButtonLabel.toUpperCase()),
+          onPressed: submit,
+          child: Text(t.common.ok),
         ),
       ],
     );

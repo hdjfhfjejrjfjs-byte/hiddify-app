@@ -23,7 +23,7 @@ class LanSharingPreferenceWidget extends ConsumerWidget {
     Future<void> setEnabled(bool value) => ref.read(ConfigOptions.allowConnectionFromLan.notifier).update(value);
 
     return ListTile(
-      leading: showLeading ? const Icon(Icons.share_rounded, size: 28) : null,
+      leading: showLeading ? const Icon(Icons.share_rounded) : null,
       title: Text(showLeading ? t.pages.settings.inbound.lanSharing : t.pages.settings.inbound.connectionSharing),
       // the row opens the dialog; only the switch turns sharing on or off
       onTap: () => ref.read(dialogNotifierProvider.notifier).showLanSharingQr(),

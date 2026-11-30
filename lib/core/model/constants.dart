@@ -57,10 +57,20 @@ abstract class QrCodeDialogConst {
   static const localhostProfileName = 'Localhost only';
 }
 
+abstract class AppRadius {
+  static const sm = 8.0;
+  static const md = 16.0;
+  static const lg = 28.0;
+
+  static const chip = BorderRadius.all(Radius.circular(sm));
+  static const card = BorderRadius.all(Radius.circular(md));
+  static const dialog = BorderRadius.all(Radius.circular(lg));
+}
+
 abstract class BottomSheetConst {
   static const maxWidth = 456.0;
   static const boxConstraints = BoxConstraints(maxWidth: maxWidth);
-  static const borderRadius = BorderRadius.vertical(top: Radius.circular(32));
+  static const borderRadius = BorderRadius.vertical(top: Radius.circular(AppRadius.lg));
 }
 
 abstract class ProfileTileConst {
@@ -146,11 +156,11 @@ abstract class KeyboardConst {
 
 abstract class ChainConst {
   static IconData iconByPlatform() {
-    if (PlatformUtils.isAndroid) return Icons.phone_android;
-    if (PlatformUtils.isIOS) return Icons.phone_iphone;
-    if (PlatformUtils.isWeb) return Icons.web;
+    if (PlatformUtils.isAndroid) return Icons.phone_android_rounded;
+    if (PlatformUtils.isIOS) return Icons.phone_iphone_rounded;
+    if (PlatformUtils.isWeb) return Icons.language_rounded;
     // Desktops
-    return Icons.laptop;
+    return Icons.laptop_rounded;
   }
 
   static Color finalIpColor(ThemeData theme) =>

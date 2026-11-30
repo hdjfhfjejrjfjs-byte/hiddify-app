@@ -243,9 +243,9 @@ enum ChainMode {
   };
 
   IconData icon() => switch (this) {
-    psiphon => Icons.local_parking,
-    warp => Icons.cloud,
-    profile => Icons.link,
+    psiphon => Icons.local_parking_rounded,
+    warp => Icons.cloud_rounded,
+    profile => Icons.link_rounded,
   };
 
   Color color() => switch (this) {

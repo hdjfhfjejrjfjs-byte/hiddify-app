@@ -22,9 +22,11 @@ import 'package:hiddify/features/proxy/model/proxy_entity.dart';
 import 'package:hiddify/features/proxy/widget/proxy_type_label.dart';
 import 'package:hiddify/features/proxy/widget/upload_speed.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/gen/fonts.gen.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
+import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class ActiveProxyFooter extends HookConsumerWidget with InfraLogger {
@@ -267,8 +269,8 @@ class _Alternating extends HookWidget {
   }
 }
 
-TextStyle? _nameStyle(BuildContext context, StepStatus status) => Theme.of(context).textTheme.titleMedium?.copyWith(
-  fontSize: 14,
+TextStyle? _nameStyle(BuildContext context, StepStatus status) => Theme.of(context).textTheme.titleSmall?.copyWith(
+  fontFamily: PlatformUtils.isWindows ? FontFamily.emoji : null,
   // a step that waits for the one before it is dimmed
   color: Theme.of(context).colorScheme.onSurface.withValues(alpha: status == StepStatus.waiting ? .45 : 1),
 );
@@ -362,7 +364,7 @@ class _ProxyRow extends ConsumerWidget {
                     switch (group) {
                       lowestGroupTag => Icons.bolt_rounded,
                       balanceGroupTag => Icons.call_split_rounded,
-                      _ => Icons.layers_outlined,
+                      _ => Icons.layers_rounded,
                     },
                     size: 13,
                     color: s.primary,
@@ -530,7 +532,7 @@ class _HopStateIcon extends HookWidget {
       clock.repeat();
       return null;
     }, const []);
-    final amber = Colors.amber.shade300;
+    final amber = AppSemanticColors.of(context).warning;
     return RepaintBoundary(
       child: Container(
         width: _tile,
@@ -975,8 +977,7 @@ class _FinalIpSwapState extends ConsumerState<_FinalIpSwap> {
   Widget build(BuildContext context) {
     final t = ref.watch(translationsProvider).requireValue;
     final theme = Theme.of(context);
-    // the QR dialog's green: M3 has no success role
-    final green = theme.brightness == Brightness.dark ? Colors.green.shade300 : Colors.green.shade800;
+    final green = AppSemanticColors.of(context).success;
     const duration = Duration(milliseconds: 300);
     Widget slot(Widget child, {required bool visible, required Offset hiddenOffset}) => IgnorePointer(
       ignoring: !visible,
@@ -1007,7 +1008,7 @@ class _FinalIpSwapState extends ConsumerState<_FinalIpSwap> {
           Text(
             t.pages.settings.chain.finalIp,
             maxLines: 1,
-            style: theme.textTheme.labelMedium?.copyWith(color: green, fontSize: 11),
+            style: theme.textTheme.labelSmall?.copyWith(color: green),
           ),
           visible: _words,
           hiddenOffset: const Offset(0, 0.4),
@@ -1016,66 +1017,3 @@ class _FinalIpSwapState extends ConsumerState<_FinalIpSwap> {
     );
   }
 }
-
-// class _StatsColumn extends HookConsumerWidget {
-//   const _StatsColumn();
-
-//   @override
-//   Widget build(BuildContext context, WidgetRef ref) {
-//     final t = ref.watch(translationsProvider).requireValue;
-//     final stats = ref.watch(statsNotifierProvider).value;
-
-//     return Directionality(
-//       textDirection: TextDirection.values[(Directionality.of(context).index + 1) % TextDirection.values.length],
-//       child: Flexible(
-//         child: Column(
-//           children: [
-//             _InfoProp(
-//               icon: FluentIcons.arrow_bidirectional_up_down_20_regular,
-//               text: (stats?.downlinkTotal ?? 0).size(),
-//               semanticLabel: t.stats.totalTransferred,
-//             ),
-//             const Gap(8),
-//             _InfoProp(
-//               icon: FluentIcons.arrow_download_20_regular,
-//               text: (stats?.downlink ?? 0).speed(),
-//               semanticLabel: t.stats.speed,
-//             ),
-//           ],
-//         ),
-//       ),
-//     );
-//   }
-// }
-
-// class _InfoProp extends StatelessWidget {
-//   const _InfoProp({
-//     required this.icon,
-//     required this.text,
-//     this.semanticLabel,
-//   });
-
-//   final IconData icon;
-//   final String text;
-//   final String? semanticLabel;
-
-//   @override
-//   Widget build(BuildContext context) {
-//     return Semantics(
-//       label: semanticLabel,
-//       child: Row(
-//         children: [
-//           Icon(icon),
-//           const Gap(8),
-//           Flexible(
-//             child: Text(
-//               text,
-//               style: Theme.of(context).textTheme.labelMedium?.copyWith(fontFamily: FontFamily.emoji),
-//               overflow: TextOverflow.ellipsis,
-//             ),
-//           ),
-//         ],
-//       ),
-//     );
-//   }
-// }

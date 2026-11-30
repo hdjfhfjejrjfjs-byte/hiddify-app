@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 class Skeleton extends StatelessWidget {
   const Skeleton({
+    super.key,
     this.width,
     this.height,
     this.widthFactor,
@@ -29,7 +30,7 @@ class Skeleton extends StatelessWidget {
         width: width,
         height: height,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: shape == BoxShape.rectangle ? BorderRadius.circular(8) : null,
           shape: shape,
           color: theme.hintColor.withValues(alpha: .16),
         ),

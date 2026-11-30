@@ -5,6 +5,7 @@ import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/profile/model/download_problem.dart';
 import 'package:hiddify/features/profile/model/profile_failure.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -366,7 +367,14 @@ class _Badge extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color.lerp(tone.accent, Colors.white, .18)!, tone.accent],
+            colors: [
+              Color.lerp(
+                tone.accent,
+                Theme.of(context).brightness == Brightness.dark ? Colors.black : Colors.white,
+                .14,
+              )!,
+              tone.accent,
+            ],
           ),
         ),
         child: Icon(icon, size: 40, color: tone.container),
@@ -390,7 +398,7 @@ class _Path extends ConsumerWidget {
     final colors = theme.colorScheme;
     final labels = t.errors.download.path;
     final failed = problem.failedStop;
-    final ok = theme.brightness == Brightness.dark ? const Color(0xFF81C784) : const Color(0xFF2E7D32);
+    final ok = AppSemanticColors.of(context).success;
     final idle = colors.outline;
     // the third stop is the subscription itself when the provider's server answered about it
     final ofSubscription = problem.side == DownloadProblemSide.subscription;
@@ -398,9 +406,9 @@ class _Path extends ConsumerWidget {
       (Icons.smartphone_rounded, labels.device),
       (Icons.public_rounded, labels.internet),
       if (ofSubscription)
-        (Icons.confirmation_number_outlined, t.errors.download.side.subscription)
+        (Icons.confirmation_number_rounded, t.errors.download.side.subscription)
       else
-        (Icons.dns_outlined, labels.provider),
+        (Icons.dns_rounded, labels.provider),
     ];
     Color colorOf(int stop) => failed == null
         ? idle
@@ -490,7 +498,7 @@ class _Path extends ConsumerWidget {
                                         decoration: BoxDecoration(
                                           color: index == failed ? tone.accent : ok,
                                           shape: BoxShape.circle,
-                                          border: Border.all(color: colors.surfaceContainerLowest, width: 2),
+                                          border: Border.all(color: colors.surfaceContainerHigh, width: 2),
                                         ),
                                         child: Icon(
                                           index == failed ? Icons.close_rounded : Icons.check_rounded,

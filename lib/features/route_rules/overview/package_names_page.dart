@@ -1,10 +1,12 @@
 import 'package:dartx/dartx.dart';
-import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/widget/empty_state_view.dart';
 import 'package:hiddify/features/app_based_routing/model/app_package_info.dart';
 import 'package:hiddify/features/app_based_routing/model/per_app_proxy_mode.dart';
 import 'package:hiddify/features/route_rules/notifier/rule_notifier.dart';
@@ -37,12 +39,16 @@ class PackageNamesPage extends HookConsumerWidget {
     final appBasedRouting = t.pages.settings.routing.appBasedRouting;
     final rule = ruleNotifierProvider(ruleListOrder);
     final selected = ref.watch(rule.select((value) => value.packageNames)).toList();
+    final iconPx = (48 * MediaQuery.devicePixelRatioOf(context)).round();
 
     final hideSystemApps = useState(false);
     final isSearching = useState(false);
     final searchQuery = useState('');
-    final allApps = useFuture(useMemoized(() => _getApps(false))).data;
-    final userApps = useFuture(useMemoized(() => _getApps(true))).data;
+    final allAppsSnap = useFuture(useMemoized(() => _getApps(false)));
+    final userAppsSnap = useFuture(useMemoized(() => _getApps(true)));
+    final appsError = hideSystemApps.value ? (userAppsSnap.error ?? allAppsSnap.error) : allAppsSnap.error;
+    final allApps = allAppsSnap.data;
+    final userApps = userAppsSnap.data;
     final shownApps = hideSystemApps.value ? userApps : allApps;
 
     // The order is set when the list loads, so a tap doesn't move the row. Picked apps come first.
@@ -92,8 +98,6 @@ class PackageNamesPage extends HookConsumerWidget {
         child: ListView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          // centered rather than stretched to the row: a chip squeezed or stretched draws its label off center;
-          // 6 dp above and below the label makes the 32 dp chip of M3, where Flutter's 8 dp gives about 37
           children: [
             Center(
               child: ChoiceChip(
@@ -131,7 +135,7 @@ class PackageNamesPage extends HookConsumerWidget {
                   searchQuery.value = '';
                   isSearching.value = false;
                 },
-                icon: const Icon(Icons.close),
+                icon: const Icon(Icons.close_rounded),
                 tooltip: localizations.cancelButtonLabel,
               ),
               bottom: chips,
@@ -140,25 +144,45 @@ class PackageNamesPage extends HookConsumerWidget {
               title: Text(RuleEnum.packageName.present(t)),
               actions: [
                 IconButton(
-                  icon: const Icon(FluentIcons.search_24_regular),
+                  icon: const Icon(Icons.search_rounded),
                   onPressed: () => isSearching.value = true,
                   tooltip: localizations.searchFieldLabel,
                 ),
                 PopupMenuButton<void>(
                   icon: const Icon(Icons.more_vert_rounded),
+                  tooltip: localizations.showMenuTooltip,
                   itemBuilder: (_) => <PopupMenuEntry<void>>[
                     PopupMenuItem(
                       enabled: selected.isNotEmpty,
-                      onTap: () => save([]),
+                      onTap: () async {
+                        final confirmed = await ref
+                            .read(dialogNotifierProvider.notifier)
+                            .showConfirmation(
+                              title: appBasedRouting.options.clearAllSelections,
+                              message: t.pages.settings.routing.routeRule.genericList.clearListMsg,
+                              icon: Icons.delete_sweep_rounded,
+                              isDestructive: true,
+                            );
+                        if (confirmed) save([]);
+                      },
                       child: Text(appBasedRouting.options.clearAllSelections),
                     ),
                   ],
                 ),
+                const Gap(8),
               ],
               bottom: chips,
             ),
-      body: shownRows == null
+      body: appsError != null
+          ? EmptyStateView(
+              icon: Icons.error_outline_rounded,
+              isError: true,
+              message: t.presentShortError(appsError),
+            )
+          : shownRows == null
           ? const Center(child: CircularProgressIndicator())
+          : shownRows.isEmpty
+          ? EmptyStateView(icon: Icons.search_off_rounded, message: t.common.empty)
           : ListView.builder(
               itemCount: shownRows.length,
               itemBuilder: (context, index) {
@@ -172,7 +196,7 @@ class PackageNamesPage extends HookConsumerWidget {
                   onChanged: (_) => save(isSelected ? [...selected.where((e) => e != pkg)] : [...selected, pkg]),
                   secondary: app?.icon == null
                       ? const SizedBox.square(dimension: 48, child: Icon(Icons.android_rounded))
-                      : Image.memory(app!.icon!, width: 48, height: 48, cacheWidth: 48, cacheHeight: 48),
+                      : Image.memory(app!.icon!, width: 48, height: 48, cacheWidth: iconPx, cacheHeight: iconPx),
                   title: Row(
                     children: [
                       Flexible(child: Text(app?.name ?? pkg, maxLines: 1, overflow: TextOverflow.ellipsis)),
@@ -180,7 +204,7 @@ class PackageNamesPage extends HookConsumerWidget {
                         const Gap(4),
                         Tooltip(
                           message: appBasedRouting.outsideVpn,
-                          child: Icon(Icons.remove_moderator_outlined, size: 16, color: markColor),
+                          child: Icon(Icons.remove_moderator_rounded, size: 16, color: markColor),
                         ),
                       ],
                     ],
@@ -191,7 +215,7 @@ class PackageNamesPage extends HookConsumerWidget {
                         : app == null
                         ? appBasedRouting.notInstalled
                         : pkg,
-                    style: theme.textTheme.bodySmall?.copyWith(color: warn ? markColor : null),
+                    style: theme.textTheme.bodySmall?.copyWith(color: warn ? markColor : theme.colorScheme.onSurfaceVariant),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

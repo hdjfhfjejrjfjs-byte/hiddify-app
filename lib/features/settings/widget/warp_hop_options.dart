@@ -176,7 +176,7 @@ class _ScannerSection extends ConsumerWidget {
           onChanged: (value) => save(scanner.copyWith(searchNoise: value)),
         ),
         _NumberTile(text.maxRtt, Icons.speed_rounded, scanner.maxRtt, (v) => save(scanner.copyWith(maxRtt: v))),
-        _NumberTile(text.timeout, Icons.timer_outlined, scanner.timeout, (v) => save(scanner.copyWith(timeout: v))),
+        _NumberTile(text.timeout, Icons.timer_rounded, scanner.timeout, (v) => save(scanner.copyWith(timeout: v))),
         _NumberTile(
           text.count,
           Icons.format_list_numbered_rounded,
@@ -199,7 +199,7 @@ class _ScannerSection extends ConsumerWidget {
         ),
         _TextTile(
           text.cidrs,
-          Icons.lan_outlined,
+          Icons.lan_rounded,
           scanner.cidrs.join(', '),
           (v) => save(scanner.copyWith(cidrs: _list(v))),
         ),
@@ -242,14 +242,14 @@ class _MasqueSection extends ConsumerWidget {
         ),
         _TextTile(
           text.serverName,
-          Icons.badge_outlined,
+          Icons.badge_rounded,
           masque.serverName,
           (v) => save(masque.copyWith(serverName: v)),
         ),
-        toggle(text.useIpv6, Icons.looks_6_outlined, masque.useIpv6, (v) => masque.copyWith(useIpv6: v)),
+        toggle(text.useIpv6, Icons.looks_6_rounded, masque.useIpv6, (v) => masque.copyWith(useIpv6: v)),
         _NumberTile(
           text.udpTimeout,
-          Icons.timer_off_outlined,
+          Icons.timer_off_rounded,
           masque.udpTimeout,
           (v) => save(masque.copyWith(udpTimeout: v)),
         ),
@@ -276,13 +276,13 @@ class _MasqueSection extends ConsumerWidget {
         if (masque.tlsFragment)
           _NumberTile(
             text.fragmentDelay,
-            Icons.timer_outlined,
+            Icons.timer_rounded,
             masque.tlsFragmentFallbackDelay,
             (v) => save(masque.copyWith(tlsFragmentFallbackDelay: v)),
           ),
         toggle(
           text.recordFragment,
-          Icons.receipt_long_outlined,
+          Icons.receipt_long_rounded,
           masque.tlsRecordFragment,
           (v) => masque.copyWith(tlsRecordFragment: v),
         ),
@@ -290,7 +290,7 @@ class _MasqueSection extends ConsumerWidget {
         if (masque.echEnabled) ...[
           _TextTile(
             text.echConfig,
-            Icons.description_outlined,
+            Icons.description_rounded,
             masque.echConfig,
             (v) => save(masque.copyWith(echConfig: v)),
           ),
@@ -375,7 +375,13 @@ class _Section extends ConsumerWidget {
       shape: const Border(),
       collapsedShape: const Border(),
       trailing: changed
-          ? IconButton(tooltip: t.common.reset, icon: const Icon(Icons.restart_alt_rounded), onPressed: onReset)
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(tooltip: t.common.reset, icon: const Icon(Icons.restart_alt_rounded), onPressed: onReset),
+                const Icon(Icons.expand_more_rounded),
+              ],
+            )
           : null,
       childrenPadding: const EdgeInsetsDirectional.only(start: 16),
       children: children,

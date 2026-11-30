@@ -110,11 +110,11 @@ class GeneralPage extends HookConsumerWidget {
                 .read(dialogNotifierProvider.notifier)
                 .showSettingSlider(
                   title: t.pages.settings.general.urlTestInterval,
-                  initialValue: ref.watch(ConfigOptions.urlTestInterval).inMinutes.coerceIn(0, 60).toDouble(),
+                  initialValue: ref.watch(ConfigOptions.urlTestInterval).inMinutes.coerceIn(1, 60).toDouble(),
                   onReset: ref.read(ConfigOptions.urlTestInterval.notifier).reset,
                   min: 1,
                   max: 60,
-                  divisions: 60,
+                  divisions: 59,
                   labelGen: (value) => Duration(minutes: value.toInt()).toApproximateTime(isRelativeToNow: false),
                 )
                 .then((value) async {

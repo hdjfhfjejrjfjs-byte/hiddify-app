@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/preferences/actions_at_closing.dart';
-import 'package:hiddify/core/router/dialog/widgets/action_at_closing_dialog.dart';
+import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/dialog/widgets/admin_bg_service_dialogs.dart';
 import 'package:hiddify/core/router/dialog/widgets/chain_license_dialog.dart';
 import 'package:hiddify/core/router/dialog/widgets/confirmation_dialog.dart';
@@ -10,9 +11,7 @@ import 'package:hiddify/core/router/dialog/widgets/experimental_feature_notice.d
 import 'package:hiddify/core/router/dialog/widgets/free_profile_consent_dialog.dart';
 import 'package:hiddify/core/router/dialog/widgets/new_version_dialog.dart';
 import 'package:hiddify/core/router/dialog/widgets/no_active_profile_dialog.dart';
-import 'package:hiddify/core/router/dialog/widgets/ok_dialog.dart';
 import 'package:hiddify/core/router/dialog/widgets/proxy_info_dialog.dart';
-import 'package:hiddify/core/router/dialog/widgets/save_dialog.dart';
 import 'package:hiddify/core/router/dialog/widgets/setting_checkbox_dialog.dart';
 import 'package:hiddify/core/router/dialog/widgets/setting_input_dialog.dart';
 import 'package:hiddify/core/router/dialog/widgets/setting_picker_dialog.dart';
@@ -127,10 +126,6 @@ class DialogNotifier extends _$DialogNotifier {
     return await _show<void>(const ProxyDialog(otherDevices: true));
   }
 
-  Future<void> showOk(String title, String description) async {
-    return await _show<void>(OkDialog(title: title, description: description));
-  }
-
   Future<double?> showSettingSlider({
     required String title,
     required double initialValue,
@@ -170,15 +165,29 @@ class DialogNotifier extends _$DialogNotifier {
     required String message,
     IconData? icon,
     String? positiveBtnTxt,
+    bool isDestructive = false,
   }) async {
     return await _show<bool>(
-          ConfirmationDialog(title: title, message: message, icon: icon, positiveBtnTxt: positiveBtnTxt),
+          ConfirmationDialog(
+            title: title,
+            message: message,
+            icon: icon,
+            positiveBtnTxt: positiveBtnTxt,
+            isDestructive: isDestructive,
+          ),
         ) ??
         false;
   }
 
   Future<ActionsAtClosing?> showActionAtClosing({required ActionsAtClosing selected}) async {
-    return await _show<ActionsAtClosing?>(ActionsAtClosingDialog(selected: selected));
+    final t = ref.read(translationsProvider).requireValue;
+    return await showSettingPicker<ActionsAtClosing>(
+      title: t.pages.settings.general.actionAtClosing,
+      selected: selected,
+      options: ActionsAtClosing.values,
+      getTitle: (e) => e.present(t),
+      onReset: ref.read(Preferences.actionAtClose.notifier).reset,
+    );
   }
 
   Future<bool> showExperimentalFeatureNotice() async {
@@ -243,13 +252,20 @@ class DialogNotifier extends _$DialogNotifier {
   }
 
   Future<String?> showSettingText({
-    required String lable,
+    required String label,
     String value = '',
     String? defaultValue,
     FormFieldValidator<String>? validator,
+    String? emptyErrorText,
   }) async {
     return await _show<String?>(
-      SettingTextDialog(lable: lable, value: value, defaultValue: defaultValue, validator: validator),
+      SettingTextDialog(
+        label: label,
+        value: value,
+        defaultValue: defaultValue,
+        validator: validator,
+        emptyErrorText: emptyErrorText,
+      ),
     );
   }
 
@@ -333,16 +349,8 @@ class DialogNotifier extends _$DialogNotifier {
     );
   }
 
-  Future<bool?> showSave({required String title, required String description}) async {
-    return await _show<bool?>(SaveDialog(title: title, description: description));
-  }
-
   Future<void> showWindowClosing() async {
     return await _show<void>(const WindowClosingDialog());
-  }
-
-  Future<void> showCustomAlert({String? title, required String message}) async {
-    return await _show<void>(CustomAlertDialog(title: title, message: message));
   }
 
   Future<void> showCustomAlertFromErr(({String type, String? message}) err) async {

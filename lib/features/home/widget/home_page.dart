@@ -4,6 +4,7 @@ import 'package:gap/gap.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
+import 'package:hiddify/core/theme/theme_preferences.dart';
 import 'package:hiddify/features/home/widget/connection_button.dart';
 import 'package:hiddify/features/home/widget/local_proxy_hint.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
@@ -21,7 +22,7 @@ class HomePage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final t = ref.watch(translationsProvider).requireValue;
-    // final hasAnyProfile = ref.watch(hasAnyProfileProvider);
+    final trueBlack = ref.watch(themePreferencesProvider).trueBlack && theme.brightness == Brightness.dark;
     final activeProfile = ref.watch(activeProfileProvider);
 
     return Scaffold(
@@ -65,7 +66,8 @@ class HomePage extends HookConsumerWidget {
             key: const ValueKey("profile_add_button"),
             label: t.pages.profiles.add,
             child: IconButton(
-              icon: Icon(Icons.add_rounded, color: theme.colorScheme.primary),
+              tooltip: t.pages.profiles.add,
+              icon: const Icon(Icons.add_rounded),
               onPressed: () => ref.read(bottomSheetsNotifierProvider.notifier).showAddProfile(),
             ),
           ),
@@ -83,7 +85,9 @@ class HomePage extends HookConsumerWidget {
                 // A sky behind the connect button, as at an eclipse: in dark mode a touch lighter round
                 // the button, fading to the theme's own dark; in light mode brightest there, a touch
                 // darker towards the edges. Both barely there, centred on where the button sits.
-                gradient: theme.brightness == Brightness.dark
+                gradient: trueBlack
+                    ? null
+                    : theme.brightness == Brightness.dark
                     ? RadialGradient(
                         center: const Alignment(0, -.15),
                         radius: .85,
@@ -105,9 +109,9 @@ class HomePage extends HookConsumerWidget {
                         stops: const [0, .5, 1],
                       ),
                 image: DecorationImage(
-                  image: const AssetImage('assets/images/world_map.png'), // Replace with your image path
+                  image: Assets.images.worldMap.provider(),
                   fit: BoxFit.cover,
-                  opacity: 0.09,
+                  opacity: trueBlack ? 0.05 : 0.09,
                   colorFilter: theme.brightness == Brightness.dark
                       ? ColorFilter.mode(Colors.white.withValues(alpha: .15), BlendMode.srcIn) //
                       : ColorFilter.mode(
@@ -145,7 +149,7 @@ class HomePage extends HookConsumerWidget {
                                 isMain: true,
                                 margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                               ),
-                              _ => const Text(""),
+                              _ => const SizedBox.shrink(),
                             },
                             const SliverFillRemaining(
                               hasScrollBody: false,
@@ -190,28 +194,45 @@ class HomePage extends HookConsumerWidget {
                     children: [
                       // in proxy mode, a smaller tab beside this one on how to point apps at the proxy
                       const Flexible(child: LocalProxyHint()),
-                      Material(
-                        color: theme.colorScheme.primaryContainer,
-                        borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(16),
-                          topRight: Radius.circular(16),
-                        ),
-                        child: InkWell(
+                      Flexible(
+                        child: Material(
+                          color: theme.colorScheme.primaryContainer,
                           borderRadius: const BorderRadius.only(
                             topLeft: Radius.circular(16),
                             topRight: Radius.circular(16),
                           ),
-                          onTap: () => ref.read(bottomSheetsNotifierProvider.notifier).showQuickSettings(),
-                          child: Container(
-                            height: 32,
-                            padding: const EdgeInsetsDirectional.only(start: 16, end: 8),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(t.pages.home.quickSettings),
-                                const Gap(4),
-                                const Icon(Icons.arrow_drop_up_rounded, size: 16),
-                              ],
+                          child: InkWell(
+                            borderRadius: const BorderRadius.only(
+                              topLeft: Radius.circular(16),
+                              topRight: Radius.circular(16),
+                            ),
+                            onTap: () => ref.read(bottomSheetsNotifierProvider.notifier).showQuickSettings(),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 36),
+                              child: Padding(
+                                padding: const EdgeInsetsDirectional.only(start: 16, end: 10, top: 6, bottom: 6),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        t.pages.home.quickSettings,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.labelMedium?.copyWith(
+                                          color: theme.colorScheme.onPrimaryContainer,
+                                        ),
+                                      ),
+                                    ),
+                                    const Gap(4),
+                                    Icon(
+                                      Icons.arrow_drop_up_rounded,
+                                      size: 18,
+                                      color: theme.colorScheme.onPrimaryContainer,
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         ),

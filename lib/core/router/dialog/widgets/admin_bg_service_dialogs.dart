@@ -34,13 +34,13 @@ class VpnAdminBgServiceDialog extends ConsumerWidget {
 
     if (waiting) {
       final (platformIcon, step) = Platform.isWindows
-          ? (Icons.desktop_windows_outlined, d.waitingWindows)
+          ? (Icons.desktop_windows_rounded, d.waitingWindows)
           : Platform.isMacOS
-          ? (Icons.laptop_mac_outlined, d.waitingMac)
-          : (Icons.computer_outlined, d.waitingLinux);
+          ? (Icons.laptop_mac_rounded, d.waitingMac)
+          : (Icons.computer_rounded, d.waitingLinux);
       final theme = Theme.of(context);
       return AlertDialog(
-        icon: const Icon(Icons.admin_panel_settings_outlined),
+        icon: const Icon(Icons.admin_panel_settings_rounded),
         title: Text(d.waitingTitle),
         content: ConstrainedBox(
           constraints: AlertDialogConst.boxConstraints,
@@ -72,7 +72,7 @@ class VpnAdminBgServiceDialog extends ConsumerWidget {
     }
 
     return AlertDialog(
-      icon: const Icon(Icons.shield_outlined),
+      icon: const Icon(Icons.shield_rounded),
       title: Text(d.title),
       content: ConstrainedBox(
         constraints: AlertDialogConst.boxConstraints,
@@ -83,7 +83,7 @@ class VpnAdminBgServiceDialog extends ConsumerWidget {
               title: d.vpnMode,
               covers: d.allApps,
               requirement: _isAppImage ? d.needsAdminAppImage : d.needsAdmin,
-              requirementIcon: Icons.admin_panel_settings_outlined,
+              requirementIcon: Icons.admin_panel_settings_rounded,
               action: d.useVpn,
               badge: d.recommended,
               help: _ModeHelp(
@@ -103,7 +103,7 @@ class VpnAdminBgServiceDialog extends ConsumerWidget {
               covers: d.someApps,
               footnote: d.someAppsExcept,
               requirement: d.noAdmin,
-              requirementIcon: Icons.check_circle_outline,
+              requirementIcon: Icons.check_circle_rounded,
               action: d.useSystemProxy,
               help: _ModeHelp(
                 what: d.helpSystemProxy.what,
@@ -122,7 +122,7 @@ class VpnAdminBgServiceDialog extends ConsumerWidget {
       actions: [
         TextButton(
           onPressed: () => close(VpnAdminBgDialogResult.cancel),
-          child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+          child: Text(t.common.cancel),
         ),
       ],
     );
@@ -413,7 +413,7 @@ class _ModeHelpDialog extends StatelessWidget {
               children: [
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child: Icon(Icons.circle, size: 6, color: s.onSurfaceVariant),
+                  child: Icon(Icons.circle_rounded, size: 6, color: s.onSurfaceVariant),
                 ),
                 const Gap(12),
                 Expanded(child: Text(point, style: theme.textTheme.bodyMedium)),
@@ -449,7 +449,7 @@ class _ModeHelpDialog extends StatelessWidget {
                 ),
               ),
               const Gap(20),
-              section(Icons.thumb_up_alt_outlined, s.primary, help.prosTitle, help.pros),
+              section(Icons.thumb_up_rounded, s.primary, help.prosTitle, help.pros),
               const Gap(8),
               section(Icons.info_outline_rounded, s.tertiary, help.consTitle, help.cons),
             ],
@@ -490,9 +490,9 @@ class _ProxyAdminBgServiceDialogState extends ConsumerState<ProxyAdminBgServiceD
 
     return AlertDialog(
       title: Text(widget.elevationFailed ? d.elevationFailedTitle : d.title),
-      content: SingleChildScrollView(
-        child: SizedBox(
-          width: 468,
+      content: ConstrainedBox(
+        constraints: AlertDialogConst.boxConstraints,
+        child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -512,7 +512,7 @@ class _ProxyAdminBgServiceDialogState extends ConsumerState<ProxyAdminBgServiceD
                     subtitle: p.detail.isNotEmpty ? Text(p.detail) : null,
                   ),
                 ),
-              CheckboxListTile(
+              CheckboxListTile.adaptive(
                 value: _neverAskAgain,
                 title: Text(d.neverAskAgain),
                 onChanged: (value) => setState(() => _neverAskAgain = value ?? false),
@@ -526,13 +526,13 @@ class _ProxyAdminBgServiceDialogState extends ConsumerState<ProxyAdminBgServiceD
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop((ProxyAdminBgDialogResult.cancel, _neverAskAgain)),
-          child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+          child: Text(t.common.cancel),
         ),
         TextButton(
           onPressed: () => Navigator.of(context).pop((ProxyAdminBgDialogResult.continueWithout, _neverAskAgain)),
           child: Text(d.continueWithoutAdmin),
         ),
-        TextButton(
+        FilledButton(
           onPressed: () => Navigator.of(context).pop((ProxyAdminBgDialogResult.runAsAdmin, _neverAskAgain)),
           child: Text(widget.elevationFailed ? d.tryAgain : d.runAsAdmin),
         ),

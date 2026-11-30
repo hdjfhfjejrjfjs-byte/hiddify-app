@@ -1,4 +1,3 @@
-import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hiddify/core/localization/translations.dart';
@@ -8,6 +7,8 @@ import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
+import 'package:hiddify/core/widget/adaptive_icon.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/log/model/log_level.dart' as engine;
 import 'package:hiddify/features/log/overview/logs_overview_notifier.dart';
@@ -108,19 +109,19 @@ class _LogsPageState extends ConsumerState<LogsPage> with PresLogger {
           const SizedBox(width: 4),
           IconButton(
             onPressed: state.paused ? notifier.resume : notifier.pause,
-            icon: Icon(state.paused ? FluentIcons.play_20_regular : FluentIcons.pause_20_regular),
+            icon: Icon(state.paused ? Icons.play_arrow_rounded : Icons.pause_rounded),
             tooltip: state.paused ? t.common.resume : t.common.pause,
             iconSize: 20,
           ),
           IconButton(
             onPressed: notifier.clear,
-            icon: const Icon(FluentIcons.delete_lines_20_regular),
+            icon: const Icon(Icons.delete_sweep_rounded),
             tooltip: t.common.clear,
             iconSize: 20,
           ),
           IconButton(
             onPressed: () => ref.read(bottomSheetsNotifierProvider.notifier).showLogsShare(),
-            icon: const Icon(FluentIcons.share_20_regular),
+            icon: Icon(AdaptiveIcon(context).share),
             tooltip: t.common.share,
             iconSize: 20,
           ),
@@ -146,7 +147,7 @@ class _LogsPageState extends ConsumerState<LogsPage> with PresLogger {
             // one tap to the developers: these logs with everything else that explains them
             action: FilledButton.tonalIcon(
               onPressed: () => ref.read(dialogNotifierProvider.notifier).showReportProblem(),
-              icon: const Icon(FluentIcons.chat_warning_20_regular, size: 16),
+              icon: const Icon(Icons.bug_report_rounded, size: 16),
               label: Text(t.pages.logs.fullReport),
               style: FilledButton.styleFrom(
                 visualDensity: VisualDensity.compact,
@@ -208,25 +209,34 @@ class _BufferChip extends ConsumerWidget {
     final theme = Theme.of(context);
     final size = ref.watch(Preferences.logBufferSize);
 
-    return InkWell(
-      onTap: () {
-        final next = _sizes[(_sizes.indexOf(size) + 1) % _sizes.length];
-        ref.read(logsOverviewNotifierProvider.notifier).setCapacity(next);
-      },
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-        decoration: _chipShape(theme),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              t.pages.logs.buffer,
-              style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
-            const SizedBox(width: 5),
-            Text('$size', style: theme.textTheme.labelSmall),
-          ],
+    return Material(
+      color: theme.colorScheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () {
+          final next = _sizes[(_sizes.indexOf(size) + 1) % _sizes.length];
+          ref.read(logsOverviewNotifierProvider.notifier).setCapacity(next);
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                t.pages.logs.buffer,
+                style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+              const SizedBox(width: 5),
+              Text(
+                '$size',
+                style: theme.textTheme.labelSmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -237,7 +247,7 @@ class _BufferChip extends ConsumerWidget {
 /// same way: a filled rounded rect with a hairline, not a pill.
 BoxDecoration _chipShape(ThemeData theme) => BoxDecoration(
   borderRadius: BorderRadius.circular(8),
-  color: theme.colorScheme.surface,
+  color: theme.colorScheme.surfaceContainerLow,
   border: Border.all(color: theme.colorScheme.outlineVariant),
 );
 
@@ -315,7 +325,7 @@ class LogFilterBar extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: search == null
-          ? Row(children: chips)
+          ? Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 6, children: chips)
           : oneRow
           ? Row(
               children: [
@@ -359,8 +369,8 @@ class LogFilterBar extends ConsumerWidget {
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
         hintText: t.common.filter,
         hintStyle: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-        contentPadding: const EdgeInsets.only(right: 10, top: 9, bottom: 9),
-        prefixIcon: Icon(FluentIcons.search_20_regular, size: 15, color: theme.colorScheme.onSurfaceVariant),
+        contentPadding: const EdgeInsetsDirectional.only(end: 10, top: 9, bottom: 9),
+        prefixIcon: Icon(Icons.search_rounded, size: 18, color: theme.colorScheme.onSurfaceVariant),
         prefixIconConstraints: const BoxConstraints(minWidth: 30),
       ),
     );
@@ -409,7 +419,7 @@ class _DropdownChip<T> extends StatelessWidget {
         for (final option in options) PopupMenuItem(value: option as Object, child: Text(nameOf(option))),
       ],
       child: Container(
-        padding: const EdgeInsets.only(left: 10, right: 4, top: 7, bottom: 7),
+        padding: const EdgeInsetsDirectional.only(start: 10, end: 4, top: 7, bottom: 7),
         decoration: _chipShape(theme),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -468,7 +478,7 @@ class _LogRow extends ConsumerWidget {
           value: true,
           child: Row(
             children: [
-              const Icon(FluentIcons.copy_20_regular, size: 18),
+              const Icon(Icons.copy_rounded, size: 18),
               const SizedBox(width: 10),
               Text(t.common.addToClipboard),
             ],
@@ -485,6 +495,7 @@ class _LogRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final semantic = AppSemanticColors.of(context);
     final time = record.time.toIso8601String().split('T')[1].split('.').first;
 
     return InkWell(
@@ -500,7 +511,7 @@ class _LogRow extends ConsumerWidget {
                 Text(
                   record.level.shortName,
                   style: theme.textTheme.labelSmall?.copyWith(
-                    color: _colorFor(record.level),
+                    color: _colorFor(record.level, semantic),
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -508,7 +519,10 @@ class _LogRow extends ConsumerWidget {
                 Expanded(
                   child: Text(record.loggerName, style: theme.textTheme.labelSmall, overflow: TextOverflow.ellipsis),
                 ),
-                Text(time, style: theme.textTheme.labelSmall),
+                Text(
+                  time,
+                  style: theme.textTheme.labelSmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                ),
               ],
             ),
             const SizedBox(height: 2),
@@ -525,12 +539,11 @@ class _LogRow extends ConsumerWidget {
   }
 }
 
-Color? _colorFor(Level level) => switch (level) {
-  Level.FINEST || Level.FINER => Colors.lightBlueAccent,
-  Level.FINE || Level.CONFIG => Colors.grey,
-  Level.INFO => Colors.lightGreen,
-  Level.WARNING => Colors.orange,
-  Level.SEVERE => Colors.redAccent,
-  Level.SHOUT => Colors.red,
+Color? _colorFor(Level level, AppSemanticColors semantic) => switch (level) {
+  Level.FINEST || Level.FINER => semantic.info,
+  Level.FINE || Level.CONFIG => semantic.muted,
+  Level.INFO => semantic.success,
+  Level.WARNING => semantic.warning,
+  Level.SEVERE || Level.SHOUT => semantic.danger,
   _ => null,
 };

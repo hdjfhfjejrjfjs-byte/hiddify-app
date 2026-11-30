@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/widget/arrow_keys_move_focus.dart';
 import 'package:hiddify/features/settings/widget/preference_tile.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
@@ -15,6 +16,7 @@ class SettingPickerDialog<T> extends HookConsumerWidget with PresLogger {
     required this.options,
     required this.getTitle,
     this.onReset,
+    this.resetValue,
     this.getSecondary,
   });
 
@@ -24,6 +26,7 @@ class SettingPickerDialog<T> extends HookConsumerWidget with PresLogger {
   final List<T> options;
   final String Function(T e) getTitle;
   final VoidCallback? onReset;
+  final T? resetValue;
 
   /// A picture before an option's title, such as a flag; [showFlag] reads one from the title.
   final Widget? Function(T e)? getSecondary;
@@ -34,47 +37,54 @@ class SettingPickerDialog<T> extends HookConsumerWidget with PresLogger {
 
     return AlertDialog(
       title: Text(title),
-      content: SingleChildScrollView(
-        child: RadioGroup<T>(
-          groupValue: selected,
-          onChanged: (value) => context.pop(value),
-          child: ArrowKeysMoveFocus(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: options.map((e) {
-                final title = getTitle(e);
-                final picture = getSecondary?.call(e) ?? (showFlag ? ChoicePreferenceWidget.flagByTitle(title) : null);
-                return RadioListTile<T>(
-                  title: picture == null
-                      ? Text(title)
-                      : Row(
-                          children: [
-                            picture,
-                            const SizedBox(width: 12),
-                            Expanded(child: Text(title)),
-                          ],
-                        ),
-                  value: e,
-                  // the remote starts on the current choice
-                  autofocus: e == selected,
-                );
-              }).toList(),
+      content: ConstrainedBox(
+        constraints: AlertDialogConst.boxConstraints,
+        child: SingleChildScrollView(
+          child: RadioGroup<T>(
+            groupValue: selected,
+            onChanged: (value) => context.pop(value),
+            child: ArrowKeysMoveFocus(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: options.map((e) {
+                  final optionTitle = getTitle(e);
+                  final picture =
+                      getSecondary?.call(e) ?? (showFlag ? ChoicePreferenceWidget.flagByTitle(optionTitle) : null);
+                  return RadioListTile<T>(
+                    title: picture == null
+                        ? Text(optionTitle)
+                        : Row(
+                            children: [
+                              picture,
+                              const SizedBox(width: 12),
+                              Expanded(child: Text(optionTitle)),
+                            ],
+                          ),
+                    value: e,
+                    // the remote starts on the current choice
+                    autofocus: e == selected,
+                  );
+                }).toList(),
+              ),
             ),
           ),
         ),
       ),
       actions: [
-        if (onReset != null)
+        if (onReset != null || resetValue != null)
           TextButton(
             onPressed: () {
-              onReset!();
-              context.pop();
+              if (onReset != null) {
+                onReset!();
+                context.pop();
+              } else {
+                context.pop(resetValue);
+              }
             },
             child: Text(t.common.reset),
           ),
         TextButton(onPressed: () => context.pop(), child: Text(t.common.cancel)),
       ],
-      // scrollable: true,
     );
   }
 }

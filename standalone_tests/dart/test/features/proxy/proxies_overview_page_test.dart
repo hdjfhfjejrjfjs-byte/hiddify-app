@@ -19,7 +19,6 @@ import 'package:hiddify/features/proxy/active/ip_widget.dart';
 import 'package:hiddify/features/proxy/data/proxy_data_providers.dart';
 import 'package:hiddify/features/proxy/data/proxy_repository.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_top.dart';
-import 'package:hiddify/features/proxy/keep_top/keep_top_widgets.dart';
 import 'package:hiddify/features/proxy/model/proxy_failure.dart';
 import 'package:hiddify/features/proxy/overview/offline_proxies_provider.dart';
 import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
@@ -254,7 +253,7 @@ void main() {
     expect(otherTile.testing, isFalse);
   });
 
-  testWidgets('AppBar removes KeepTopAction and page has no inline search TextField', (tester) async {
+  testWidgets('page has no inline search TextField and no filter icon in AppBar', (tester) async {
     await pumpPage(
       tester,
       initialConnection: const Connected(),
@@ -266,7 +265,7 @@ void main() {
       ),
     );
 
-    expect(find.byType(KeepTopAction), findsNothing);
+    expect(find.descendant(of: find.byType(AppBar), matching: find.byIcon(Icons.filter_list_rounded)), findsNothing);
     expect(find.byType(TextField), findsNothing);
   });
 

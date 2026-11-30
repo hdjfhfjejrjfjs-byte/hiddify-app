@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-import 'package:hiddify/core/localization/translations.dart';
-import 'package:hiddify/core/model/constants.dart';
-import 'package:hiddify/core/widget/arrow_keys_move_focus.dart';
+import 'package:hiddify/core/router/dialog/widgets/setting_picker_dialog.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+/// Delegates to [SettingPickerDialog] so every single-choice dialog shares
+/// identical layout, width, keyboard navigation, and button styles.
 class SettingRadioDialog<T> extends ConsumerWidget {
   const SettingRadioDialog({
     super.key,
@@ -28,30 +27,12 @@ class SettingRadioDialog<T> extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = ref.watch(translationsProvider).requireValue;
-    return AlertDialog(
-      title: Text(title),
-      content: ConstrainedBox(
-        constraints: AlertDialogConst.boxConstraints,
-        child: SingleChildScrollView(
-          child: RadioGroup<T>(
-            groupValue: value,
-            onChanged: (selected) => context.pop(selected),
-            child: ArrowKeysMoveFocus(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: values
-                    .map((e) => RadioListTile<T>(title: Text(textWithTranslation(e)), value: e, autofocus: e == value))
-                    .toList(),
-              ),
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        if (defaultValue != null) TextButton(child: Text(t.common.reset), onPressed: () => context.pop(defaultValue)),
-        TextButton(child: Text(t.common.cancel), onPressed: () => context.pop()),
-      ],
+    return SettingPickerDialog<T>(
+      title: title,
+      selected: value,
+      options: values,
+      getTitle: textWithTranslation,
+      resetValue: defaultValue,
     );
   }
 }

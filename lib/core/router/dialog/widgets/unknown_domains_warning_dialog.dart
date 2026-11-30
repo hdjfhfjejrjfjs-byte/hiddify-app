@@ -5,6 +5,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Shown when a subscription-provided link is not in [TrustedLinks]. It doesn't
@@ -39,26 +40,36 @@ class UnknownDomainsWarningDialog extends HookConsumerWidget {
     final canOpen = secondsLeft.value <= 0;
 
     return AlertDialog(
+      icon: Icon(Icons.warning_amber_rounded, color: theme.colorScheme.error),
       title: Text(t.dialogs.unknownDomainsWarning.title),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(url, style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold)),
-          const Gap(16),
-          Text(t.dialogs.unknownDomainsWarning.cannotVerify),
-          const Gap(8),
-          Text(t.dialogs.unknownDomainsWarning.avoidIfUnsure),
-          const Gap(8),
-          Text(
-            t.dialogs.unknownDomainsWarning.ownResponsibility,
-            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+      content: ConstrainedBox(
+        constraints: AlertDialogConst.boxConstraints,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                url,
+                textDirection: TextDirection.ltr,
+                style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const Gap(16),
+              Text(t.dialogs.unknownDomainsWarning.cannotVerify),
+              const Gap(8),
+              Text(t.dialogs.unknownDomainsWarning.avoidIfUnsure),
+              const Gap(8),
+              Text(
+                t.dialogs.unknownDomainsWarning.ownResponsibility,
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
       actions: [
         TextButton(onPressed: () => context.pop(false), child: Text(t.common.cancel)),
-        TextButton(
+        FilledButton(
           onPressed: canOpen ? () => context.pop(true) : null,
           child: Text(
             canOpen

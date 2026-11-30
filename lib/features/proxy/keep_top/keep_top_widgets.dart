@@ -7,6 +7,8 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/keep_top/country_names.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_tags_dialog.dart';
@@ -273,30 +275,6 @@ class KeepTopDialog extends HookConsumerWidget {
   }
 }
 
-/// In the proxy list's action bar, of a big profile, or one that runs only some of its proxies:
-/// opens the keep top dialog.
-class KeepTopAction extends ConsumerWidget {
-  const KeepTopAction({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final t = ref.watch(translationsProvider).requireValue;
-    final profile = ref.watch(activeProfileProvider).valueOrNull;
-    if (profile == null) return const SizedBox.shrink();
-    final total = ref.watch(profileProxyCountProvider(profile.id)).valueOrNull ?? 0;
-    final keepTop = profile.keepTop;
-    final keeping = profile.keepTags.isNotEmpty || keepTop == keepTopAnswering || (keepTop > 0 && total > keepTop);
-    if (!keeping && !profile.offersKeepTop(total)) return const SizedBox.shrink();
-    return IconButton(
-      tooltip: t.dialogs.keepTop.howMany,
-      isSelected: keeping,
-      icon: const Icon(Icons.filter_alt_outlined),
-      selectedIcon: const Icon(Icons.filter_alt_rounded),
-      onPressed: () => ref.read(keepTopNotifierProvider.notifier).choose(profile, total),
-    );
-  }
-}
-
 /// Under the proxies in use: the fold that shows, or hides, the [count] proxies keep top left at
 /// rest. They stay in the profile; a tap on one selects it, which loads it and tests it.
 class RestingProxiesHeader extends ConsumerWidget {
@@ -411,7 +389,7 @@ class KeepTopFooter extends HookConsumerWidget {
     // fewer than asked for: no more of them answer, of the regions when there are
     final fewer = !picking && wanted > listed;
     final text = t.pages.proxies.keepTop;
-    final warn = theme.brightness == Brightness.dark ? const Color(0xFFFFB74D) : const Color(0xFFB45309);
+    final warn = AppSemanticColors.of(context).warning;
 
     final enabled = !busy.value;
     // which ones run: a tap opens the counts, or the proxies picked by hand
@@ -473,7 +451,7 @@ class KeepTopFooter extends HookConsumerWidget {
     final tested = testedCounts(proxies);
     // the big figure: while testing, how many are left to test; then how many run
     final shown = picking ? max(0, total - tested.working - tested.failing) : running;
-    final good = theme.brightness == Brightness.dark ? const Color(0xFF81C784) : const Color(0xFF2E7D32);
+    final good = AppSemanticColors.of(context).success;
     // a full test of every proxy, the ones at rest too, which the core loads a few at a time for
     // it: not the quick one of the pick, which stops at the ones slower the last time. One at rest
     // that answers faster than the slowest one running, or while there is room, takes its place
@@ -578,7 +556,7 @@ class KeepTopFooter extends HookConsumerWidget {
         margin: const EdgeInsets.fromLTRB(12, 16, 12, 0),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: AppRadius.card,
           gradient: LinearGradient(
             begin: AlignmentDirectional.topStart,
             end: AlignmentDirectional.bottomEnd,
@@ -663,7 +641,7 @@ class _FasterElsewhere extends ConsumerWidget {
       padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 6, 6),
       decoration: BoxDecoration(
         color: s.primary.withValues(alpha: .08),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: AppRadius.card,
         border: Border.all(color: s.primary.withValues(alpha: .2)),
       ),
       child: Row(
@@ -700,10 +678,10 @@ class _RestingNote extends ConsumerWidget {
     final theme = Theme.of(context);
     final s = theme.colorScheme;
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 14, 10),
       decoration: BoxDecoration(
         color: s.tertiary.withValues(alpha: .08),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: AppRadius.card,
         border: Border.all(color: s.tertiary.withValues(alpha: .18)),
       ),
       child: Row(
@@ -989,9 +967,9 @@ class _KeepButton extends HookWidget {
           autofocus: autofocus,
           onTap: onKeep,
           child: SizedBox(
-            height: 40,
+            height: 44,
             child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: 16, end: 4),
+              padding: const EdgeInsetsDirectional.only(start: 16, end: 6),
               child: Row(
                 mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
                 children: [
@@ -1004,7 +982,11 @@ class _KeepButton extends HookWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: expand ? TextAlign.center : TextAlign.start,
-                      style: theme.textTheme.labelLarge?.copyWith(color: on, fontWeight: FontWeight.w600),
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: on,
+                        fontWeight: FontWeight.w600,
+                        fontFamily: PlatformUtils.isWindows ? FontFamily.emoji : null,
+                      ),
                     ),
                   ),
                   const Gap(8),
@@ -1251,10 +1233,7 @@ class _QuickTestSwitch extends HookConsumerWidget {
                     ],
                   ),
                 ),
-                Transform.scale(
-                  scale: .75,
-                  child: Switch(value: value, onChanged: onChanged),
-                ),
+                Switch.adaptive(value: value, onChanged: onChanged),
               ],
             ),
           ),

@@ -117,12 +117,13 @@ class NewVersionDialog extends HookConsumerWidget with PresLogger {
           ],
           AppUpdaterInstalling() => const <Widget>[],
           AppUpdaterFailed() => [
+            TextButton(onPressed: context.pop, child: Text(t.common.later)),
             TextButton(onPressed: openPage, child: Text(text.openPage)),
-            TextButton(onPressed: update, child: Text(text.tryAgain)),
+            FilledButton(onPressed: update, child: Text(text.tryAgain)),
           ],
           AppUpdaterNeedsPermission() => [
             TextButton(onPressed: context.pop, child: Text(t.common.later)),
-            TextButton(onPressed: update, child: Text(text.tryAgain)),
+            FilledButton(onPressed: update, child: Text(text.tryAgain)),
           ],
           AppUpdaterIdle() => [
             if (canIgnore)

@@ -56,6 +56,7 @@ class SettingDetailChips<T extends Object> extends HookConsumerWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!controller.hasClients) return;
           if (controller.position.maxScrollExtent <= 0) {
             showStartBtn.value = false;
             showEndBtn.value = false;
@@ -161,10 +162,7 @@ class SettingDetailChip<T extends Object> extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     return Container(
-      // TEMPORARY until the Flutter upgrade: dynamic_color 1.7 leaves surfaceContainerHighest unset, so it falls
-      // back to the page color and the chip disappears; surfaceVariant is the same tone it does set
-      // ignore: deprecated_member_use
-      decoration: BoxDecoration(color: theme.colorScheme.surfaceVariant, borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
       child: isPackageName
           ? AndroidAppInfo(packageName: '$value')
           : Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), child: valueByType(value, theme)),
@@ -194,13 +192,21 @@ class AndroidAppInfo extends HookConsumerWidget {
       return Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(4, 4, 8, 4),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            AspectRatio(
-              aspectRatio: 1.0,
+            SizedBox.square(
+              dimension: 20,
               child: CircleAvatar(backgroundColor: Colors.transparent, child: Image.memory(app.data!.icon!)),
             ),
-            const Gap(4),
-            Text(app.data!.name, style: Theme.of(context).textTheme.labelMedium),
+            const Gap(6),
+            Flexible(
+              child: Text(
+                app.data!.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+            ),
           ],
         ),
       );
@@ -212,7 +218,7 @@ class AndroidAppInfo extends HookConsumerWidget {
     } else {
       return const Padding(
         padding: EdgeInsets.all(4),
-        child: AspectRatio(aspectRatio: 1.0, child: CircularProgressIndicator()),
+        child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
       );
     }
   }
@@ -227,25 +233,25 @@ class ScrollBtn extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
     const radius = Radius.circular(4);
     final borderRadius = isStart
         ? const BorderRadiusDirectional.only(topEnd: radius, bottomEnd: radius)
         : const BorderRadiusDirectional.only(topStart: radius, bottomStart: radius);
+    final resolvedRadius = borderRadius.resolve(Directionality.of(context));
+    final showLeftArrow = isStart != isRtl;
     return Material(
-      borderRadius: borderRadius,
+      color: theme.colorScheme.primaryContainer,
+      elevation: 3,
+      borderRadius: resolvedRadius,
       child: InkWell(
-        borderRadius: borderRadius.resolve(Directionality.of(context)),
+        borderRadius: resolvedRadius,
         onTap: onTap,
-        child: Container(
+        child: SizedBox(
           width: 48,
           height: 24,
-          decoration: BoxDecoration(
-            color: theme.colorScheme.primaryContainer,
-            borderRadius: borderRadius,
-            boxShadow: [BoxShadow(color: theme.colorScheme.shadow, blurRadius: 12, offset: const Offset(0, 3))],
-          ),
           child: Icon(
-            isStart ? Icons.arrow_left_rounded : Icons.arrow_right_rounded,
+            showLeftArrow ? Icons.arrow_left_rounded : Icons.arrow_right_rounded,
             color: theme.colorScheme.onPrimaryContainer,
           ),
         ),

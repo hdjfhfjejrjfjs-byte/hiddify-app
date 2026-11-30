@@ -13,7 +13,6 @@ class AdaptiveMenuItem<T> {
     this.trailingIcon,
     this.divider = false,
     this.onTap,
-    this.isSelected,
     this.subItems,
   });
 
@@ -22,11 +21,10 @@ class AdaptiveMenuItem<T> {
   final Widget? trailingIcon;
   final bool divider;
   final T Function()? onTap;
-  final bool? isSelected;
   final List<AdaptiveMenuItem>? subItems;
 
-  (String, Widget?, Widget?, bool, T Function()?, bool?, List<AdaptiveMenuItem<dynamic>>?) _equality() =>
-      (title, leadingIcon, trailingIcon, divider, onTap, isSelected, subItems);
+  (String, Widget?, Widget?, bool, T Function()?, List<AdaptiveMenuItem<dynamic>>?) _equality() =>
+      (title, leadingIcon, trailingIcon, divider, onTap, subItems);
 
   @override
   bool operator ==(covariant AdaptiveMenuItem other) {

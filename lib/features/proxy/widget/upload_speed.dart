@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -38,11 +39,11 @@ String formatMbps(int bytesPerSecond) {
 /// or more, red below.
 Color uploadSpeedColor(BuildContext context, int bytesPerSecond) {
   final value = bytesPerSecond * 8 / 1e6;
-  final dark = Theme.of(context).brightness == Brightness.dark;
+  final semantic = AppSemanticColors.of(context);
   return switch (value) {
-    >= 10 => dark ? Colors.lightGreen : Colors.green,
-    >= 2 => dark ? Colors.orange : Colors.deepOrangeAccent,
-    _ => dark ? Colors.redAccent : Colors.red,
+    >= 10 => semantic.success,
+    >= 2 => semantic.warning,
+    _ => semantic.danger,
   };
 }
 
@@ -106,7 +107,7 @@ class UploadSpeedChip extends ConsumerWidget {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     final unit = dense
-        ? theme.textTheme.labelSmall?.copyWith(fontSize: 9, color: s.onSurfaceVariant, letterSpacing: .3)
+        ? theme.textTheme.labelSmall?.copyWith(color: s.onSurfaceVariant, letterSpacing: .2)
         : theme.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant);
 
     // once tested, the arrows say what each number is: the gauge shows only before the first test;
@@ -146,7 +147,7 @@ class UploadSpeedChip extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         part(value, lineBusy, arrow, old, first: true),
-        if (value > 0) faded(old, Text(' Mbps', style: unit?.copyWith(fontSize: 10))),
+        if (value > 0) faded(old, Text(' Mbps', style: unit)),
       ],
     );
     final Widget content = stacked
@@ -200,8 +201,7 @@ class UploadSpeedChip extends ConsumerWidget {
                         downloadCached,
                         first: !gauge && !showUp,
                       ),
-                    if (speed > 0 || downloadSpeed > 0)
-                      faded(allOld, Text(' Mbps', style: dense && both ? unit?.copyWith(fontSize: 8) : unit)),
+                    if (speed > 0 || downloadSpeed > 0) faded(allOld, Text(' Mbps', style: unit)),
                   ],
           );
 

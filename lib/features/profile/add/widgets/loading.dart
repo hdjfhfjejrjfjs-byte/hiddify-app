@@ -27,10 +27,10 @@ class ProfileLoading extends ConsumerWidget {
             Semantics(
               liveRegion: true,
               child: Container(
-                padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+                padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 14, 10),
                 decoration: BoxDecoration(
                   color: theme.colorScheme.errorContainer.withValues(alpha: .6),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -67,7 +67,7 @@ class ProfileLoading extends ConsumerWidget {
             onPressed: () {
               ref.invalidate(addProfileNotifierProvider);
             },
-            child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+            child: Text(t.common.cancel),
           ),
         ],
       ),

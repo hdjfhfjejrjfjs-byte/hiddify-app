@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -16,7 +17,7 @@ class FixBtn extends ConsumerWidget {
     final theme = Theme.of(context);
     final isMobile = Breakpoint(context).isMobile();
     final color = theme.colorScheme.primary;
-    final borderRadius = BorderRadius.circular(18);
+    const borderRadius = AppRadius.card;
 
     return Expanded(
       child: InkWell(

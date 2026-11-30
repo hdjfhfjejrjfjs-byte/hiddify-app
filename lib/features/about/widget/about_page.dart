@@ -1,4 +1,3 @@
-import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gap/gap.dart';
@@ -25,6 +24,7 @@ class AboutPage extends HookConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final appInfo = ref.watch(appInfoProvider).requireValue;
     final appUpdate = ref.watch(appUpdateNotifierProvider);
+    final isChecking = appUpdate is AppUpdateStateChecking;
 
     ref.listen(appUpdateNotifierProvider, (_, next) async {
       if (!context.mounted) return;
@@ -43,17 +43,20 @@ class AboutPage extends HookConsumerWidget {
     final conditionalTiles = [
       if (appInfo.release.allowCustomUpdateChecker)
         ListTile(
+          leading: isChecking
+              ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5))
+              : const Icon(Icons.sync_rounded),
           title: Text(t.pages.about.checkForUpdate),
-          trailing: switch (appUpdate) {
-            AppUpdateStateChecking() => const SizedBox(width: 24, height: 24, child: CircularProgressIndicator()),
-            _ => const Icon(FluentIcons.arrow_sync_24_regular),
-          },
-          onTap: () async {
-            await ref.read(appUpdateNotifierProvider.notifier).check();
-          },
+          enabled: !isChecking,
+          onTap: isChecking
+              ? null
+              : () async {
+                  await ref.read(appUpdateNotifierProvider.notifier).check();
+                },
         ),
       if (appInfo.release.allowCustomUpdateChecker)
         SwitchListTile.adaptive(
+          secondary: const Icon(Icons.science_rounded),
           title: Text(t.pages.about.betaUpdates),
           subtitle: Text(t.pages.about.betaUpdatesMsg),
           value: ref.watch(Preferences.betaUpdates),
@@ -61,10 +64,11 @@ class AboutPage extends HookConsumerWidget {
         ),
       if (PlatformUtils.isDesktop)
         ListTile(
+          leading: const Icon(Icons.folder_open_rounded),
           title: Text(t.pages.about.openWorkingDir),
-          trailing: const Icon(FluentIcons.open_folder_24_regular),
+          trailing: const Icon(Icons.open_in_new_rounded, size: 18),
           onTap: () async {
-            final path = ref.watch(appDirectoriesProvider).requireValue.workingDir.uri;
+            final path = ref.read(appDirectoriesProvider).requireValue.workingDir.uri;
             await UriUtils.tryLaunch(path);
           },
         ),
@@ -76,12 +80,16 @@ class AboutPage extends HookConsumerWidget {
         actions: [
           PopupMenuButton(
             icon: Icon(AdaptiveIcon(context).more),
+            tooltip: MaterialLocalizations.of(context).showMenuTooltip,
             itemBuilder: (context) {
               return [
                 PopupMenuItem(
                   child: Text(t.common.addToClipboard),
-                  onTap: () {
-                    Clipboard.setData(ClipboardData(text: appInfo.format()));
+                  onTap: () async {
+                    await Clipboard.setData(ClipboardData(text: appInfo.format()));
+                    ref
+                        .read(inAppNotificationControllerProvider)
+                        .showSuccessToast(t.common.msg.export.clipboard.success);
                   },
                 ),
               ];
@@ -100,13 +108,24 @@ class AboutPage extends HookConsumerWidget {
                 children: [
                   Assets.images.logo.svg(width: 64, height: 64),
                   const Gap(16),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(t.common.appTitle, style: Theme.of(context).textTheme.titleLarge),
-                      const Gap(4),
-                      Text("${t.common.version} ${appInfo.presentVersion}"),
-                    ],
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          t.common.appTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const Gap(4),
+                        Text(
+                          "${t.common.version} ${appInfo.presentVersion}",
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -117,23 +136,26 @@ class AboutPage extends HookConsumerWidget {
               ...conditionalTiles,
               if (conditionalTiles.isNotEmpty) const Divider(),
               ListTile(
+                leading: const Icon(Icons.bug_report_rounded),
                 title: Text(t.pages.about.reportProblem),
                 subtitle: Text(t.pages.about.reportProblemMsg),
-                trailing: const Icon(FluentIcons.chat_warning_24_regular),
+                trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () async {
                   await ref.read(dialogNotifierProvider.notifier).showReportProblem();
                 },
               ),
               ListTile(
+                leading: const Icon(Icons.code_rounded),
                 title: Text(t.pages.about.sourceCode),
-                trailing: const Icon(FluentIcons.open_24_regular),
+                trailing: const Icon(Icons.open_in_new_rounded, size: 18),
                 onTap: () async {
                   await UriUtils.tryLaunch(Uri.parse(Constants.githubUrl));
                 },
               ),
               ListTile(
+                leading: const Icon(Icons.send_rounded),
                 title: Text(t.pages.about.telegramChannel),
-                trailing: const Icon(FluentIcons.open_24_regular),
+                trailing: const Icon(Icons.open_in_new_rounded, size: 18),
                 onTap: () async {
                   await UriUtils.tryLaunchAppOrWeb(
                     Uri.parse(Constants.telegramChannelAppUrl),
@@ -142,15 +164,17 @@ class AboutPage extends HookConsumerWidget {
                 },
               ),
               ListTile(
+                leading: const Icon(Icons.description_rounded),
                 title: Text(t.pages.about.termsAndConditions),
-                trailing: const Icon(FluentIcons.open_24_regular),
+                trailing: const Icon(Icons.open_in_new_rounded, size: 18),
                 onTap: () async {
                   await UriUtils.tryLaunch(Uri.parse(Constants.termsAndConditionsUrl));
                 },
               ),
               ListTile(
+                leading: const Icon(Icons.privacy_tip_rounded),
                 title: Text(t.pages.about.privacyPolicy),
-                trailing: const Icon(FluentIcons.open_24_regular),
+                trailing: const Icon(Icons.open_in_new_rounded, size: 18),
                 onTap: () async {
                   await UriUtils.tryLaunch(Uri.parse(Constants.privacyPolicyUrl));
                 },

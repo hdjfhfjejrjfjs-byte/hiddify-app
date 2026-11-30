@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/features/profile/model/profile_sort_enum.dart';
@@ -20,6 +21,7 @@ class SortProfilesDialog extends HookConsumerWidget {
         constraints: AlertDialogConst.boxConstraints,
         child: SingleChildScrollView(
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               ...ProfilesSort.values.map((e) {
                 final selected = sort.by == e;
@@ -42,12 +44,16 @@ class SortProfilesDialog extends HookConsumerWidget {
                   },
                   selected: selected,
                   leading: Icon(e.icon),
+                  trailing: selected ? Icon(Icons.check_rounded, color: theme.colorScheme.primary) : null,
                 );
               }),
             ],
           ),
         ),
       ),
+      actions: [
+        TextButton(onPressed: () => context.pop(), child: Text(t.common.close)),
+      ],
     );
   }
 }

@@ -9,7 +9,7 @@ class StatsCard extends StatelessWidget {
     super.key,
     this.title,
     this.titleStyle,
-    this.padding = const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+    this.padding = const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
     this.labelStyle,
     this.dataStyle,
     required this.stats,
@@ -24,11 +24,12 @@ class StatsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveTitleStyle = titleStyle ?? Theme.of(context).textTheme.bodySmall;
-    final effectiveLabelStyle =
-        labelStyle ?? Theme.of(context).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w300);
+    final theme = Theme.of(context);
+    final effectiveTitleStyle =
+        titleStyle ?? theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final effectiveLabelStyle = labelStyle ?? theme.textTheme.labelMedium;
     final effectiveDataStyle =
-        dataStyle ?? Theme.of(context).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w300);
+        dataStyle ?? theme.textTheme.bodySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 
     return Card(
       margin: EdgeInsets.zero,
@@ -39,13 +40,17 @@ class StatsCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (title != null) ...[Text(title!, style: effectiveTitleStyle), const Gap(4)],
+            if (title != null) ...[
+              Text(title!, maxLines: 1, overflow: TextOverflow.ellipsis, style: effectiveTitleStyle),
+              const Gap(4),
+            ],
             ...stats
                 .map((stat) {
                   Widget label = IconTheme.merge(
                     data: const IconThemeData(size: 14),
                     child: DefaultTextStyle(
                       style: effectiveLabelStyle!,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       child: stat.label,
                     ),
@@ -56,9 +61,16 @@ class StatsCard extends StatelessWidget {
                   return Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      label,
-                      const Gap(2),
-                      DefaultTextStyle(style: effectiveDataStyle!, overflow: TextOverflow.ellipsis, child: stat.data),
+                      Flexible(child: label),
+                      const Gap(6),
+                      Flexible(
+                        child: DefaultTextStyle(
+                          style: effectiveDataStyle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          child: stat.data,
+                        ),
+                      ),
                     ],
                   );
                 })

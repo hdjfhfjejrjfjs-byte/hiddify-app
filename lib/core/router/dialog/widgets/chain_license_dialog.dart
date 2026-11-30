@@ -29,69 +29,55 @@ class ChainLicenseDialog extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
+    final colors = Theme.of(context).colorScheme;
 
     final termsKey = mode.isWarp() ? WarpConst.warpTermsOfServiceKey : PsiphonConst.psiphonTermsOfServiceKey;
     final privacyKey = mode.isWarp() ? WarpConst.warpPrivacyPolicyKey : PsiphonConst.psiphonPrivacyPolicyKey;
 
-    final focusStates = <String, ValueNotifier<bool>>{
-      termsKey: useState<bool>(false),
-      privacyKey: useState<bool>(false),
-    };
-    final focusNodes = <String, FocusNode>{termsKey: useFocusNode(), privacyKey: useFocusNode()};
+    final termsFocused = useState(false);
+    final privacyFocused = useState(false);
+    final termsNode = useFocusNode();
+    final privacyNode = useFocusNode();
+
+    final termsRecognizer = useMemoized(TapGestureRecognizer.new);
+    final privacyRecognizer = useMemoized(TapGestureRecognizer.new);
 
     useEffect(() {
-      for (final entry in focusNodes.entries) {
-        entry.value.addListener(() => focusStates[entry.key]!.value = entry.value.hasPrimaryFocus);
-      }
-      return null;
-    }, []);
+      void onTermsFocus() => termsFocused.value = termsNode.hasPrimaryFocus;
+      void onPrivacyFocus() => privacyFocused.value = privacyNode.hasPrimaryFocus;
+      termsNode.addListener(onTermsFocus);
+      privacyNode.addListener(onPrivacyFocus);
+      return () {
+        termsNode.removeListener(onTermsFocus);
+        privacyNode.removeListener(onPrivacyFocus);
+        termsRecognizer.dispose();
+        privacyRecognizer.dispose();
+      };
+    }, [termsNode, privacyNode, termsRecognizer, privacyRecognizer]);
+
+    final termsUrl = mode.isWarp() ? WarpConst.url[termsKey]! : PsiphonConst.url[termsKey]!;
+    final privacyUrl = mode.isWarp() ? WarpConst.url[privacyKey]! : PsiphonConst.url[privacyKey]!;
+    termsRecognizer.onTap = () => UriUtils.tryLaunch(Uri.parse(termsUrl));
+    privacyRecognizer.onTap = () => UriUtils.tryLaunch(Uri.parse(privacyUrl));
+
+    TextStyle linkStyle(bool focused) => TextStyle(
+      color: focused ? colors.tertiary : colors.primary,
+      fontWeight: FontWeight.w600,
+      decoration: TextDecoration.underline,
+      decorationColor: focused ? colors.tertiary : colors.primary,
+    );
 
     final title = mode.isWarp() ? t.dialogs.warpLicense.title : t.dialogs.psiphonLicense.title;
-
     final description = mode.isWarp()
         ? t.dialogs.warpLicense.description(
-            tos: (text) => TextSpan(
-              text: text,
-              style: TextStyle(color: focusStates[termsKey]!.value ? Colors.green : Colors.blue),
-              recognizer: TapGestureRecognizer()
-                ..onTap = () async {
-                  await UriUtils.tryLaunch(Uri.parse(WarpConst.url[termsKey]!));
-                },
-            ),
-            privacy: (text) => TextSpan(
-              text: text,
-              style: TextStyle(color: focusStates[privacyKey]!.value ? Colors.green : Colors.blue),
-              recognizer: TapGestureRecognizer()
-                ..onTap = () async {
-                  await UriUtils.tryLaunch(Uri.parse(WarpConst.url[privacyKey]!));
-                },
-            ),
+            tos: (text) => TextSpan(text: text, style: linkStyle(termsFocused.value), recognizer: termsRecognizer),
+            privacy: (text) =>
+                TextSpan(text: text, style: linkStyle(privacyFocused.value), recognizer: privacyRecognizer),
           )
         : t.dialogs.psiphonLicense.description(
-            tos: (text) => TextSpan(
-              text: text,
-              style: TextStyle(
-                color: focusStates[termsKey]!.value ? Colors.green : Colors.blue,
-                fontWeight: FontWeight.bold,
-                decoration: TextDecoration.underline,
-              ),
-              recognizer: TapGestureRecognizer()
-                ..onTap = () async {
-                  await UriUtils.tryLaunch(Uri.parse(PsiphonConst.url[termsKey]!));
-                },
-            ),
-            privacy: (text) => TextSpan(
-              text: text,
-              style: TextStyle(
-                color: focusStates[privacyKey]!.value ? Colors.green : Colors.blue,
-                fontWeight: FontWeight.bold,
-                decoration: TextDecoration.underline,
-              ),
-              recognizer: TapGestureRecognizer()
-                ..onTap = () async {
-                  await UriUtils.tryLaunch(Uri.parse(PsiphonConst.url[privacyKey]!));
-                },
-            ),
+            tos: (text) => TextSpan(text: text, style: linkStyle(termsFocused.value), recognizer: termsRecognizer),
+            privacy: (text) =>
+                TextSpan(text: text, style: linkStyle(privacyFocused.value), recognizer: privacyRecognizer),
           );
 
     return AlertDialog(
@@ -102,12 +88,12 @@ class ChainLicenseDialog extends HookConsumerWidget {
           child: Column(
             children: [
               Focus(
-                focusNode: focusNodes[termsKey],
+                focusNode: termsNode,
                 onKeyEvent: (node, event) => _handleKeyEvent(event, termsKey),
                 child: const Gap(0.1),
               ),
               Focus(
-                focusNode: focusNodes[privacyKey],
+                focusNode: privacyNode,
                 onKeyEvent: (node, event) => _handleKeyEvent(event, privacyKey),
                 child: const Gap(0.1),
               ),
@@ -117,18 +103,8 @@ class ChainLicenseDialog extends HookConsumerWidget {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () {
-            context.pop(false);
-          },
-          child: Text(t.common.decline),
-        ),
-        TextButton(
-          onPressed: () {
-            context.pop(true);
-          },
-          child: Text(t.common.agree),
-        ),
+        TextButton(onPressed: () => context.pop(false), child: Text(t.common.decline)),
+        FilledButton(onPressed: () => context.pop(true), child: Text(t.common.agree)),
       ],
     );
   }

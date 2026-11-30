@@ -29,23 +29,42 @@ class MyAdaptiveLayout extends HookConsumerWidget {
     final primaryFocusHash = useState<int?>(null);
     final navScopeNode = useFocusScopeNode();
     useEffect(() {
+      bool isArrowConsumingFocus(FocusNode? node) {
+        final ctx = node?.context;
+        if (ctx == null) return false;
+        if (ctx.widget is EditableText || ctx.widget is Slider) return true;
+        return ctx.findAncestorWidgetOfExactType<EditableText>() != null ||
+            ctx.findAncestorWidgetOfExactType<Slider>() != null;
+      }
+
       bool handler(KeyEvent event) {
         final arrows = isMobileBreakpoint ? KeyboardConst.verticalArrows : KeyboardConst.horizontalArrows;
         if (!arrows.contains(event.logicalKey)) return false;
+        final currentFocus = FocusManager.instance.primaryFocus;
+        // Never hijack arrow keys from text inputs, sliders, or overlays/dialogs.
+        if (isArrowConsumingFocus(currentFocus)) return false;
+        final focusCtx = currentFocus?.context;
+        if (focusCtx != null && ModalRoute.of(focusCtx)?.isCurrent == false) return false;
+        final inBranch = branchesScope.values.any((node) => node.hasFocus);
+        final inNav = navScopeNode.hasFocus;
+        if (!inBranch && !inNav) return false;
+
         if (event is KeyDownEvent) {
-          primaryFocusHash.value = FocusManager.instance.primaryFocus.hashCode;
-        } else {
-          // focus node does not change => true.
-          if (primaryFocusHash.value == FocusManager.instance.primaryFocus.hashCode) {
-            if (branchesScope.values.any((node) => node.hasFocus)) {
+          primaryFocusHash.value = currentFocus.hashCode;
+          return false;
+        }
+        if (event is KeyUpEvent) {
+          if (primaryFocusHash.value == currentFocus.hashCode) {
+            if (inBranch) {
               navScopeNode.requestFocus();
-            } else if (navScopeNode.hasFocus) {
+            } else if (inNav) {
               branchesScope[getNameOfBranch(isMobileBreakpoint, showProfilesAction, navigationShell.currentIndex)]
                   ?.requestFocus();
             }
           }
+          primaryFocusHash.value = null;
         }
-        return true;
+        return false;
       }
 
       HardwareKeyboard.instance.addHandler(handler);
@@ -101,6 +120,9 @@ class MyAdaptiveLayout extends HookConsumerWidget {
                         node: navScopeNode,
                         child: NavigationRail(
                           extended: Breakpoint(context).isDesktop(),
+                          labelType: Breakpoint(context).isDesktop()
+                              ? NavigationRailLabelType.none
+                              : NavigationRailLabelType.all,
                           destinations: _navRailDests(_actions(t, showProfilesAction, isMobileBreakpoint)),
                           selectedIndex: navigationShell.currentIndex,
                           onDestinationSelected: (index) => _onTap(context, index),

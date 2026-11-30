@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:hiddify/features/proxy/widget/upload_speed.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -53,7 +55,7 @@ class SpeedTestDialog extends HookConsumerWidget {
     final both = direction.value == SpeedTestDirection.both;
     // both ways, each proxy takes its megabytes twice
     final total = tested == null ? null : tested * size.value * (both ? 2 : 1);
-    final warn = theme.brightness == Brightness.dark ? const Color(0xFFFFB74D) : Colors.orange.shade800;
+    final warn = AppSemanticColors.of(context).warning;
     final accent = (total ?? 0) >= _heavy ? warn : s.primary;
 
     Future<void> confirm() async {
@@ -67,7 +69,7 @@ class SpeedTestDialog extends HookConsumerWidget {
       icon: const Icon(Icons.speed_rounded),
       title: Text(text.title),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
+        constraints: AlertDialogConst.boxConstraints,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

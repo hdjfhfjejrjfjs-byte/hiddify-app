@@ -11,6 +11,7 @@ import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/utils/proxy_secret.dart';
 import 'package:hiddify/core/widget/shimmer_skeleton.dart';
 import 'package:hiddify/features/profile/add/phone_import/phone_import_notifier.dart';
@@ -522,6 +523,7 @@ class LanSharingQrDialog extends HookConsumerWidget {
           hostLabel: t.dialogs.qrCode.ip,
           host: ip?.address,
           port: port,
+          otherPort: ref.watch(ConfigOptions.mixedPort),
           onPortSaved: ref.read(ConfigOptions.lanSharingPort.notifier).update,
           // one the user removed in the settings leaves the port open to the whole network
           password: secret.isEmpty ? null : secret,
@@ -594,6 +596,7 @@ class LocalProxyDialog extends ConsumerWidget {
           hostLabel: t.dialogs.localProxy.server,
           host: host,
           port: port,
+          otherPort: ref.watch(ConfigOptions.lanSharingPort),
           onPortSaved: ref.read(ConfigOptions.mixedPort.notifier).update,
           password: asked.isEmpty ? null : asked,
           onSetPassword: setPassword,
@@ -706,6 +709,7 @@ class _ProxyFields extends HookConsumerWidget {
     required this.hostLabel,
     required this.host,
     required this.port,
+    this.otherPort,
     required this.onPortSaved,
     required this.password,
     required this.onSetPassword,
@@ -715,6 +719,7 @@ class _ProxyFields extends HookConsumerWidget {
   final String hostLabel;
   final String? host;
   final int port;
+  final int? otherPort;
   final Future<void> Function(int) onPortSaved;
   final String? password;
   final VoidCallback onSetPassword;
@@ -735,7 +740,8 @@ class _ProxyFields extends HookConsumerWidget {
       mono: field == _Field.password,
       validate: (value) => switch (field) {
         _Field.port => switch (int.tryParse(value)) {
-          final p? when p >= 1024 && p <= 65535 => null,
+          final p? when p >= 1024 && p <= 65535 && p != otherPort => null,
+          final p? when p == otherPort => t.errors.singbox.invalidConfigOptions,
           _ => text.portRange,
         },
         _Field.password => value.length < 4 ? text.passwordTooShort : null,
@@ -760,7 +766,7 @@ class _ProxyFields extends HookConsumerWidget {
         _ => null,
       },
     );
-    Widget edit(_Field field) => _TileIcon(text.edit, Icons.edit_outlined, () => editing.value = field);
+    Widget edit(_Field field) => _TileIcon(text.edit, Icons.edit_rounded, () => editing.value = field);
 
     return AnimatedSize(
       duration: const Duration(milliseconds: 220),
@@ -1285,9 +1291,7 @@ class _CopiedSwap extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
-    final theme = Theme.of(context);
-    // M3 has no success color role; these greens stay readable on light and dark surfaces.
-    final green = theme.brightness == Brightness.dark ? Colors.green.shade300 : Colors.green.shade800;
+    final green = AppSemanticColors.of(context).success;
     const duration = Duration(milliseconds: 200);
 
     // The hidden text is still laid out to hold the size, so keep it out of hit tests and semantics.

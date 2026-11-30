@@ -123,10 +123,24 @@ class SettingsPage extends HookConsumerWidget {
               const PopupMenuDivider(),
               MenuItemButton(
                 child: Text(t.pages.settings.options.reset),
-                onPressed: () async => await ref.read(configOptionNotifierProvider.notifier).resetOption(),
+                onPressed: () async {
+                  final confirmed = await ref
+                      .read(dialogNotifierProvider.notifier)
+                      .showConfirmation(
+                        title: t.pages.settings.options.reset,
+                        message: t.dialogs.confirmation.settings.import.msg,
+                        icon: Icons.restart_alt_rounded,
+                        positiveBtnTxt: t.common.reset,
+                        isDestructive: true,
+                      );
+                  if (confirmed) {
+                    await ref.read(configOptionNotifierProvider.notifier).resetOption();
+                  }
+                },
               ),
             ],
             builder: (context, controller, child) => IconButton(
+              tooltip: MaterialLocalizations.of(context).showMenuTooltip,
               onPressed: () {
                 if (controller.isOpen) {
                   controller.close();
@@ -177,14 +191,12 @@ class SettingsPage extends HookConsumerWidget {
           ),
           if ((PlatformUtils.isIOS || PlatformUtils.isMacOS) &&
               ref.watch(hiddifyCoreServiceProvider).core.hasVpnProfile)
-            Material(
-              child: ListTile(
-                title: Text(t.pages.settings.resetTunnel),
-                leading: const Icon(Icons.autorenew_rounded),
-                onTap: () async {
-                  await ref.read(resetTunnelNotifierProvider.notifier).run();
-                },
-              ),
+            ListTile(
+              title: Text(t.pages.settings.resetTunnel),
+              leading: const Icon(Icons.autorenew_rounded),
+              onTap: () async {
+                await ref.read(resetTunnelNotifierProvider.notifier).run();
+              },
             ),
           if (Breakpoint(context).isMobile()) ...[
             SettingsSection(

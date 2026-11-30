@@ -70,7 +70,7 @@ class EnableAnalyticsPrefTile extends ConsumerWidget {
 
     return SwitchListTile.adaptive(
       title: Text(t.pages.settings.general.enableAnalytics),
-      subtitle: Text(t.pages.settings.general.enableAnalyticsMsg, style: Theme.of(context).textTheme.bodySmall),
+      subtitle: Text(t.pages.settings.general.enableAnalyticsMsg),
       secondary: const Icon(Icons.analytics_rounded),
       value: enabled,
       onChanged: (value) async {

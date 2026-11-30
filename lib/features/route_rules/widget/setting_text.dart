@@ -28,7 +28,7 @@ class SettingText extends ConsumerWidget {
       onTap: () async {
         final result = await ref
             .read(dialogNotifierProvider.notifier)
-            .showSettingText(lable: title, value: value, defaultValue: defaultValue, validator: validator);
+            .showSettingText(label: title, value: value, defaultValue: defaultValue, validator: validator);
         if (result is String) setValue(result);
       },
     );

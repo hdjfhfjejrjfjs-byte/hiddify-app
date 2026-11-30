@@ -8,20 +8,19 @@ import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 const _space = 18.0;
 const _codeFont = 'monospace';
-const _textStyle = TextStyle(fontFamily: _codeFont, fontSize: 16);
-const _options = Icon(Icons.more_horiz, size: 16);
-const _expandIconWidth = 10.0;
+const _textStyle = TextStyle(fontFamily: _codeFont, fontSize: 14);
+const _options = Icon(Icons.more_horiz_rounded, size: 16);
+const _expandIconWidth = 14.0;
 const _rowHeight = 30.0;
 const _popupMenuHeight = 30.0;
 const _popupMenuItemPadding = 20.0;
 const _textSpacer = SizedBox(width: 5);
 const _newKey = "new_key_added";
-const _downArrow = SizedBox(width: _expandIconWidth, child: Icon(FontAwesomeIcons.caretDown, size: 14));
-const _rightArrow = SizedBox(width: _expandIconWidth, child: Icon(FontAwesomeIcons.caretRight, size: 14));
+const _downArrow = SizedBox(width: _expandIconWidth, child: Icon(Icons.arrow_drop_down_rounded, size: 16));
+const _rightArrow = SizedBox(width: _expandIconWidth, child: Icon(Icons.arrow_right_rounded, size: 16));
 const _newDataValue = {"string": "", "bool": false, "num": 0};
 bool _enableMoreOptions = true;
 bool _enableKeyEdit = true;
@@ -495,7 +494,6 @@ class _JsonEditorState extends State<JsonEditor> {
   Timer? _timer;
   Timer? _searchTimer;
   late dynamic _data;
-  late final _themeColor = widget.themeColor ?? Theme.of(context).primaryColor;
   late Editors _editor = widget.editors.first;
   bool _onError = false;
   bool? allExpanded;
@@ -735,11 +733,15 @@ class _JsonEditorState extends State<JsonEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final headerBg = widget.themeColor ?? colors.surfaceContainerHigh;
+    final borderColor = _onError ? colors.error : (widget.themeColor ?? colors.outlineVariant);
     return Directionality(
       textDirection: TextDirection.ltr,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          border: Border.all(width: _onError ? 2 : 1, color: _onError ? Colors.red : _themeColor),
+          border: Border.all(width: _onError ? 2 : 1, color: borderColor),
         ),
         child: SizedBox(
           child: Column(
@@ -747,14 +749,20 @@ class _JsonEditorState extends State<JsonEditor> {
             children: [
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: _themeColor,
-                  border: _onError ? const Border(bottom: BorderSide(color: Colors.red, width: 2)) : null,
+                  color: headerBg,
+                  border: Border(
+                    bottom: BorderSide(
+                      color: _onError ? colors.error : colors.outlineVariant,
+                      width: _onError ? 2 : 1,
+                    ),
+                  ),
                 ),
-                child: Padding(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
                   child: Row(
                     children: [
-                      const Text('Config Editor:  '),
+                      Text('Config Editor:  ', style: theme.textTheme.labelLarge),
                       if (!widget.hideEditorsMenuButton)
                         PopupMenuButton<Editors>(
                           initialValue: _editor,
@@ -792,48 +800,49 @@ class _JsonEditorState extends State<JsonEditor> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(_editor.name, style: const TextStyle(fontSize: 16)),
-                              const Icon(Icons.arrow_drop_down, size: 20),
+                              Text(_editor.name, style: theme.textTheme.titleSmall),
+                              const Icon(Icons.arrow_drop_down_rounded, size: 20),
                             ],
                           ),
                         ),
-                      const Spacer(),
+                      const SizedBox(width: 16),
                       if (_editor == Editors.text) ...[
-                        const SizedBox(width: 20),
                         InkWell(
                           onTap: () {
                             _controller.text = _stringifyData(_data, 0, true);
                           },
-                          child: const Tooltip(message: 'Format', child: Icon(Icons.format_align_left, size: 20)),
+                          child: const Tooltip(message: 'Format', child: Icon(Icons.format_align_left_rounded, size: 20)),
                         ),
                       ] else ...[
-                        const SizedBox(width: 20),
-                        if (_results != null) ...[Text("$_results results"), const SizedBox(width: 5)],
+                        if (_results != null) ...[
+                          Text("$_results results", style: theme.textTheme.labelSmall),
+                          const SizedBox(width: 6),
+                        ],
                         _SearchField(onSearch, onSearchAction),
-                        const SizedBox(width: 20),
+                        const SizedBox(width: 12),
                         InkWell(
                           onTap: () {
                             _expandedObjects[["config"].toString()] = true;
                             expandAllObjects(_data, ["config"]);
                             setState(() {});
                           },
-                          child: const Tooltip(message: 'Expand All', child: Icon(Icons.expand, size: 20)),
+                          child: const Tooltip(message: 'Expand All', child: Icon(Icons.unfold_more_rounded, size: 20)),
                         ),
-                        const SizedBox(width: 20),
+                        const SizedBox(width: 12),
                         InkWell(
                           onTap: () {
                             _expandedObjects.clear();
                             setState(() {});
                           },
-                          child: const Tooltip(message: 'Collapse All', child: Icon(Icons.compress, size: 20)),
+                          child: const Tooltip(message: 'Collapse All', child: Icon(Icons.unfold_less_rounded, size: 20)),
                         ),
                       ],
-                      const SizedBox(width: 20),
+                      const SizedBox(width: 12),
                       InkWell(
                         onTap: copyData,
-                        child: const Tooltip(message: 'Copy', child: Icon(Icons.copy, size: 20)),
+                        child: const Tooltip(message: 'Copy', child: Icon(Icons.copy_rounded, size: 20)),
                       ),
-                      if (widget.actions.isNotEmpty) const SizedBox(width: 20),
+                      if (widget.actions.isNotEmpty) const SizedBox(width: 12),
                       ...widget.actions,
                     ],
                   ),
@@ -1611,49 +1620,58 @@ class _SearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
-      color: Theme.of(context).searchBarTheme.backgroundColor?.resolve({}) ?? Colors.black,
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.outlineVariant),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SizedBox(width: 2),
-          const Icon(Icons.search, size: 20),
-          const SizedBox(width: 5),
+          const SizedBox(width: 4),
+          Icon(Icons.search_rounded, size: 18, color: colors.onSurfaceVariant),
+          const SizedBox(width: 4),
           TextField(
             onChanged: onChanged,
             autocorrect: false,
-            autofocus: true,
+            autofocus: false,
             cursorWidth: 1,
-            style: const TextStyle(fontFamily: _codeFont),
+            style: theme.textTheme.bodySmall?.copyWith(fontFamily: _codeFont, color: colors.onSurface),
             cursorHeight: 12,
             decoration: InputDecoration(
               hintText: "Search",
-              hintStyle: Theme.of(context).textTheme.bodySmall,
-              constraints: const BoxConstraints(maxWidth: 100),
+              hintStyle: theme.textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+              constraints: const BoxConstraints(maxWidth: 110),
               border: InputBorder.none,
-              // fillColor: Colors.transparent,
-              // filled: true,
               isDense: true,
-              contentPadding: const EdgeInsets.all(3),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
               focusedBorder: InputBorder.none,
-              // hoverColor: Colors.transparent,
             ),
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 2),
           InkWell(
             onTap: () {
               onAction(_SearchActions.next);
             },
-            child: const Tooltip(message: 'Next', child: Icon(Icons.keyboard_arrow_down_rounded, size: 20)),
+            child: Tooltip(
+              message: 'Next',
+              child: Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: colors.onSurfaceVariant),
+            ),
           ),
           const SizedBox(width: 2),
           InkWell(
             onTap: () {
               onAction(_SearchActions.prev);
             },
-            child: const Tooltip(message: 'Previous', child: Icon(Icons.keyboard_arrow_up_rounded, size: 20)),
+            child: Tooltip(
+              message: 'Previous',
+              child: Icon(Icons.keyboard_arrow_up_rounded, size: 20, color: colors.onSurfaceVariant),
+            ),
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 4),
         ],
       ),
     );

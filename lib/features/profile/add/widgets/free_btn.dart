@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/locale_preferences.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/features/common/custom_text_scroll.dart';
 import 'package:hiddify/features/profile/add/model/free_profiles_model.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -18,22 +19,22 @@ class FreeBtn extends ConsumerWidget {
     final locale = ref.watch(localePreferencesProvider);
     final isFa = locale.name == AppLocale.fa.name;
     final theme = Theme.of(context);
-    final borderRadius = BorderRadius.circular(18);
+    const borderRadius = AppRadius.card;
 
     return Material(
+      type: MaterialType.transparency,
       borderRadius: borderRadius,
       child: InkWell(
         onTap: onTap,
         borderRadius: borderRadius,
         child: Container(
-          height: 72,
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             borderRadius: borderRadius,
             border: Border.all(color: theme.colorScheme.outlineVariant),
           ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Row(
@@ -48,16 +49,24 @@ class FreeBtn extends ConsumerWidget {
                       ),
                     ),
                     if (freeProfile.neededFeatures != null)
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (freeProfile.neededFeatures!.contains('warp_over_proxies'))
-                            Feature(title: t.common.warp, icon: Icons.add_moderator),
-                          if (freeProfile.neededFeatures!.contains('psiphon_over_proxies'))
-                            Feature(title: t.common.psiphon, icon: Icons.add_moderator),
-                          if (freeProfile.neededFeatures!.contains('fragment'))
-                            Feature(title: t.common.fragment, icon: Icons.content_cut),
-                        ],
+                      Flexible(
+                        flex: 0,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.topEnd,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (freeProfile.neededFeatures!.contains('warp_over_proxies'))
+                                Feature(title: t.common.warp, icon: Icons.add_moderator_rounded),
+                              if (freeProfile.neededFeatures!.contains('psiphon_over_proxies'))
+                                Feature(title: t.common.psiphon, icon: Icons.add_moderator_rounded),
+                              if (freeProfile.neededFeatures!.contains('fragment'))
+                                Feature(title: t.common.fragment, icon: Icons.content_cut_rounded),
+                            ],
+                          ),
+                        ),
                       ),
                   ],
                 ),
@@ -85,8 +94,9 @@ class Feature extends ConsumerWidget {
     final theme = Theme.of(context);
     final color = theme.colorScheme.primary;
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 12, color: theme.colorScheme.primary),
+        Icon(icon, size: 12, color: color),
         const Gap(4),
         Text(title, style: theme.textTheme.labelSmall!.copyWith(color: color)),
       ],

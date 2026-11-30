@@ -9,8 +9,9 @@ class CustomTextScroll extends ConsumerWidget {
   final TextStyle? style;
 
   double calculateHeight(BuildContext context) {
+    final effectiveStyle = DefaultTextStyle.of(context).style.merge(style);
     final TextPainter textPainter = TextPainter(
-      text: TextSpan(text: text, style: style),
+      text: TextSpan(text: text, style: effectiveStyle),
       textDirection: Directionality.of(context),
       maxLines: 1,
       textScaler: MediaQuery.of(context).textScaler,

@@ -6,8 +6,10 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/model/region.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/widget/shimmer_skeleton.dart';
 import 'package:hiddify/features/app_based_routing/data/auto_selection_repository.dart';
 import 'package:hiddify/features/app_based_routing/model/per_app_proxy_mode.dart';
@@ -47,17 +49,41 @@ class RoutingOptionsPage extends HookConsumerWidget {
           const _RegionChip(),
           PopupMenuButton(
             icon: const Icon(Icons.more_vert_rounded),
+            tooltip: MaterialLocalizations.of(context).showMenuTooltip,
             itemBuilder: (_) {
               final notifier = ref.read(rulesNotifierProvider.notifier);
+              final dialogs = ref.read(dialogNotifierProvider.notifier);
               final options = t.pages.settings.routing.routeRule.options;
               return <PopupMenuEntry>[
                 PopupMenuItem(onTap: notifier.importRulesFromClipboard, child: Text(options.import.clipboard)),
-                PopupMenuItem(onTap: notifier.importRulesFromJsonFile, child: Text(options.import.file)),
+                PopupMenuItem(
+                  onTap: () async {
+                    final ok = await dialogs.showConfirmation(
+                      title: t.common.msg.import.confirm,
+                      message: t.dialogs.confirmation.settings.import.msg,
+                      icon: Icons.file_download_rounded,
+                    );
+                    if (ok) await notifier.importRulesFromJsonFile();
+                  },
+                  child: Text(options.import.file),
+                ),
                 const PopupMenuDivider(),
                 PopupMenuItem(onTap: notifier.exportJsonToClipboard, child: Text(options.export.clipboard)),
                 PopupMenuItem(onTap: notifier.saveRulesAsJsonFile, child: Text(options.export.file)),
                 const PopupMenuDivider(),
-                PopupMenuItem(onTap: notifier.resetRules, child: Text(options.reset)),
+                PopupMenuItem(
+                  onTap: () async {
+                    final ok = await dialogs.showConfirmation(
+                      title: options.reset,
+                      message: t.dialogs.confirmation.settings.import.msg,
+                      icon: Icons.restart_alt_rounded,
+                      positiveBtnTxt: t.common.reset,
+                      isDestructive: true,
+                    );
+                    if (ok) await notifier.resetRules();
+                  },
+                  child: Text(options.reset),
+                ),
               ];
             },
           ),
@@ -218,7 +244,7 @@ class _AppBasedRoutingSection extends ConsumerWidget {
                     ),
                   ),
             onTap: mode == null ? () => service.setEnabled(true) : null,
-            trailing: Switch(value: mode != null, onChanged: service.setEnabled),
+            trailing: Switch.adaptive(value: mode != null, onChanged: service.setEnabled),
           ),
           if (mode != null) ...[
             _AppListRow(mode: mode),
@@ -227,7 +253,7 @@ class _AppBasedRoutingSection extends ConsumerWidget {
               _AutoSelection(region: region),
             ],
           ],
-          const Divider(height: 3, thickness: 3),
+          const Divider(),
         ],
       ),
     );
@@ -450,7 +476,7 @@ class _AutoSelection extends ConsumerWidget {
                 maintainSize: true,
                 maintainAnimation: true,
                 maintainState: true,
-                child: Switch(value: isOn, onChanged: service.setAutoSelection),
+                child: Switch.adaptive(value: isOn, onChanged: service.setAutoSelection),
               ),
               if (loading)
                 const SizedBox(
@@ -500,23 +526,28 @@ class _PinnedOptions extends ConsumerWidget {
       children: [
         _MenuOption(
           title: routing.balancerStrategy.title,
+          icon: Icons.balance_rounded,
           selected: ref.watch(ConfigOptions.balancerStrategy),
           choices: BalancerStrategy.values,
           present: (value) => value.present(t),
           onSelected: ref.read(ConfigOptions.balancerStrategy.notifier).update,
+          onReset: ref.read(ConfigOptions.balancerStrategy.notifier).reset,
           describe: (value) => value.describe(t),
         ),
         divider,
         _MenuOption(
           title: routing.defaultProxy.title,
+          icon: Icons.alt_route_rounded,
           selected: ref.watch(ConfigOptions.defaultProxy),
           choices: DefaultProxy.values,
           present: (value) => value.present(t),
           onSelected: ref.read(ConfigOptions.defaultProxy.notifier).update,
+          onReset: ref.read(ConfigOptions.defaultProxy.notifier).reset,
           describe: (value) => value.describe(t),
         ),
         divider,
         SwitchListTile.adaptive(
+          secondary: const Icon(Icons.dns_rounded),
           title: Text(routing.resolveDestination),
           value: ref.watch(ConfigOptions.resolveDestination),
           onChanged: ref.read(ConfigOptions.resolveDestination.notifier).update,
@@ -524,58 +555,51 @@ class _PinnedOptions extends ConsumerWidget {
         divider,
         _MenuOption(
           title: routing.ipv6Route,
+          icon: Icons.public_rounded,
           helpTitle: routing.ipv6RouteHelpTitle,
           help: routing.ipv6RouteHelp,
           selected: ref.watch(ConfigOptions.ipv6Mode),
           choices: IPv6Mode.values,
           present: (value) => value.present(t),
           onSelected: ref.read(ConfigOptions.ipv6Mode.notifier).update,
+          onReset: ref.read(ConfigOptions.ipv6Mode.notifier).reset,
           describe: (value) => value.describe(t),
           // turning IPv6 on is the one choice that can break sites: say why first
           confirm: (context, value) async {
             if (value == IPv6Mode.ipv4Only || ref.read(ConfigOptions.ipv6Mode) != IPv6Mode.ipv4Only) return true;
-            final turnOn = await showDialog<bool>(
-              context: context,
-              builder: (context) => AlertDialog(
-                title: Text(routing.ipv6RouteTurnOnTitle),
-                content: SingleChildScrollView(child: Text(routing.ipv6RouteHelp)),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
-                  ),
-                  FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(routing.ipv6RouteTurnOn)),
-                ],
-              ),
-            );
-            return turnOn ?? false;
+            return await ref
+                .read(dialogNotifierProvider.notifier)
+                .showConfirmation(
+                  title: routing.ipv6RouteTurnOnTitle,
+                  message: routing.ipv6RouteHelp,
+                  positiveBtnTxt: routing.ipv6RouteTurnOn,
+                );
           },
         ),
-        const Divider(height: 3, thickness: 3),
+        const Divider(),
       ],
     );
   }
 }
 
-/// A choice on one line: the value sits at the end, and its menu opens there.
-class _MenuOption<T> extends HookWidget {
+/// A choice row using the standard [SettingPickerDialog] shared across Settings.
+class _MenuOption<T> extends HookConsumerWidget {
   const _MenuOption({
     required this.title,
+    required this.icon,
     required this.selected,
     required this.choices,
     required this.present,
     required this.onSelected,
+    this.onReset,
     this.describe,
-    this.subtitle,
     this.helpTitle,
     this.help,
     this.confirm,
   });
 
   final String title;
-
-  /// One short line under the title, shown whenever the picked choice's description is not.
-  final String? subtitle;
+  final IconData icon;
 
   /// The longer story, behind a small info button next to the title.
   final String? helpTitle;
@@ -587,13 +611,14 @@ class _MenuOption<T> extends HookWidget {
   final List<T> choices;
   final String Function(T value) present;
   final ValueChanged<T> onSelected;
+  final VoidCallback? onReset;
   final String Function(T value)? describe;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(translationsProvider).requireValue;
     final theme = Theme.of(context);
     final color = theme.colorScheme.onSurfaceVariant;
-    final menu = useMemoized(GlobalKey<PopupMenuButtonState<T>>.new);
     // the description shows for a few seconds after a pick; a new pick restarts the count
     final picked = useState(false);
     useEffect(() {
@@ -602,12 +627,12 @@ class _MenuOption<T> extends HookWidget {
       return hide.cancel;
     }, [picked.value, selected]);
     return ListTile(
+      leading: Icon(icon),
       title: help == null
           ? Text(title)
           : Row(
-              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(title),
+                Flexible(child: Text(title)),
                 IconButton(
                   icon: Icon(Icons.info_outline_rounded, size: 18, color: color),
                   visualDensity: VisualDensity.compact,
@@ -618,11 +643,14 @@ class _MenuOption<T> extends HookWidget {
                     context: context,
                     builder: (context) => AlertDialog(
                       title: helpTitle != null ? Text(helpTitle!) : null,
-                      content: SingleChildScrollView(child: Text(help!)),
+                      content: ConstrainedBox(
+                        constraints: AlertDialogConst.boxConstraints,
+                        child: SingleChildScrollView(child: Text(help!)),
+                      ),
                       actions: [
-                        TextButton(
+                        FilledButton.tonal(
                           onPressed: () => Navigator.of(context).pop(),
-                          child: Text(MaterialLocalizations.of(context).okButtonLabel),
+                          child: Text(t.common.ok),
                         ),
                       ],
                     ),
@@ -630,45 +658,24 @@ class _MenuOption<T> extends HookWidget {
                 ),
               ],
             ),
-      subtitle: describe != null && picked.value
-          ? Text(describe!(selected))
-          : subtitle != null
-          ? Text(subtitle!, style: theme.textTheme.bodySmall?.copyWith(color: color))
-          : null,
-      // the row takes the tap, so all of it ripples
-      onTap: () => menu.currentState?.showButtonMenu(),
-      trailing: IgnorePointer(
-        // a popup menu, so back closes it and not the page
-        child: PopupMenuButton<T>(
-          key: menu,
-          position: PopupMenuPosition.under,
-          onSelected: (value) async {
-            if (confirm != null && !await confirm!(context, value)) return;
-            if (!context.mounted) return;
-            picked.value = true;
-            onSelected(value);
-          },
-          itemBuilder: (_) => [
-            for (final choice in choices)
-              PopupMenuItem(
-                value: choice,
-                child: Row(
-                  children: [
-                    Expanded(child: Text(present(choice))),
-                    if (choice == selected) const Icon(Icons.check_rounded),
-                  ],
-                ),
-              ),
-          ],
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(present(selected), style: theme.textTheme.bodyMedium?.copyWith(color: color)),
-              Icon(Icons.arrow_drop_down_rounded, color: color),
-            ],
-          ),
-        ),
-      ),
+      subtitle: Text(describe != null && picked.value ? describe!(selected) : present(selected)),
+      onTap: () async {
+        final value = await ref
+            .read(dialogNotifierProvider.notifier)
+            .showSettingPicker<T>(
+              title: title,
+              selected: selected,
+              options: choices,
+              getTitle: present,
+              onReset: onReset,
+            );
+        if (value == null || value == selected) return;
+        if (!context.mounted) return;
+        if (confirm != null && !await confirm!(context, value)) return;
+        if (!context.mounted) return;
+        picked.value = true;
+        onSelected(value);
+      },
     );
   }
 }

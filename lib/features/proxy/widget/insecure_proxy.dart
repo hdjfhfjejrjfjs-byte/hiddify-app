@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -72,10 +73,10 @@ Future<void> showInsecureProxyNote(BuildContext context, OutboundInfo proxy) => 
         icon: Icon(Icons.lock_open_rounded, color: _warningColor(context)),
         title: Text(t.pages.proxies.insecure.title),
         content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
+          constraints: AlertDialogConst.boxConstraints,
           child: SingleChildScrollView(child: InsecureProxyNote(proxy, framed: false)),
         ),
-        actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(t.common.close))],
+        actions: [FilledButton.tonal(onPressed: () => Navigator.of(context).pop(), child: Text(t.common.close))],
       );
     },
   ),

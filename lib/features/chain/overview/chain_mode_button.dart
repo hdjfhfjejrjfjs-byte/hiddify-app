@@ -36,25 +36,27 @@ class ChainModeButton extends HookConsumerWidget {
         child: InkWell(
           onTap: toggleVisibility,
           borderRadius: BorderRadius.circular(100),
-          child: Container(
-            height: 32,
-            padding: const EdgeInsetsDirectional.only(start: 12, end: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 4),
-                  child: isDisable ? const SizedBox() : ChainModeIcon(mode: mode),
-                ),
-                Flexible(
-                  child: CustomTextScroll(
-                    isDisable ? t.common.disable : mode.present(t),
-                    style: theme.textTheme.labelMedium?.copyWith(color: fColor),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 34),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 12, end: 8, top: 4, bottom: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!isDisable) ...[
+                    ChainModeIcon(mode: mode),
+                    const Gap(4),
+                  ],
+                  Flexible(
+                    child: CustomTextScroll(
+                      isDisable ? t.common.disable : mode.present(t),
+                      style: theme.textTheme.labelMedium?.copyWith(color: fColor),
+                    ),
                   ),
-                ),
-                const Gap(4),
-                Icon(Icons.arrow_drop_down_rounded, size: 16, color: fColor),
-              ],
+                  const Gap(4),
+                  Icon(Icons.arrow_drop_down_rounded, size: 18, color: fColor),
+                ],
+              ),
             ),
           ),
         ),

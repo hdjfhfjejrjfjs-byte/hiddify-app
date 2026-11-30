@@ -410,7 +410,8 @@ class QrCodeScannerDialog extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = ref.read(translationsProvider).requireValue;
+    final t = ref.watch(translationsProvider).requireValue;
+    final popped = useRef(false);
     final controller = useMemoized(MobileScannerController.new);
     useEffect(() => controller.dispose, [controller]);
 
@@ -424,9 +425,10 @@ class QrCodeScannerDialog extends HookConsumerWidget {
       final capture = await controller.analyzeImage(path).catchError((_) => null);
       final rawData = capture?.barcodes.firstOrNull?.rawValue;
       if (!context.mounted) return;
-      if (rawData != null) {
+      if (rawData != null && !popped.value) {
+        popped.value = true;
         context.pop(rawData);
-      } else {
+      } else if (rawData == null) {
         ref.read(inAppNotificationControllerProvider).showErrorToast(t.dialogs.qrScanner.notFound);
       }
     }
@@ -439,29 +441,25 @@ class QrCodeScannerDialog extends HookConsumerWidget {
             MobileScanner(
               controller: controller,
               placeholderBuilder: (context) => const Center(child: CircularProgressIndicator()),
-              overlayBuilder: (context, constraints) => Container(
-                width: MediaQuery.of(context).size.width * 0.7,
-                height: MediaQuery.of(context).size.width * 0.7,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Theme.of(context).colorScheme.primaryContainer, width: 4),
-                ),
-              ),
+              overlayBuilder: (context, constraints) {
+                final scanSize = (constraints.biggest.shortestSide * 0.7).clamp(160.0, 320.0);
+                return Container(
+                  width: scanSize,
+                  height: scanSize,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Theme.of(context).colorScheme.primaryContainer, width: 4),
+                  ),
+                );
+              },
               errorBuilder: (context, error) => Center(child: Text(t.common.msg.permission.denied)),
               onDetect: (barcodes) {
-                final rawData = barcodes.barcodes.first.rawValue;
-                if (rawData != null) context.pop(rawData);
-                // loggy.debug('captured raw: [$rawData]');
-                // if (rawData != null) {
-                //   context.pop(rawData);
-                //   final uri = Uri.tryParse(rawData);
-                //   if (context.mounted && uri != null) {
-                //     // loggy.debug('captured url: [$uri]');
-                //     context.pop(uri.toString());
-                //   }
-                // } else {
-                //   // loggy.warning("unable to capture");
-                // }
+                if (popped.value) return;
+                final rawData = barcodes.barcodes.firstOrNull?.rawValue;
+                if (rawData != null && context.mounted) {
+                  popped.value = true;
+                  context.pop(rawData);
+                }
               },
             ),
             if (hint case final hint?)
@@ -492,8 +490,9 @@ class QrCodeScannerDialog extends HookConsumerWidget {
                 ),
                 margin: const EdgeInsets.all(8),
                 child: IconButton(
+                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
                   onPressed: () => context.pop(),
-                  icon: Icon(Icons.close, color: Theme.of(context).colorScheme.onPrimaryContainer),
+                  icon: Icon(Icons.close_rounded, color: Theme.of(context).colorScheme.onPrimaryContainer),
                   splashRadius: 24,
                 ),
               ),
@@ -507,8 +506,9 @@ class QrCodeScannerDialog extends HookConsumerWidget {
                 ),
                 margin: const EdgeInsets.all(8),
                 child: IconButton(
+                  tooltip: t.common.file,
                   onPressed: scanImage,
-                  icon: Icon(Icons.image_outlined, color: Theme.of(context).colorScheme.onPrimaryContainer),
+                  icon: Icon(Icons.image_rounded, color: Theme.of(context).colorScheme.onPrimaryContainer),
                   splashRadius: 24,
                 ),
               ),

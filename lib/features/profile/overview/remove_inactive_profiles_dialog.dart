@@ -3,6 +3,8 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/features/profile/overview/profiles_notifier.dart';
+import 'package:hiddify/gen/fonts.gen.dart';
+import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Lists [inactive] subscriptions, all checked, with why each one no longer works. Pops with the
@@ -17,6 +19,7 @@ class RemoveInactiveProfilesDialog extends HookConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final strings = t.pages.profiles.removeInactive;
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final localizations = MaterialLocalizations.of(context);
     final checked = useState({for (final item in inactive) item.profile.id});
 
@@ -33,7 +36,7 @@ class RemoveInactiveProfilesDialog extends HookConsumerWidget {
     };
 
     return AlertDialog(
-      icon: const Icon(Icons.delete_sweep_rounded),
+      icon: Icon(Icons.delete_sweep_rounded, color: colors.error),
       title: Text(strings.title),
       content: ConstrainedBox(
         constraints: AlertDialogConst.boxConstraints,
@@ -48,14 +51,19 @@ class RemoveInactiveProfilesDialog extends HookConsumerWidget {
                 shrinkWrap: true,
                 children: [
                   for (final item in inactive)
-                    CheckboxListTile(
+                    CheckboxListTile.adaptive(
                       contentPadding: EdgeInsets.zero,
                       value: checked.value.contains(item.profile.id),
                       onChanged: (value) => checked.value = value ?? false
                           ? {...checked.value, item.profile.id}
                           : ({...checked.value}..remove(item.profile.id)),
-                      title: Text(item.profile.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(reason(item), style: TextStyle(color: theme.colorScheme.error)),
+                      title: Text(
+                        item.profile.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontFamily: PlatformUtils.isWindows ? FontFamily.emoji : null),
+                      ),
+                      subtitle: Text(reason(item), style: TextStyle(color: colors.error)),
                     ),
                 ],
               ),
@@ -66,6 +74,7 @@ class RemoveInactiveProfilesDialog extends HookConsumerWidget {
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(t.common.cancel)),
         FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: colors.error, foregroundColor: colors.onError),
           onPressed: checked.value.isEmpty ? null : () => Navigator.of(context).pop(checked.value.toList()),
           child: Text(strings.remove(count: checked.value.length)),
         ),

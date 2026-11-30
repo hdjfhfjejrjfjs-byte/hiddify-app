@@ -1,6 +1,5 @@
 import 'dart:math';
 
-import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -230,10 +229,25 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
               PopupMenuButton<ProxiesSort>(
                 initialValue: sortBy,
                 onSelected: ref.read(proxiesSortNotifierProvider.notifier).update,
-                icon: const Icon(FluentIcons.arrow_sort_24_regular),
+                icon: const Icon(Icons.sort_rounded),
                 tooltip: t.pages.proxies.sort,
                 itemBuilder: (context) {
-                  return [...ProxiesSort.values.map((e) => PopupMenuItem(value: e, child: Text(e.present(t))))];
+                  return [
+                    ...ProxiesSort.values.map(
+                      (e) => PopupMenuItem(
+                        value: e,
+                        child: Row(
+                          children: [
+                            Expanded(child: Text(e.present(t))),
+                            if (e == sortBy) ...[
+                              const Gap(8),
+                              Icon(Icons.check_rounded, size: 18, color: Theme.of(context).colorScheme.primary),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ];
                 },
               ),
               // "Signal style" (off by default) shows pings as the signal instead of numbers
@@ -279,13 +293,13 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
                         }
                       },
                       tooltip: t.pages.proxies.speedTest.title,
-                      child: const Icon(Icons.speed_rounded, size: 26),
+                      child: const Icon(Icons.speed_rounded),
                     ),
                     const Gap(12),
                     FloatingActionButton(
                       onPressed: () async => await ref.read(proxiesOverviewNotifierProvider.notifier).urlTest("select"),
                       tooltip: t.pages.proxies.testDelay,
-                      child: const Icon(FluentIcons.flash_24_filled),
+                      child: const Icon(Icons.bolt_rounded),
                     ),
                   ],
                 ),

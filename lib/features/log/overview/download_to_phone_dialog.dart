@@ -84,7 +84,10 @@ class _DownloadToPhoneDialogState extends ConsumerState<DownloadToPhoneDialog> {
               width: 200,
               height: 200,
               padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+              decoration: BoxDecoration(
+                color: server != null && error == null ? Colors.white : s.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+              ),
               child: switch ((server, error)) {
                 (_, _?) => Icon(Icons.wifi_off_rounded, size: 56, color: s.error),
                 (final server?, _) => QrImageView(data: server.url.toString(), padding: EdgeInsets.zero),

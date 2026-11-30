@@ -1,11 +1,9 @@
 import 'package:circle_flags/circle_flags.dart';
-import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hiddify/core/haptic/haptic_service.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/utils/ip_utils.dart';
-import 'package:hiddify/gen/fonts.gen.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import "package:simple_icons/simple_icons.dart";
 
@@ -22,7 +20,7 @@ class IPText extends HookConsumerWidget {
     final isVisible = useState(false);
     final textTheme = Theme.of(context).textTheme;
     final ipStyle = (constrained ? textTheme.labelMedium : textTheme.labelLarge)?.copyWith(
-      fontFamily: FontFamily.emoji,
+      fontFeatures: const [FontFeature.tabularFigures()],
     );
 
     return Semantics(
@@ -59,33 +57,6 @@ class IPText extends HookConsumerWidget {
   }
 }
 
-class UnknownIPText extends HookConsumerWidget {
-  const UnknownIPText({required this.text, required this.onTap, this.constrained = false, super.key});
-
-  final String text;
-  final VoidCallback onTap;
-  final bool constrained;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final t = ref.watch(translationsProvider).requireValue;
-    final textTheme = Theme.of(context).textTheme;
-    final style = constrained ? textTheme.bodySmall : textTheme.labelMedium;
-
-    return Semantics(
-      label: t.pages.proxies.ipInfo.address,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-          child: Text(text, style: style, overflow: TextOverflow.ellipsis),
-        ),
-      ),
-    );
-  }
-}
-
 class IPCountryFlag extends HookConsumerWidget {
   const IPCountryFlag({
     required this.countryCode,
@@ -114,7 +85,7 @@ class IPCountryFlag extends HookConsumerWidget {
       child: Padding(
         padding: padding,
         child: (countryCode?.isEmpty ?? true)
-            ? Icon(FluentIcons.question_circle_20_regular, size: size)
+            ? Icon(Icons.help_outline_rounded, size: size)
             : SizedBox(
                 width: size,
                 height: size,

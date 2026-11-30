@@ -22,7 +22,7 @@ class ChainQuickToggles extends StatelessWidget {
   Widget build(BuildContext context) => const Column(
     children: [
       _ChainRow(type: ChainType.extraSecurity),
-      Divider(height: 2, thickness: 2),
+      Divider(),
       _ChainRow(type: ChainType.unblocker),
     ],
   );
@@ -175,6 +175,6 @@ class _SlidingText extends StatelessWidget {
         child: child,
       ),
     ),
-    child: Text(text, key: ValueKey(text), maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+    child: Text(text, key: ValueKey(text), maxLines: 2, overflow: TextOverflow.ellipsis, style: style),
   );
 }

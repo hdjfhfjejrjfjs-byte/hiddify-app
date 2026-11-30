@@ -1,13 +1,14 @@
 import 'package:dartx/dartx.dart';
-import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/widget/empty_state_view.dart';
 import 'package:hiddify/features/app_based_routing/data/selected_data_provider.dart';
 import 'package:hiddify/features/app_based_routing/model/app_package_info.dart';
 import 'package:hiddify/features/app_based_routing/model/pkg_flag.dart';
@@ -62,6 +63,12 @@ class AppListPage extends HookConsumerWidget with PresLogger {
 
     final displayedApps = useMemoized<AsyncValue<List<AppPackageInfo>>>(
       () {
+        if (asyncFilteredApps.hasError) {
+          return AsyncValue.error(asyncFilteredApps.error!, asyncFilteredApps.stackTrace ?? StackTrace.current);
+        }
+        if (selectedApps case AsyncError(:final error, :final stackTrace)) {
+          return AsyncValue.error(error, stackTrace);
+        }
         if (!(selectedApps.hasValue &&
             selectedApps is AsyncData &&
             asyncFilteredApps.hasData &&
@@ -212,7 +219,7 @@ class AppListPage extends HookConsumerWidget with PresLogger {
       appBar: isSearching.value
           ? AppBar(
               title: TextFormField(
-                onChanged: (value) => searchQuery.value = value,
+                onChanged: (value) => searchQuery.value = value.trim(),
                 autofocus: true,
                 decoration: InputDecoration(
                   hintText: "${localizations.searchFieldLabel}...",
@@ -231,7 +238,7 @@ class AppListPage extends HookConsumerWidget with PresLogger {
                   searchQuery.value = "";
                   isSearching.value = false;
                 },
-                icon: const Icon(Icons.close),
+                icon: const Icon(Icons.close_rounded),
                 tooltip: localizations.cancelButtonLabel,
               ),
               bottom: chips,
@@ -240,7 +247,7 @@ class AppListPage extends HookConsumerWidget with PresLogger {
               title: Text(mode?.listTitle(t) ?? t.pages.settings.routing.appBasedRouting.title),
               actions: [
                 IconButton(
-                  icon: const Icon(FluentIcons.search_24_regular),
+                  icon: const Icon(Icons.search_rounded),
                   onPressed: () => isSearching.value = true,
                   tooltip: localizations.searchFieldLabel,
                 ),
@@ -265,8 +272,8 @@ class AppListPage extends HookConsumerWidget with PresLogger {
                           onPressed: () async => await ref
                               .read(dialogNotifierProvider.notifier)
                               .showConfirmation(
-                                title: t.pages.settings.routing.appBasedRouting.options.import.file,
-                                message: t.pages.settings.routing.appBasedRouting.options.import.msg,
+                                title: t.common.msg.import.confirm,
+                                message: t.dialogs.confirmation.appList.import.msg,
                               )
                               .then((shouldImport) async {
                                 if (shouldImport) await ref.read(AppListProvider(mode).notifier).importFile();
@@ -291,10 +298,21 @@ class AppListPage extends HookConsumerWidget with PresLogger {
                     const PopupMenuDivider(),
                     MenuItemButton(
                       child: Text(t.pages.settings.routing.appBasedRouting.options.clearAllSelections),
-                      onPressed: () => ref.read(AppListProvider(mode).notifier).clearAll(),
+                      onPressed: () async {
+                        final confirmed = await ref
+                            .read(dialogNotifierProvider.notifier)
+                            .showConfirmation(
+                              title: t.pages.settings.routing.appBasedRouting.options.clearAllSelections,
+                              message: t.pages.settings.routing.routeRule.genericList.clearListMsg,
+                              icon: Icons.delete_sweep_rounded,
+                              isDestructive: true,
+                            );
+                        if (confirmed) await ref.read(AppListProvider(mode).notifier).clearAll();
+                      },
                     ),
                   ],
                   builder: (context, controller, child) => IconButton(
+                    tooltip: localizations.showMenuTooltip,
                     onPressed: () {
                       if (controller.isOpen) {
                         controller.close();
@@ -305,6 +323,7 @@ class AppListPage extends HookConsumerWidget with PresLogger {
                     icon: const Icon(Icons.more_vert_rounded),
                   ),
                 ),
+                const Gap(8),
               ],
               bottom: chips,
             ),
@@ -316,42 +335,52 @@ class AppListPage extends HookConsumerWidget with PresLogger {
             )
           : null,
       body: displayedApps.when(
-        data: (packages) => ListView.builder(
-          padding: const EdgeInsets.only(bottom: 88),
-          controller: scrollController,
-          itemBuilder: (context, index) {
-            final package = packages[index];
-            final flag = selectedApps.requireValue[package.packageName];
-            return CheckboxListTile.adaptive(
-              title: Row(
-                children: [
-                  Flexible(child: Text(package.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                  if (flag != null && PkgFlag.autoSelection.check(flag)) ...[
-                    const Gap(6),
-                    Text(
-                      t.pages.settings.routing.appBasedRouting.autoTag,
-                      style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.primary),
-                    ),
+        data: (packages) {
+          if (packages.isEmpty) {
+            return EmptyStateView(icon: Icons.search_off_rounded, message: t.common.empty);
+          }
+          final iconPx = (48 * MediaQuery.devicePixelRatioOf(context)).round();
+          return ListView.builder(
+            padding: const EdgeInsets.only(bottom: 88),
+            controller: scrollController,
+            itemBuilder: (context, index) {
+              final package = packages[index];
+              final flag = selectedApps.requireValue[package.packageName];
+              return CheckboxListTile.adaptive(
+                title: Row(
+                  children: [
+                    Flexible(child: Text(package.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    if (flag != null && PkgFlag.autoSelection.check(flag)) ...[
+                      const Gap(6),
+                      Text(
+                        t.pages.settings.routing.appBasedRouting.autoTag,
+                        style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.primary),
+                      ),
+                    ],
                   ],
-                ],
-              ),
-              subtitle: Text(
-                package.packageName,
-                style: Theme.of(context).textTheme.bodySmall,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              value: flag == null ? false : PkgFlag.checkboxValue(flag),
-              tristate: true,
-              onChanged: (_) => ref.read(AppListProvider(mode).notifier).updatePkg(package.packageName),
-              secondary: package.icon == null
-                  ? null
-                  : Image.memory(package.icon!, width: 48, height: 48, cacheWidth: 48, cacheHeight: 48),
-            );
-          },
-          itemCount: packages.length,
+                ),
+                subtitle: Text(
+                  package.packageName,
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                value: flag == null ? false : PkgFlag.checkboxValue(flag),
+                tristate: true,
+                onChanged: (_) => ref.read(AppListProvider(mode).notifier).updatePkg(package.packageName),
+                secondary: package.icon == null
+                    ? const SizedBox.square(dimension: 48, child: Icon(Icons.android_rounded))
+                    : Image.memory(package.icon!, width: 48, height: 48, cacheWidth: iconPx, cacheHeight: iconPx),
+              );
+            },
+            itemCount: packages.length,
+          );
+        },
+        error: (error, _) => EmptyStateView(
+          icon: Icons.error_outline_rounded,
+          isError: true,
+          message: t.presentShortError(error),
         ),
-        error: (error, _) => SliverErrorBodyPlaceholder(error.toString()),
         loading: () => const Center(child: CircularProgressIndicator()),
       ),
     );

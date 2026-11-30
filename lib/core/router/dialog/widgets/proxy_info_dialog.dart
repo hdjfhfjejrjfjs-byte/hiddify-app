@@ -1,12 +1,14 @@
-import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
+import 'package:hiddify/core/widget/adaptive_icon.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
@@ -140,11 +142,9 @@ class ProxyInfoDialog extends ConsumerWidget with PresLogger {
         );
     final proxy = liveProxy ?? outboundInfo;
     return AlertDialog(
-      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-      contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
       title: _Header(proxy),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
+        constraints: AlertDialogConst.boxConstraints,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -166,11 +166,11 @@ class ProxyInfoDialog extends ConsumerWidget with PresLogger {
           ),
           TextButton.icon(
             onPressed: () => _share(ref, proxy),
-            icon: const Icon(Icons.ios_share_rounded, size: 18),
+            icon: Icon(AdaptiveIcon(context).share, size: 18),
             label: Text(t.pages.proxies.single.share),
           ),
         ],
-        TextButton(onPressed: context.pop, child: Text(t.common.close)),
+        FilledButton.tonal(onPressed: context.pop, child: Text(t.common.close)),
       ],
     );
   }
@@ -259,15 +259,15 @@ class _Header extends ConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
+    final semantic = AppSemanticColors.of(context);
     final (String status, Color color) = switch (proxy.status) {
       Status.CONNECTING => (t.pages.proxies.status.connecting, s.primary),
       Status.REGISTERING => (t.pages.proxies.status.registering, s.primary),
       Status.SEARCHING => (t.pages.proxies.status.searching, s.primary),
-      Status.RECONNECTING => (t.pages.proxies.status.reconnecting, dark ? Colors.orange : Colors.deepOrange),
+      Status.RECONNECTING => (t.pages.proxies.status.reconnecting, semantic.warning),
       // an invalid config never carries traffic, though a core may still call it ready
       _ when proxy.status == Status.FAILED || proxy.isInvalid => (t.pages.proxies.status.failed, s.error),
-      _ => (t.pages.proxies.status.ready, dark ? Colors.lightGreen : Colors.green.shade700),
+      _ => (t.pages.proxies.status.ready, semantic.success),
     };
     return Row(
       children: [
@@ -348,11 +348,11 @@ class OutboundInfoWidget extends ConsumerWidget {
     final ip = proxy.ipinfo;
     final server = proxy.host.isEmpty ? '' : (proxy.port == 0 ? proxy.host : '${proxy.host}:${proxy.port}');
     final rows = [
-      if (ip.ip.isNotEmpty) (FluentIcons.globe_24_regular, info.ip, ip.ip),
-      if (ip.countryCode.isNotEmpty) (FluentIcons.flag_24_regular, info.country, ip.countryCode),
-      if (ip.org.isNotEmpty) (FluentIcons.building_24_regular, info.organization, ip.org),
-      if (server.isNotEmpty) (FluentIcons.server_24_regular, info.server, server),
-      if (proxy.tag != proxy.tagDisplay) (FluentIcons.tag_24_regular, info.fullTag, proxy.tag),
+      if (ip.ip.isNotEmpty) (Icons.public_rounded, info.ip, ip.ip),
+      if (ip.countryCode.isNotEmpty) (Icons.flag_rounded, info.country, ip.countryCode),
+      if (ip.org.isNotEmpty) (Icons.business_rounded, info.organization, ip.org),
+      if (server.isNotEmpty) (Icons.dns_rounded, info.server, server),
+      if (proxy.tag != proxy.tagDisplay) (Icons.label_rounded, info.fullTag, proxy.tag),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -413,7 +413,7 @@ class _FailureReason extends ConsumerWidget {
           children: [
             Row(
               children: [
-                Icon(FluentIcons.error_circle_24_regular, size: 18, color: s.onErrorContainer),
+                Icon(Icons.error_outline_rounded, size: 18, color: s.onErrorContainer),
                 const Gap(8),
                 Expanded(
                   child: Text(title, style: theme.textTheme.labelLarge?.copyWith(color: s.onErrorContainer)),
@@ -423,7 +423,7 @@ class _FailureReason extends ConsumerWidget {
                   visualDensity: VisualDensity.compact,
                   iconSize: 18,
                   color: s.onErrorContainer,
-                  icon: const Icon(FluentIcons.copy_24_regular),
+                  icon: const Icon(Icons.copy_rounded),
                   onPressed: () async {
                     await Clipboard.setData(ClipboardData(text: reason));
                     ref
@@ -494,21 +494,17 @@ class _Speeds extends ConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final info = t.dialogs.proxyInfo;
     final notifier = ref.read(proxiesOverviewNotifierProvider.notifier);
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final semantic = AppSemanticColors.of(context);
     // a ping from the previous run comes only as the sort delay until this run tests the proxy
     final pingCached = proxy.urlTestDelay == 0 && proxy.sortDelay > 0;
     final delay = pingCached ? proxy.sortDelay : proxy.urlTestDelay;
-    final pingColor = switch (delay) {
-      < 800 => dark ? Colors.lightGreen : Colors.green,
-      < 1500 => dark ? Colors.orange : Colors.deepOrangeAccent,
-      _ => dark ? Colors.redAccent : Colors.red,
-    };
+    final pingColor = semantic.delayColor(delay);
 
     Widget speed({required bool download}) {
       final value = (download ? proxy.downloadSpeed : proxy.uploadSpeed).toInt();
       final speedTestable = canTest && !proxy.isGroup;
       return _SpeedTile(
-        icon: download ? FluentIcons.arrow_download_24_regular : FluentIcons.arrow_upload_24_regular,
+        icon: download ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded,
         label: download ? info.download : info.upload,
         value: value > 0 ? formatMbps(value) : null,
         unit: 'Mbps',
@@ -528,7 +524,7 @@ class _Speeds extends ConsumerWidget {
       children: [
         Expanded(
           child: _SpeedTile(
-            icon: FluentIcons.wifi_1_24_regular,
+            icon: Icons.network_ping_rounded,
             label: info.ping,
             value: delay > 0 && delay < 65000 ? '$delay' : null,
             unit: 'ms',

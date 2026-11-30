@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
@@ -11,6 +10,7 @@ import 'package:hiddify/core/localization/locale_preferences.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/crash_report/data/crash_excerpt.dart';
 import 'package:hiddify/features/crash_report/data/diagnostics_exporter.dart';
@@ -59,7 +59,7 @@ class CrashReportDialog extends ConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final crash = ref.read(crashReportNotifierProvider);
     return _ReportDialog(
-      icon: Icons.bug_report_outlined,
+      icon: Icons.bug_report_rounded,
       title: t.dialogs.crashReport.title,
       msg: t.dialogs.crashReport.msg,
       crashName: crash?.name,
@@ -80,7 +80,7 @@ class ReportProblemDialog extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
     return _ReportDialog(
-      icon: FluentIcons.chat_warning_24_regular,
+      icon: Icons.feedback_rounded,
       title: t.dialogs.crashReport.problemTitle,
       msg: t.dialogs.crashReport.problemMsg,
       dismiss: t.common.cancel,
@@ -305,7 +305,7 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
                     ),
                     FilledButton.icon(
                       onPressed: () => ref.read(traceSessionProvider.notifier).start(),
-                      icon: const Icon(FluentIcons.record_20_filled, size: 18),
+                      icon: const Icon(Icons.fiber_manual_record_rounded, size: 18),
                       label: Text(t.dialogs.crashReport.trace.start),
                     ),
                   ]
@@ -364,7 +364,7 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
           maxLength: 2000,
           textInputAction: TextInputAction.newline,
           decoration: InputDecoration(
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+            border: const OutlineInputBorder(borderRadius: AppRadius.card),
             labelText: r.description,
             hintText: r.descriptionHint,
             alignLabelWithHint: true,
@@ -394,12 +394,12 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
           // a report on its way to Hiddify stays there
           onChanged: uploading ? null : (channel) => setState(() => _channel = channel),
           options: [
-            (channel: ReportChannel.telegram, icon: FluentIcons.send_24_regular, label: 'Telegram'),
+            (channel: ReportChannel.telegram, icon: Icons.send_rounded, label: 'Telegram'),
             if (DiagnosticsSender.available)
-              (channel: ReportChannel.hiddify, icon: FluentIcons.cloud_arrow_up_24_regular, label: 'Hiddify'),
-            (channel: ReportChannel.email, icon: FluentIcons.mail_24_regular, label: r.email),
-            (channel: ReportChannel.github, icon: FluentIcons.code_24_regular, label: 'GitHub'),
-            (channel: ReportChannel.local, icon: FluentIcons.phone_laptop_24_regular, label: r.localOnly),
+              (channel: ReportChannel.hiddify, icon: Icons.cloud_upload_rounded, label: 'Hiddify'),
+            (channel: ReportChannel.email, icon: Icons.mail_outline_rounded, label: r.email),
+            (channel: ReportChannel.github, icon: Icons.code_rounded, label: 'GitHub'),
+            (channel: ReportChannel.local, icon: Icons.devices_rounded, label: r.localOnly),
           ],
         ),
         const SizedBox(height: 16),
@@ -443,7 +443,7 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
         ? CircleAvatar(
             radius: 22,
             backgroundColor: colors.errorContainer,
-            child: Icon(FluentIcons.error_circle_24_regular, color: colors.onErrorContainer),
+            child: Icon(Icons.error_outline_rounded, color: colors.onErrorContainer),
           )
         : report == null
         ? SizedBox.square(
@@ -456,7 +456,7 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
         : CircleAvatar(
             radius: 22,
             backgroundColor: colors.primary,
-            child: Icon(FluentIcons.folder_zip_24_regular, color: colors.onPrimary),
+            child: Icon(Icons.folder_zip_rounded, color: colors.onPrimary),
           );
 
     return AnimatedContainer(
@@ -464,7 +464,7 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
       curve: Curves.easeOutCubic,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: AppRadius.card,
         border: Border.all(color: (failed ? colors.error : colors.outlineVariant).withValues(alpha: .6)),
         gradient: LinearGradient(
           begin: AlignmentDirectional.topStart,
@@ -526,10 +526,10 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
     final r = t.dialogs.crashReport;
     final s = r.steps;
     return switch (_channel) {
-      ReportChannel.telegram => _Hint(icon: FluentIcons.lock_closed_16_regular, text: s.telegramPrivate),
-      ReportChannel.hiddify => _Hint(icon: FluentIcons.lock_closed_16_regular, text: r.sendHiddifyMsg),
-      ReportChannel.email => _Hint(icon: FluentIcons.lock_closed_16_regular, text: s.emailPrivate),
-      ReportChannel.local => _Hint(icon: FluentIcons.shield_checkmark_16_regular, text: r.localOnlyMsg),
+      ReportChannel.telegram => _Hint(icon: Icons.lock_outline_rounded, text: s.telegramPrivate),
+      ReportChannel.hiddify => _Hint(icon: Icons.lock_outline_rounded, text: r.sendHiddifyMsg),
+      ReportChannel.email => _Hint(icon: Icons.lock_outline_rounded, text: s.emailPrivate),
+      ReportChannel.local => _Hint(icon: Icons.verified_user_rounded, text: r.localOnlyMsg),
       ReportChannel.github => null,
     };
   }
@@ -554,17 +554,17 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
         (
           label: desktop ? t.common.save : t.common.share,
           icon: encrypted
-              ? FluentIcons.lock_closed_20_regular
+              ? Icons.lock_outline_rounded
               : desktop
-              ? FluentIcons.arrow_download_20_regular
-              : FluentIcons.share_20_regular,
+              ? Icons.download_rounded
+              : Icons.share_rounded,
           primary: report != null && !_saved,
           run: report == null ? null : () => _save(t),
         ),
         if (encrypted)
           (
             label: s.saveUnencryptedCopy,
-            icon: FluentIcons.lock_open_20_regular,
+            icon: Icons.lock_open_rounded,
             primary: false,
             run: () => _saveUnencrypted(t),
           ),
@@ -582,7 +582,7 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
       return Container(
         margin: const EdgeInsets.only(top: 8),
         padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
-        decoration: BoxDecoration(color: colors.primaryContainer, borderRadius: BorderRadius.circular(20)),
+        decoration: BoxDecoration(color: colors.primaryContainer, borderRadius: AppRadius.card),
         child: Column(
           children: [
             TweenAnimationBuilder<double>(
@@ -590,7 +590,7 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
               duration: const Duration(milliseconds: 450),
               curve: Curves.elasticOut,
               builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
-              child: Icon(FluentIcons.checkmark_circle_48_filled, size: 48, color: colors.primary),
+              child: Icon(Icons.check_circle_rounded, size: 48, color: colors.primary),
             ),
             const SizedBox(height: 8),
             Text(
@@ -609,18 +609,18 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
       children: [
         if (_upload == _Upload.failed) ...[
           const SizedBox(height: 4),
-          _Notice(icon: FluentIcons.warning_16_regular, text: r.sendFailed, warning: true),
+          _Notice(icon: Icons.warning_amber_rounded, text: r.sendFailed, warning: true),
         ],
         const SizedBox(height: 12),
         FilledButton.icon(
           style: FilledButton.styleFrom(
             padding: const EdgeInsets.symmetric(vertical: 16),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: const RoundedRectangleBorder(borderRadius: AppRadius.card),
           ),
           onPressed: _report == null || uploading ? null : _uploadToHiddify,
           icon: uploading
               ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(FluentIcons.cloud_arrow_up_24_regular, size: 20),
+              : const Icon(Icons.cloud_upload_rounded, size: 20),
           label: Text(uploading ? r.steps.uploading : r.sendHiddify),
         ),
       ],
@@ -641,7 +641,7 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
         s.openBot,
         _ltr(Constants.bugReportTelegramName),
         s.openBotButton,
-        FluentIcons.send_20_regular,
+        Icons.send_rounded,
         s.attachInChat,
         s.attachHow,
       ),
@@ -649,7 +649,7 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
         s.openMail,
         s.openMailMsg(address: _ltr(Constants.bugReportEmail)),
         s.openMailButton,
-        FluentIcons.mail_20_regular,
+        Icons.mail_outline_rounded,
         s.attachSend,
         s.attachHow,
       ),
@@ -657,7 +657,7 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
         s.openGithub,
         s.openGithubMsg,
         s.openGithubButton,
-        FluentIcons.open_20_regular,
+        Icons.open_in_new_rounded,
         s.dropInIssue,
         s.dropInIssueHow,
       ),
@@ -678,7 +678,7 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
         actions: [
           (
             label: desktop ? t.common.save : t.common.share,
-            icon: desktop ? FluentIcons.arrow_download_20_regular : FluentIcons.share_20_regular,
+            icon: desktop ? Icons.download_rounded : Icons.share_rounded,
             primary: ready && !_saved,
             run: ready ? () => _save(t) : null,
           ),
@@ -808,7 +808,7 @@ class _DestinationTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final radius = BorderRadius.circular(18);
+    const radius = AppRadius.card;
     final enabled = onTap != null || selected;
 
     return Semantics(
@@ -997,10 +997,6 @@ class _ScrubChecklistState extends State<_ScrubChecklist> {
 class _ScrubStep extends StatelessWidget {
   const _ScrubStep({required this.label, required this.state});
 
-  /// The theme has no warning color: amber, darker on a light background to stay readable.
-  static Color _warning(ThemeData theme) =>
-      theme.brightness == Brightness.dark ? Colors.amber.shade300 : Colors.orange.shade800;
-
   final String label;
   final _StepState state;
 
@@ -1008,9 +1004,10 @@ class _ScrubStep extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final warningColor = AppSemanticColors.of(context).warning;
     final Widget mark = switch (state) {
       _StepState.done => Icon(
-        FluentIcons.checkmark_circle_16_filled,
+        Icons.check_circle_rounded,
         key: const ValueKey('done'),
         size: 16,
         color: colors.tertiary,
@@ -1024,12 +1021,12 @@ class _ScrubStep extends StatelessWidget {
         ),
       ),
       _StepState.failed => Icon(
-        FluentIcons.warning_16_filled,
+        Icons.warning_amber_rounded,
         key: const ValueKey('warning'),
         size: 16,
-        color: _warning(theme),
+        color: warningColor,
       ),
-      _ => Icon(FluentIcons.circle_16_regular, key: const ValueKey('waiting'), size: 16, color: colors.outline),
+      _ => Icon(Icons.radio_button_unchecked_rounded, key: const ValueKey('waiting'), size: 16, color: colors.outline),
     };
     return AnimatedOpacity(
       duration: _motion,
@@ -1054,7 +1051,7 @@ class _ScrubStep extends StatelessWidget {
                 duration: _motion,
                 style: theme.textTheme.bodySmall!.copyWith(
                   color: switch (state) {
-                    _StepState.failed => _warning(theme),
+                    _StepState.failed => warningColor,
                     _StepState.working => colors.onSurface,
                     _ => colors.onSurfaceVariant,
                   },
@@ -1135,12 +1132,12 @@ class _StepTile extends StatelessWidget {
       _StepState.done => CircleAvatar(
         radius: 14,
         backgroundColor: colors.primary,
-        child: Icon(Icons.check, size: 16, color: colors.onPrimary),
+        child: Icon(Icons.check_rounded, size: 16, color: colors.onPrimary),
       ),
       _StepState.failed => CircleAvatar(
         radius: 14,
         backgroundColor: colors.error,
-        child: Icon(Icons.close, size: 16, color: colors.onError),
+        child: Icon(Icons.close_rounded, size: 16, color: colors.onError),
       ),
       _ => CircleAvatar(
         radius: 14,
@@ -1257,11 +1254,11 @@ class _FileChip extends StatelessWidget {
     final colors = theme.colorScheme;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-      decoration: BoxDecoration(color: colors.surfaceContainerHighest, borderRadius: BorderRadius.circular(6)),
+      decoration: BoxDecoration(color: colors.surfaceContainerHighest, borderRadius: AppRadius.chip),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(FluentIcons.folder_zip_16_regular, size: 14, color: colors.onSurfaceVariant),
+          Icon(Icons.folder_zip_rounded, size: 14, color: colors.onSurfaceVariant),
           const SizedBox(width: 5),
           Flexible(
             child: Text(
@@ -1271,10 +1268,9 @@ class _FileChip extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               // a file name reads left to right in a right-to-left language too
               textDirection: TextDirection.ltr,
-              // small: a monospace name is wide, and it should fit the card whole
               style: _mono(
                 theme.textTheme.labelSmall,
-              )?.copyWith(fontSize: 10, letterSpacing: -.2, height: 1.2, color: colors.onSurfaceVariant),
+              )?.copyWith(letterSpacing: -.2, height: 1.2, color: colors.onSurfaceVariant),
             ),
           ),
         ],
@@ -1310,8 +1306,8 @@ class _CrashBoxState extends State<_CrashBox> {
     final mono = _mono(theme.textTheme.bodySmall);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(10, 8, 4, 4),
-      decoration: BoxDecoration(color: colors.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
+      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 4, 4),
+      decoration: BoxDecoration(color: colors.surfaceContainerHighest, borderRadius: AppRadius.chip),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1326,7 +1322,7 @@ class _CrashBoxState extends State<_CrashBox> {
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 220),
               child: SingleChildScrollView(
-                padding: const EdgeInsets.only(top: 6, right: 6),
+                padding: const EdgeInsetsDirectional.only(top: 6, end: 6),
                 // a stack line reads whole: the box scrolls sideways rather than wrapping it
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,

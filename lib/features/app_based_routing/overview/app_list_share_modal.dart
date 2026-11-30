@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/widget/section_header.dart';
 import 'package:hiddify/features/app_based_routing/model/app_package_info.dart';
 import 'package:hiddify/features/app_based_routing/overview/app_list_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -28,10 +29,7 @@ class AppListShareModal extends ConsumerWidget {
     Widget section(String title, List<String> pkgs) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(24, 16, 24, 4),
-          child: Text(title, style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
-        ),
+        SectionHeader(title, padding: const EdgeInsetsDirectional.fromSTEB(24, 16, 24, 4)),
         for (final pkg in pkgs)
           ListTile(
             dense: true,

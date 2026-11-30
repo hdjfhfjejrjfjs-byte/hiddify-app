@@ -91,7 +91,9 @@ class ConnectionButton extends HookConsumerWidget {
     final degraded = look == _Look.connected && (health?.degraded ?? false);
     final hopPending = look == _Look.connected && (health?.hopPending ?? false);
 
-    const buttonTheme = ConnectionButtonTheme.light;
+    final buttonTheme = ConnectionButtonTheme.of(context);
+    final semantic = AppSemanticColors.of(context);
+    final colors = Theme.of(context).colorScheme;
     final today = DateTime.now();
     final button = _ConnectionButton(
       look: look,
@@ -126,14 +128,14 @@ class ConnectionButton extends HookConsumerWidget {
       onHop: ref.read(bottomSheetsNotifierProvider.notifier).showConnectionHealth,
       hopLabel: health == null ? '' : '$chainName: ${_hopLabel(h, health)}',
       buttonColor: switch (look) {
-        _Look.connected when degraded => _degradedColor,
+        _Look.connected when degraded => semantic.warning,
         // the traffic waits for the chain hop: still on its way
-        _Look.connected when hopPending => const Color(0xFF455FE9),
+        _Look.connected when hopPending => colors.primary,
         _Look.connected => buttonTheme.connectedColor!,
-        _Look.noProxies => const Color.fromARGB(255, 185, 176, 103),
-        _Look.failed => Colors.red,
-        // the logo's own blue while the connection is on its way
-        _Look.connecting || _Look.waiting || _Look.hotReloading || _Look.disconnecting => const Color(0xFF455FE9),
+        _Look.noProxies => semantic.warning,
+        _Look.failed => colors.error,
+        // the theme's primary while the connection is on its way
+        _Look.connecting || _Look.waiting || _Look.hotReloading || _Look.disconnecting => colors.primary,
         _ => buttonTheme.idleColor!,
       },
       image: switch (look) {
@@ -189,7 +191,6 @@ class ConnectionButton extends HookConsumerWidget {
   static const _hold = Duration(milliseconds: 1500);
 
   /// Connected, but the traffic does not get through: amber, between connected and failed.
-  static const _degradedColor = Color(0xFFE3A63A);
 
   static String _hopLabel(TranslationsConnectionHealthEn h, ConnectionHealth health) => switch (health.hopState) {
     HealthState.ok => h.hopReady,
@@ -532,21 +533,25 @@ class _ConnectionButton extends HookWidget {
           ),
         ),
         Gap(24 * scale),
-        Column(
-          children: [
-            AnimatedText(label, style: theme.textTheme.titleMedium),
-            AnimatedSwitcher(
-              layoutBuilder: uniqueKeysLayout(),
-              duration: const Duration(milliseconds: 250),
-              child: hint == null
-                  ? const SizedBox.shrink()
-                  : Text(
-                      hint!,
-                      key: ValueKey(hint),
-                      style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                    ),
-            ),
-          ],
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            children: [
+              AnimatedText(label, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+              AnimatedSwitcher(
+                layoutBuilder: uniqueKeysLayout(),
+                duration: const Duration(milliseconds: 250),
+                child: hint == null
+                    ? const SizedBox.shrink()
+                    : Text(
+                        hint!,
+                        key: ValueKey(hint),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                      ),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -601,7 +606,7 @@ class _ChainBadge extends StatelessWidget {
   IconData get _glyph => switch ((_type, card.hopStatus!)) {
     (ChainType.extraSecurity, StepStatus.connected) => Icons.gpp_good_rounded,
     (ChainType.extraSecurity, StepStatus.failed) => Icons.gpp_bad_rounded,
-    (ChainType.extraSecurity, _) => Icons.shield_outlined,
+    (ChainType.extraSecurity, _) => Icons.shield_rounded,
     // a door, not a lock: the unblocker gets the proxy through, it does not secure it. Drawn by
     // PassingDoor; these only tell its running state from its shut one, to switch between them
     (ChainType.unblocker, StepStatus.connected || StepStatus.connecting || StepStatus.slow) =>
@@ -622,7 +627,7 @@ class _ChainBadge extends StatelessWidget {
 
   /// The solid shape under the glyph: the white seal that strokes it and fills its cut-outs. The
   /// door sits on a disc, smaller to stay inside it.
-  IconData get _seal => _type == ChainType.extraSecurity ? Icons.shield_rounded : Icons.circle;
+  IconData get _seal => _type == ChainType.extraSecurity ? Icons.shield_rounded : Icons.circle_rounded;
   double get _glyphSize => _type == ChainType.extraSecurity ? 40 : 30;
 
   @override
