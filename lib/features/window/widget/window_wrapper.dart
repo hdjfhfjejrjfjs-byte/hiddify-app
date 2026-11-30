@@ -12,6 +12,8 @@ import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
+const windowStateSaveDebounce = Duration(milliseconds: 300);
+
 class WindowWrapper extends StatefulHookConsumerWidget {
   const WindowWrapper(this.child, {super.key});
 
@@ -25,6 +27,22 @@ class _WindowWrapperState extends ConsumerState<WindowWrapper> with WindowListen
   late AlertDialog closeDialog;
 
   bool isWindowClosingDialogOpened = false;
+  Timer? _saveStateTimer;
+
+  void _scheduleSaveWindowState() {
+    _saveStateTimer?.cancel();
+    _saveStateTimer = Timer(windowStateSaveDebounce, () {
+      _saveStateTimer = null;
+      if (!mounted) return;
+      unawaited(ref.read(windowNotifierProvider.notifier).saveWindowState());
+    });
+  }
+
+  Future<void> _saveWindowStateNow() async {
+    _saveStateTimer?.cancel();
+    _saveStateTimer = null;
+    await ref.read(windowNotifierProvider.notifier).saveWindowState();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -46,12 +64,17 @@ class _WindowWrapperState extends ConsumerState<WindowWrapper> with WindowListen
 
   @override
   void dispose() {
+    _saveStateTimer?.cancel();
+    _saveStateTimer = null;
     windowManager.removeListener(this);
     super.dispose();
   }
 
   @override
   Future<void> onWindowClose() async {
+    if (_saveStateTimer != null) {
+      await _saveWindowStateNow();
+    }
     if (rootNavKey.currentContext == null) {
       await ref.read(windowNotifierProvider.notifier).hide();
       return;
@@ -73,23 +96,23 @@ class _WindowWrapperState extends ConsumerState<WindowWrapper> with WindowListen
   }
 
   @override
-  Future<void> onWindowResized() async {
-    await ref.read(windowNotifierProvider.notifier).saveWindowState();
+  void onWindowResized() {
+    _scheduleSaveWindowState();
   }
 
   @override
-  Future<void> onWindowMoved() async {
-    await ref.read(windowNotifierProvider.notifier).saveWindowState();
+  void onWindowMoved() {
+    _scheduleSaveWindowState();
   }
 
   @override
   Future<void> onWindowMaximize() async {
-    await ref.read(windowNotifierProvider.notifier).saveWindowState();
+    await _saveWindowStateNow();
   }
 
   @override
   Future<void> onWindowUnmaximize() async {
-    await ref.read(windowNotifierProvider.notifier).saveWindowState();
+    await _saveWindowStateNow();
   }
 
   @override

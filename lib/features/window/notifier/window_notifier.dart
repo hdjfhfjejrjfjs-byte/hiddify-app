@@ -45,14 +45,22 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
 
   Future<void> saveWindowState() async {
     if (await windowManager.isMaximized()) {
-      await ref.read(Preferences.windowMaximized.notifier).update(true);
+      if (!ref.read(Preferences.windowMaximized)) {
+        await ref.read(Preferences.windowMaximized.notifier).update(true);
+      }
     } else {
       final size = await windowManager.getSize();
       final position = await windowManager.getPosition();
 
-      await ref.read(Preferences.windowMaximized.notifier).update(false);
-      await ref.read(Preferences.windowSize.notifier).update(size);
-      await ref.read(Preferences.windowPosition.notifier).update(position);
+      if (ref.read(Preferences.windowMaximized)) {
+        await ref.read(Preferences.windowMaximized.notifier).update(false);
+      }
+      if (ref.read(Preferences.windowSize) != size) {
+        await ref.read(Preferences.windowSize.notifier).update(size);
+      }
+      if (ref.read(Preferences.windowPosition) != position) {
+        await ref.read(Preferences.windowPosition.notifier).update(position);
+      }
     }
   }
 
