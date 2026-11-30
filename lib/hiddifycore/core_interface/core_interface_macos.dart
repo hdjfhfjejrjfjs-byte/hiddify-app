@@ -77,6 +77,8 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
   // The unsigned tunnel service stops when this app exits; only the Network Extension can outlive it.
   bool get persistsAfterAppExit => _usingVPN && !_tunnelServiceAvailable;
   @override
+  bool get needsSetupOnResume => _nativeSubscription == null || super.needsSetupOnResume;
+  @override
   Stream<CoreStatus> get managedStatus => _status.stream;
   @override
   Stream<void> get clientChanges => _clientChanges.stream;
@@ -304,7 +306,9 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
         );
         _checkResponse(response);
       }
-      _status.add(const CoreStatus.started());
+      if (_status.valueOrNull is! CoreStarted) {
+        _status.add(const CoreStatus.started());
+      }
     } catch (error) {
       _startingVPN = false;
       final message = error is PlatformException ? (error.message ?? error.toString()) : error.toString();
@@ -387,7 +391,7 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
     final sw = Stopwatch()..start();
     try {
       await client.stop(Empty()).timeout(const Duration(seconds: 8));
-      loggy.warning('macOS stop: AdminBg.Stop ok in ${sw.elapsedMilliseconds}ms');
+      loggy.debug('macOS stop: AdminBg.Stop ok in ${sw.elapsedMilliseconds}ms');
       return true;
     } catch (error) {
       loggy.warning('macOS stop: AdminBg.Stop failed in ${sw.elapsedMilliseconds}ms: $error');
@@ -418,7 +422,7 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
       if (stopEngine) {
         engineStopped = await _stopAdminBgEngine();
       } else {
-        loggy.warning(
+        loggy.debug(
           'macOS stop: skip AdminBg.Stop (quiet=$quiet tunnel=$_tunnelServiceAvailable '
           'channel=${_extensionChannel != null})',
         );
@@ -435,7 +439,7 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
         final state = await _methods.invokeMapMethod<String, dynamic>('stop', {
           if (engineStopped) 'engineStopped': true,
         });
-        loggy.warning('macOS stop: native stop in ${nativeSw.elapsedMilliseconds}ms (engineStopped=$engineStopped)');
+        loggy.debug('macOS stop: native stop in ${nativeSw.elapsedMilliseconds}ms (engineStopped=$engineStopped)');
         if (state != null) _receiveState(state);
       }
 
@@ -445,9 +449,7 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
         // Bounded like the stop below: connect waits on this, and a core that does not answer
         // must end in an error, not in "connecting" forever.
         _checkResponse(await fgClient.stop(Empty()).timeout(const Duration(seconds: 5)), allowStopped: true);
-        loggy.warning(
-          'macOS stop: quiet fg stop in ${fgSw.elapsedMilliseconds}ms; total ${total.elapsedMilliseconds}ms',
-        );
+        loggy.debug('macOS stop: quiet fg stop in ${fgSw.elapsedMilliseconds}ms; total ${total.elapsedMilliseconds}ms');
         return true;
       }
 
@@ -461,16 +463,16 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
         final shutSw = Stopwatch()..start();
         try {
           await oldChannel.shutdown().timeout(const Duration(seconds: 1));
-          loggy.warning('macOS stop: channel shutdown in ${shutSw.elapsedMilliseconds}ms');
+          loggy.debug('macOS stop: channel shutdown in ${shutSw.elapsedMilliseconds}ms');
         } catch (error) {
           loggy.warning('macOS stop: channel shutdown after ${shutSw.elapsedMilliseconds}ms: $error');
         }
       }
       final fgSw = Stopwatch()..start();
       _checkResponse(await fgClient.stop(Empty()).timeout(const Duration(seconds: 2)), allowStopped: true);
-      loggy.warning('macOS stop: fg stop in ${fgSw.elapsedMilliseconds}ms');
+      loggy.debug('macOS stop: fg stop in ${fgSw.elapsedMilliseconds}ms');
       _status.add(const CoreStatus.stopped());
-      loggy.warning('macOS stop: TOTAL ${total.elapsedMilliseconds}ms');
+      loggy.debug('macOS stop: TOTAL ${total.elapsedMilliseconds}ms');
       return true;
     } finally {
       _stoppingVPN = false;

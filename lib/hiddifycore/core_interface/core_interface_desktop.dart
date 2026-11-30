@@ -385,6 +385,9 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
   @protected
   bool get coreProcessGivenUp => _processGivenUp;
 
+  @override
+  bool get needsSetupOnResume => !isInitialized() || coreProcessGivenUp;
+
   /// Called when the core's process ends without being asked to. The app's core is started again;
   /// the proxy engine is not, its connection has ended.
   @protected

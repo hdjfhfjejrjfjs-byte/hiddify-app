@@ -14,6 +14,7 @@ import 'package:hiddify/core/rust/hiddify_rust.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/log/model/log_level.dart' as config_log_level;
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/hiddifycore/core_interface/core_interface.dart';
 import 'package:hiddify/hiddifycore/core_interface/core_interface_wrapper_stub.dart'
     if (dart.library.io) 'package:hiddify/hiddifycore/core_interface/core_interface_wrapper.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcommon/common.pb.dart';
@@ -31,11 +32,12 @@ import 'package:logging/logging.dart' as logging;
 import 'package:rxdart/rxdart.dart';
 
 class HiddifyCoreService with InfraLogger {
-  HiddifyCoreService(this.ref);
+  HiddifyCoreService(this.ref, {@visibleForTesting CoreInterface? coreOverride})
+    : core = coreOverride ?? getCoreInterface();
   final Ref ref;
 
   // CoreHiddifyCoreService() {}
-  final core = getCoreInterface();
+  final CoreInterface core;
 
   CoreStatus currentState = const CoreStatus.stopped();
   final statusController = BehaviorSubject<CoreStatus>();
@@ -50,6 +52,10 @@ class HiddifyCoreService with InfraLogger {
   // before the old channel is closed, so the end of the old listener's stream isn't taken for the
   // core stopping; the new listener reports the core's real state first thing.
   int _statusListener = 0;
+
+  // Suppresses redundant managedClients restarts while start() runs startManaged() and
+  // re-arms bg logs + coreRestartSignal itself right after.
+  bool _startingManaged = false;
 
   Future<void> init() async {
     await setup()
@@ -76,10 +82,7 @@ class HiddifyCoreService with InfraLogger {
     String rawContent,
     String? prevContent,
   ) => Isolate.run(() {
-    final parsed = hiddifyRust.require(
-      hiddifyRust.parseConfigOffline(content: rawContent),
-      'parseConfigOffline',
-    );
+    final parsed = hiddifyRust.require(hiddifyRust.parseConfigOffline(content: rawContent), 'parseConfigOffline');
     if (parsed['ok'] != true) {
       return (ok: false, content: '', error: (parsed['error'] as String?) ?? 'unable to determine config format');
     }
@@ -94,19 +97,10 @@ class HiddifyCoreService with InfraLogger {
   });
 
   static Future<
-    ({
-      int statusCode,
-      List<({String name, String value})> headers,
-      Uint8List body,
-      int error,
-      String errorDetail,
-    })
+    ({int statusCode, List<({String name, String value})> headers, Uint8List body, int error, String errorDetail})
   >
   _fetchUrlInIsolate(String url, String userAgent, int timeoutMs) => Isolate.run(
-    () => hiddifyRust.require(
-      hiddifyRust.fetchUrl(url: url, userAgent: userAgent, timeoutMs: timeoutMs),
-      'fetchUrl',
-    ),
+    () => hiddifyRust.require(hiddifyRust.fetchUrl(url: url, userAgent: userAgent, timeoutMs: timeoutMs), 'fetchUrl'),
   );
 
   TaskEither<String, Unit> validateConfigByPath(String path, String tempPath, bool debug) {
@@ -156,15 +150,10 @@ class HiddifyCoreService with InfraLogger {
               int error,
               String errorDetail,
             })
-          >([
-            rustFuture,
-            cancel.then((_) => throw const GrpcError.cancelled('cancelled')),
-          ]);
+          >([rustFuture, cancel.then((_) => throw const GrpcError.cancelled('cancelled'))]);
     return FetchUrlResponse(
       statusCode: outcome.statusCode,
-      headers: [
-        for (final h in outcome.headers) HttpHeader(name: h.name, value: h.value),
-      ],
+      headers: [for (final h in outcome.headers) HttpHeader(name: h.name, value: h.value)],
       body: outcome.body,
       error: FetchUrlError.valueOf(outcome.error) ?? FetchUrlError.FETCH_URL_ERROR_OTHER,
       errorDetail: outcome.errorDetail,
@@ -201,6 +190,7 @@ class HiddifyCoreService with InfraLogger {
         await startListeningLogs("fg", core.fgClient);
         if (core.clientChanges != null && !subscriptions.containsKey('managedClients')) {
           subscriptions['managedClients'] = core.clientChanges!.listen((_) async {
+            if (_startingManaged) return;
             await startListeningLogs('bg', core.bgClient);
             ref.read(coreRestartSignalProvider.notifier).restart();
           });
@@ -260,6 +250,7 @@ class HiddifyCoreService with InfraLogger {
       statusController.add(currentState = const CoreStatus.starting());
       loggy.debug("starting");
       if (core.managesLifecycle) {
+        _startingManaged = true;
         try {
           await core.startManaged(path, name, disableMemoryLimit);
           await startListeningLogs('bg', core.bgClient);
@@ -269,6 +260,11 @@ class HiddifyCoreService with InfraLogger {
           final failure = ConnectionFailure.fromError(error, stackTrace);
           statusController.add(currentState = const CoreStatus.stopped());
           return left(failure);
+        } finally {
+          // Drain any async broadcast clientChanges event emitted during startManaged()
+          // before re-arming the listener so it does not trigger a second restart.
+          await Future<void>.microtask(() {});
+          _startingManaged = false;
         }
       }
       final background = await core.setupBackground(path, name);
@@ -707,7 +703,7 @@ class HiddifyCoreService with InfraLogger {
 
   Stream<CoreStatus> watchStatus() async* {
     await startListeningStatus("bg", core.bgClient);
-    yield* statusController.stream;
+    yield* statusController.stream.distinct();
     // .endWith(const CoreStatus.stopped());
   }
 

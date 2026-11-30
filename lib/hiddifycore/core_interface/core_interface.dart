@@ -85,6 +85,11 @@ class CoreInterface {
 
   bool get managesLifecycle => false;
   bool get persistsAfterAppExit => false;
+
+  /// Whether resuming the app from hidden/background requires running [setup] again.
+  /// Mobile closes/re-syncs its foreground connection on pause/resume, whereas desktop keeps its
+  /// core running while hidden and only needs [setup] if not initialized or after a core crash.
+  bool get needsSetupOnResume => true;
   Stream<CoreStatus>? get managedStatus => null;
   Stream<void>? get clientChanges => null;
 

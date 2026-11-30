@@ -4,11 +4,13 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grpc/grpc.dart';
+import 'package:hiddify/hiddifycore/core_interface/core_interface.dart';
 import 'package:hiddify/hiddifycore/core_interface/core_interface_macos.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcommon/common.pb.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore_service.pbgrpc.dart';
 import 'package:hiddify/singbox/model/core_status.dart';
+import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
@@ -84,6 +86,36 @@ void main() {
     await expectLater(core!.stop(), throwsA(isA<PlatformException>()));
 
     expect(operations, ['native.stop']);
+  });
+
+  test('normal stop logs timing at debug level rather than warning', () async {
+    final prevLevel = Logger.root.level;
+    Logger.root.level = Level.ALL;
+    final records = <LogRecord>[];
+    final sub = Logger.root.onRecord.listen(records.add);
+    addTearDown(() async {
+      await sub.cancel();
+      Logger.root.level = prevLevel;
+    });
+    core = CoreInterfaceMacOS.withForegroundClient(CoreClient(channel), {
+      'available': true,
+      'tunnelService': true,
+      'status': 'disconnected',
+    });
+
+    expect(await core!.stop(quiet: true), isTrue);
+    expect(await core!.stop(), isTrue);
+
+    final warnings = records.where((r) => r.level >= Level.WARNING).toList();
+    expect(warnings, isEmpty);
+    expect(records.any((r) => r.level < Level.INFO && r.message.contains('macOS stop:')), isTrue);
+  });
+
+  test('CoreInterface defaults needsSetupOnResume to true and macOS requires setup before native subscription', () {
+    expect(CoreInterface().needsSetupOnResume, isTrue);
+    core = CoreInterfaceMacOS.withForegroundClient(CoreClient(channel), {'available': true, 'status': 'disconnected'});
+    // withForegroundClient does not subscribe to native EventChannel, so setup is still needed.
+    expect(core!.needsSetupOnResume, isTrue);
   });
 
   group('VPN resource snapshots', () {
