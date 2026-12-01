@@ -42,6 +42,7 @@ endif
 CORE_DIR ?= hiddify-core
 CORE_REPO_URL ?= $(shell git config -f .gitmodules submodule.hiddify-core.url 2>/dev/null || echo https://github.com/hdjfhfjejrjfjs-byte/hiddify-core.git)
 CORE_BRANCH ?= $(shell git config -f .gitmodules submodule.hiddify-core.branch 2>/dev/null || echo main)
+SINGBOX_BRANCH ?= v5
 BINDIR=$(CORE_DIR)$(SEP)bin
 ANDROID_OUT=android$(SEP)app$(SEP)libs
 IOS_OUT=ios$(SEP)Frameworks
@@ -130,8 +131,26 @@ ensure-core-submodule:
 			-c url."https://github.com/".insteadOf="git@github.com:" \
 			-c url."https://github.com/".insteadOf="ssh://git@github.com/" \
 			"$(CORE_REPO_URL)" "$(CORE_DIR)"; \
-	elif [ ! -f "$(CORE_DIR)/hiddify-sing-box/go.mod" ] || [ ! -f "$(CORE_DIR)/ray2sing/go.mod" ]; then \
+		git -C "$(CORE_DIR)/hiddify-sing-box" \
+			-c url."https://github.com/".insteadOf="git@github.com:" \
+			-c url."https://github.com/".insteadOf="ssh://git@github.com/" \
+			fetch --no-tags origin "$(SINGBOX_BRANCH)" && \
+		git -C "$(CORE_DIR)/hiddify-sing-box" checkout -B "$(SINGBOX_BRANCH)" "origin/$(SINGBOX_BRANCH)" && \
+		git -C "$(CORE_DIR)/hiddify-sing-box" \
+			-c url."https://github.com/".insteadOf="git@github.com:" \
+			-c url."https://github.com/".insteadOf="ssh://git@github.com/" \
+			submodule update --init --recursive; \
+	elif [ ! -e "$(CORE_DIR)/hiddify-sing-box/.git" ]; then \
 		git -C "$(CORE_DIR)" \
+			-c url."https://github.com/".insteadOf="git@github.com:" \
+			-c url."https://github.com/".insteadOf="ssh://git@github.com/" \
+			submodule update --init --recursive; \
+		git -C "$(CORE_DIR)/hiddify-sing-box" \
+			-c url."https://github.com/".insteadOf="git@github.com:" \
+			-c url."https://github.com/".insteadOf="ssh://git@github.com/" \
+			fetch --no-tags origin "$(SINGBOX_BRANCH)" && \
+		git -C "$(CORE_DIR)/hiddify-sing-box" checkout -B "$(SINGBOX_BRANCH)" "origin/$(SINGBOX_BRANCH)" && \
+		git -C "$(CORE_DIR)/hiddify-sing-box" \
 			-c url."https://github.com/".insteadOf="git@github.com:" \
 			-c url."https://github.com/".insteadOf="ssh://git@github.com/" \
 			submodule update --init --recursive; \

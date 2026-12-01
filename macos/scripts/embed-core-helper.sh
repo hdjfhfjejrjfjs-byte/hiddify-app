@@ -43,6 +43,8 @@ mkdir -p "$task_helper/Contents/MacOS" "$task_helper/Contents/Resources"
 
 task_cargo_target_dir="${DERIVED_FILE_DIR:-$task_launcher_dir/target}/launcher-target"
 task_slices=()
+task_target_flags=()
+task_jobs="${BUILD_JOBS:-$(sysctl -n hw.logicalcpu 2>/dev/null || echo 8)}"
 for task_arch in ${ARCHS:-$(uname -m)}; do
   case "$task_arch" in
     arm64)  task_rust_target="aarch64-apple-darwin" ;;
@@ -55,16 +57,19 @@ for task_arch in ${ARCHS:-$(uname -m)}; do
   if command -v rustup >/dev/null 2>&1 && ! rustup target list --installed | grep -qx "$task_rust_target"; then
     rustup target add "$task_rust_target"
   fi
-  MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-12.0}" \
-  HIDDIFY_LAUNCHER_LIBRARY="../../../../Frameworks/hiddify-core.dylib" \
-    cargo build \
-      --manifest-path "$task_launcher_dir/Cargo.toml" \
-      --target-dir "$task_cargo_target_dir" \
-      --release \
-      --features macos_app \
-      --target "$task_rust_target"
+  task_target_flags+=(--target "$task_rust_target")
   task_slices+=("$task_cargo_target_dir/$task_rust_target/release/hiddify-launcher")
 done
+
+MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-12.0}" \
+HIDDIFY_LAUNCHER_LIBRARY="../../../../Frameworks/hiddify-core.dylib" \
+  cargo build \
+    -j "$task_jobs" \
+    --manifest-path "$task_launcher_dir/Cargo.toml" \
+    --target-dir "$task_cargo_target_dir" \
+    --release \
+    --features macos_app \
+    "${task_target_flags[@]}"
 
 if [[ "${#task_slices[@]}" -eq 1 ]]; then
   cp "${task_slices[0]}" "$task_helper/Contents/MacOS/Hiddify"

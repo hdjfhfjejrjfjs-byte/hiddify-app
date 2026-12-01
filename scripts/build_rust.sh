@@ -4,21 +4,27 @@ set -euo pipefail
 # Prevent macOS from writing AppleDouble (._*) resource-fork files on external volumes (ITMS-90255).
 export COPYFILE_DISABLE=1
 
-# Cross-platform build & packaging script for Hiddify Rust modules (`libhiddify_rust`).
+# Cross-platform parallel build & packaging script for Hiddify Rust modules (`libhiddify_rust`).
 # Targets:
-#   host     - Build release shared lib for the current host OS/arch
-#   ios      - Build iOS Dynamic Framework XCFramework (`ios/Frameworks/HiddifyRust.xcframework`)
-#              Optional 2nd arg / IOS_ARCH: arm64 (device-only) | all (device + simulator, default)
-#   macos    - Build macOS dylib (`macos/Frameworks/libhiddify_rust.dylib`)
-#              Optional 2nd arg / MACOS_ARCH: arm64 | x86_64 | universal (default)
-#   android  - Build Android JNI shared libs (`android/app/src/main/jniLibs/<abi>/libhiddify_rust.so`)
-#   linux    - Build Linux shared lib (`rust/dist/linux/libhiddify_rust.so`)
-#   test     - Run standalone Rust test suite (`standalone_tests/rust/Cargo.toml`)
+#   host             - Build release shared lib for the current host OS/arch
+#   ios              - Build iOS Dynamic Framework XCFramework (`ios/Frameworks/HiddifyRust.xcframework`)
+#                      Optional 2nd arg / IOS_ARCH: arm64 (device-only) | all (device + simulator, default)
+#   macos            - Build macOS dylib (`macos/Frameworks/libhiddify_rust.dylib`)
+#                      Optional 2nd arg / MACOS_ARCH: arm64 | x86_64 | universal (default)
+#   prebuild-targets - Compile multiple Rust target triples in a single multi-core Cargo pass
+#   android          - Build Android JNI shared libs (`android/app/src/main/jniLibs/<abi>/libhiddify_rust.so`)
+#   linux            - Build Linux shared lib (`rust/dist/linux/libhiddify_rust.so`)
+#   test             - Run standalone Rust test suite (`standalone_tests/rust/Cargo.toml`)
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUST_DIR="${ROOT_DIR}/rust"
 HEADER_FILE="${RUST_DIR}/include/hiddify_rust.h"
 export PATH="${HOME}/.cargo/bin:${PATH}"
+
+JOBS="${BUILD_JOBS:-${JOBS:-$(sysctl -n hw.logicalcpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 8)}}"
+export CARGO_BUILD_JOBS="${JOBS}"
+export CMAKE_BUILD_PARALLEL_LEVEL="${JOBS}"
+export NUM_JOBS="${JOBS}"
 
 clean_appledouble_and_perms() {
     local target_path="$1"
@@ -36,6 +42,21 @@ ensure_target() {
             rustup target add "${target}"
         fi
     fi
+}
+
+prebuild_targets() {
+    local targets=("$@")
+    [[ ${#targets[@]} -gt 0 ]] || return 0
+    local target_flags=()
+    local t
+    for t in "${targets[@]}"; do
+        ensure_target "${t}"
+        target_flags+=(--target "${t}")
+    done
+    echo "==> Parallel Cargo build (-j ${JOBS}) of hiddify-ffi for targets: ${targets[*]}..."
+    MACOSX_DEPLOYMENT_TARGET=12.0 \
+    IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+        cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi "${target_flags[@]}"
 }
 
 create_ios_framework_bundle() {
@@ -95,8 +116,8 @@ EOF
 }
 
 build_host() {
-    echo "==> Building libhiddify_rust (release) for host..."
-    cargo build --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi
+    echo "==> Building libhiddify_rust (release, -j ${JOBS}) for host..."
+    cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi
     local uname_s
     uname_s="$(uname -s)"
     if [[ "${uname_s}" == "Darwin" ]]; then
@@ -119,11 +140,10 @@ build_ios() {
     local ios_arch="${1:-${IOS_ARCH:-all}}"
     case "${ios_arch}" in
         arm64|device)
-            echo "==> Building HiddifyRust.xcframework (arm64 device-only) for iOS..."
-            ensure_target aarch64-apple-ios
-
-            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
-                cargo build --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target aarch64-apple-ios
+            echo "==> Building HiddifyRust.xcframework (arm64 device-only, -j ${JOBS}) for iOS..."
+            if [[ "${SKIP_CARGO_BUILD:-0}" != "1" ]]; then
+                prebuild_targets aarch64-apple-ios
+            fi
 
             local stage_dev="${RUST_DIR}/target/xcframework-stage/iphoneos"
             create_ios_framework_bundle \
@@ -141,19 +161,19 @@ build_ios() {
             echo "==> Created device-only ${out_xcf} (arm64)"
             ;;
         all|universal)
-            echo "==> Building HiddifyRust.xcframework (device + simulator) for iOS..."
-            ensure_target aarch64-apple-ios
-            ensure_target aarch64-apple-ios-sim
-
-            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
-                cargo build --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target aarch64-apple-ios
-            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
-                cargo build --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target aarch64-apple-ios-sim
+            echo "==> Building HiddifyRust.xcframework (device + simulator, -j ${JOBS}) for iOS..."
+            local targets=(aarch64-apple-ios aarch64-apple-ios-sim)
+            local has_x86_sim=false
+            if rustup target list --installed 2>/dev/null | grep -qx "x86_64-apple-ios"; then
+                targets+=(x86_64-apple-ios)
+                has_x86_sim=true
+            fi
+            if [[ "${SKIP_CARGO_BUILD:-0}" != "1" ]]; then
+                prebuild_targets "${targets[@]}"
+            fi
 
             local sim_dylib="${RUST_DIR}/target/aarch64-apple-ios-sim/release/libhiddify_rust.dylib"
-            if rustup target list --installed 2>/dev/null | grep -qx "x86_64-apple-ios"; then
-                IPHONEOS_DEPLOYMENT_TARGET=15.0 \
-                    cargo build --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target x86_64-apple-ios
+            if [[ "${has_x86_sim}" == true ]]; then
                 mkdir -p "${RUST_DIR}/target/ios-sim-universal"
                 sim_dylib="${RUST_DIR}/target/ios-sim-universal/libhiddify_rust.dylib"
                 lipo -create \
@@ -167,11 +187,15 @@ build_ios() {
             create_ios_framework_bundle \
                 "${RUST_DIR}/target/aarch64-apple-ios/release/libhiddify_rust.dylib" \
                 "iPhoneOS" \
-                "${stage_dev}"
+                "${stage_dev}" &
+            local p1=$!
             create_ios_framework_bundle \
                 "${sim_dylib}" \
                 "iPhoneSimulator" \
-                "${stage_sim}"
+                "${stage_sim}" &
+            local p2=$!
+            wait "${p1}"
+            wait "${p2}"
 
             local out_xcf="${ROOT_DIR}/ios/Frameworks/HiddifyRust.xcframework"
             rm -rf "${out_xcf}"
@@ -197,29 +221,24 @@ build_macos() {
 
     case "${macos_arch}" in
         arm64)
-            echo "==> Building arm64 libhiddify_rust.dylib for macOS..."
-            ensure_target aarch64-apple-darwin
-            MACOSX_DEPLOYMENT_TARGET=12.0 \
-                cargo build --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target aarch64-apple-darwin
+            echo "==> Building arm64 libhiddify_rust.dylib (-j ${JOBS}) for macOS..."
+            if [[ "${SKIP_CARGO_BUILD:-0}" != "1" ]]; then
+                prebuild_targets aarch64-apple-darwin
+            fi
             cp -f "${RUST_DIR}/target/aarch64-apple-darwin/release/libhiddify_rust.dylib" "${out_dylib}"
             ;;
         x86_64)
-            echo "==> Building x86_64 libhiddify_rust.dylib for macOS..."
-            ensure_target x86_64-apple-darwin
-            MACOSX_DEPLOYMENT_TARGET=12.0 \
-                cargo build --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target x86_64-apple-darwin
+            echo "==> Building x86_64 libhiddify_rust.dylib (-j ${JOBS}) for macOS..."
+            if [[ "${SKIP_CARGO_BUILD:-0}" != "1" ]]; then
+                prebuild_targets x86_64-apple-darwin
+            fi
             cp -f "${RUST_DIR}/target/x86_64-apple-darwin/release/libhiddify_rust.dylib" "${out_dylib}"
             ;;
         universal|all)
-            echo "==> Building Universal2 libhiddify_rust.dylib for macOS..."
-            ensure_target aarch64-apple-darwin
-            ensure_target x86_64-apple-darwin
-
-            MACOSX_DEPLOYMENT_TARGET=12.0 \
-                cargo build --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target aarch64-apple-darwin
-            MACOSX_DEPLOYMENT_TARGET=12.0 \
-                cargo build --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target x86_64-apple-darwin
-
+            echo "==> Building Universal2 libhiddify_rust.dylib (-j ${JOBS}) for macOS..."
+            if [[ "${SKIP_CARGO_BUILD:-0}" != "1" ]]; then
+                prebuild_targets aarch64-apple-darwin x86_64-apple-darwin
+            fi
             lipo -create \
                 "${RUST_DIR}/target/aarch64-apple-darwin/release/libhiddify_rust.dylib" \
                 "${RUST_DIR}/target/x86_64-apple-darwin/release/libhiddify_rust.dylib" \
@@ -238,7 +257,7 @@ build_macos() {
 }
 
 build_android() {
-    echo "==> Building libhiddify_rust.so for Android ABIs..."
+    echo "==> Building libhiddify_rust.so (-j ${JOBS}) for Android ABIs..."
     local jni_root="${ROOT_DIR}/android/app/src/main/jniLibs"
     ensure_target aarch64-linux-android
     ensure_target armv7-linux-androideabi
@@ -250,7 +269,7 @@ build_android() {
             -t armeabi-v7a \
             -t x86_64 \
             -o "${jni_root}" \
-            build --release -p hiddify-ffi)
+            build -j "${JOBS}" --release -p hiddify-ffi)
     else
         local ndk_root="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
         if [[ -z "${ndk_root}" || ! -d "${ndk_root}" ]]; then
@@ -263,11 +282,10 @@ build_android() {
         local api=21
 
         CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${tc_bin}/aarch64-linux-android${api}-clang" \
-            cargo build --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target aarch64-linux-android
         CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="${tc_bin}/armv7a-linux-androideabi${api}-clang" \
-            cargo build --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target armv7-linux-androideabi
         CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="${tc_bin}/x86_64-linux-android${api}-clang" \
-            cargo build --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target x86_64-linux-android
+            cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi \
+            --target aarch64-linux-android --target armv7-linux-androideabi --target x86_64-linux-android
 
         mkdir -p "${jni_root}/arm64-v8a" "${jni_root}/armeabi-v7a" "${jni_root}/x86_64"
         cp "${RUST_DIR}/target/aarch64-linux-android/release/libhiddify_rust.so" "${jni_root}/arm64-v8a/"
@@ -278,7 +296,7 @@ build_android() {
 }
 
 build_linux() {
-    echo "==> Building libhiddify_rust.so for Linux..."
+    echo "==> Building libhiddify_rust.so (-j ${JOBS}) for Linux..."
     local target="${LINUX_RUST_TARGET:-}"
     if [[ -z "${target}" ]]; then
         case "$(uname -m)" in
@@ -287,7 +305,7 @@ build_linux() {
         esac
     fi
     ensure_target "${target}"
-    cargo build --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target "${target}"
+    cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target "${target}"
     mkdir -p "${RUST_DIR}/dist/linux"
     cp "${RUST_DIR}/target/${target}/release/libhiddify_rust.so" "${RUST_DIR}/dist/linux/libhiddify_rust.so"
     chmod 0755 "${RUST_DIR}/dist/linux/libhiddify_rust.so"
@@ -295,21 +313,20 @@ build_linux() {
 }
 
 run_tests() {
-    echo "==> Running standalone Rust tests..."
-    cargo test --manifest-path "${ROOT_DIR}/standalone_tests/rust/Cargo.toml"
+    echo "==> Running standalone Rust tests (-j ${JOBS})..."
+    cargo test -j "${JOBS}" --manifest-path "${ROOT_DIR}/standalone_tests/rust/Cargo.toml"
 }
 
-ACTION="${1:-host}"
-TARGET_ARCH="${2:-}"
-case "${ACTION}" in
+case "${1:-host}" in
     host)    build_host ;;
-    ios)     build_ios "${TARGET_ARCH}" ;;
-    macos)   build_macos "${TARGET_ARCH}" ;;
+    ios)     build_ios "${2:-${IOS_ARCH:-all}}" ;;
+    macos)   build_macos "${2:-${MACOS_ARCH:-universal}}" ;;
+    prebuild-targets) shift; prebuild_targets "$@" ;;
     android) build_android ;;
     linux)   build_linux ;;
     test)    run_tests ;;
     *)
-        echo "Usage: $0 {host|ios [arm64|all]|macos [arm64|x86_64|universal]|android|linux|test}" >&2
+        echo "Usage: $0 {host|ios [arm64|all]|macos [arm64|x86_64|universal]|prebuild-targets <triples...>|android|linux|test}" >&2
         exit 1
         ;;
 esac

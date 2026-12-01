@@ -26,6 +26,7 @@ EXPORT_OPTIONS=""         # 自定义 iOS exportOptions.plist 路径
 OUTPUT_DIR="$ROOT_DIR/build_output"
 HIDDIFY_CORE_DIR="${HIDDIFY_CORE_DIR:-$ROOT_DIR/hiddify-core}"
 export HIDDIFY_CORE_DIR
+SINGBOX_BRANCH="${SINGBOX_BRANCH:-v5}"
 IOS_IPA_OVERRIDE=""       # 自定义 iOS .ipa 输出/安装路径
 INSTALL_MODE="auto"       # auto | always | never
 INSTALL_ONLY=false
@@ -38,9 +39,9 @@ PLUMESIGN_BIN="${PLUMESIGN:-}"
 BUILD_DMG=false
 SKIP_CODEGEN=false
 SKIP_RUST=false
-FORCE_LIBS=false
-FORCE_RUST=false
-FORCE_DEPS=false
+FORCE_LIBS=true
+FORCE_RUST=true
+FORCE_DEPS=true
 DO_CLEAN=false
 CHECK_ONLY=false
 SKIP_UPDATE_CHECK="${SKIP_UPDATE_CHECK:-0}"
@@ -94,7 +95,7 @@ tui_open_fds() {
 
 tui_close_fds() {
   if [[ "$TUI_FDS_OPEN" == true ]]; then
-    exec 3<&- 2>/dev/null || true
+    exec 3<&- || true
     TUI_FDS_OPEN=false
   fi
 }
@@ -686,6 +687,16 @@ repo_has_local_edits() {
   [[ -n "$dirty" ]]
 }
 
+# 查询父仓库记录的子模块指针 SHA（若非已知子模块则返回空）
+submodule_recorded_sha() {
+  local repo_dir="$1"
+  if [[ "$repo_dir" == "$HIDDIFY_CORE_DIR" ]]; then
+    git -C "$ROOT_DIR" ls-tree HEAD hiddify-core 2>/dev/null | awk '{print $3}' || true
+  elif [[ ( -d "$HIDDIFY_CORE_DIR/.git" || -f "$HIDDIFY_CORE_DIR/.git" ) && "$(dirname "$repo_dir")" == "$HIDDIFY_CORE_DIR" ]]; then
+    git -C "$HIDDIFY_CORE_DIR" ls-tree HEAD "$(basename "$repo_dir")" 2>/dev/null | awk '{print $3}' || true
+  fi
+}
+
 # 轻量探测单个仓库是否有远程更新（严格按提交祖先关系判定，防止把本地超前/分叉提交误判为落后）。
 # 输出格式: status|local_short|remote_short|branch|dirty|subject
 # status: up_to_date | ahead | diverged | outdated | offline | missing
@@ -735,8 +746,15 @@ probe_repo_update() {
     return 0
   fi
 
+  local cur_br="" recorded_sha=""
+  cur_br="$(git -C "$repo_dir" symbolic-ref --short HEAD 2>/dev/null || true)"
+  if [[ -z "$cur_br" ]]; then
+    recorded_sha="$(submodule_recorded_sha "$repo_dir")"
+  fi
+
   subject="$(git -C "$repo_dir" log -1 --format='%s' "$remote_sha" 2>/dev/null | tr '|' '/' || true)"
-  if git -C "$repo_dir" merge-base --is-ancestor "$local_sha" "$remote_sha" 2>/dev/null; then
+  if git -C "$repo_dir" merge-base --is-ancestor "$local_sha" "$remote_sha" 2>/dev/null \
+    || [[ -n "$recorded_sha" && "$local_sha" == "$recorded_sha" ]]; then
     printf 'outdated|%s|%s|%s|%s|%s' "$local_short" "$remote_short" "$branch" "$dirty" "$subject"
   else
     printf 'diverged|%s|%s|%s|%s|%s' "$local_short" "$remote_short" "$branch" "$dirty" "$subject"
@@ -803,29 +821,26 @@ sync_submodule_repo() {
     fi
   else
     # 游离 HEAD 状态（子模块默认态）：仅当 HEAD 是 origin/$branch 的祖先或是父仓库记录的子模块指针时才快进切换
-    local recorded_sha=""
-    if [[ "$repo_dir" == "$HIDDIFY_CORE_DIR" ]]; then
-      recorded_sha="$(git -C "$ROOT_DIR" ls-tree HEAD hiddify-core 2>/dev/null | awk '{print $3}' || true)"
-    elif [[ -d "$HIDDIFY_CORE_DIR/.git" || -f "$HIDDIFY_CORE_DIR/.git" ]]; then
-      recorded_sha="$(git -C "$HIDDIFY_CORE_DIR" ls-tree HEAD "$(basename "$repo_dir")" 2>/dev/null | awk '{print $3}' || true)"
-    fi
-    local head_sha
+    local recorded_sha head_sha
+    recorded_sha="$(submodule_recorded_sha "$repo_dir")"
     head_sha="$(git -C "$repo_dir" rev-parse HEAD 2>/dev/null || true)"
     if [[ -n "$head_sha" && "$head_sha" != "$recorded_sha" ]] \
       && ! git -C "$repo_dir" merge-base --is-ancestor "$head_sha" "origin/$branch" 2>/dev/null; then
       log_warn "$name 处于包含本地独立提交的游离 HEAD ($head_sha)，已跳过覆盖以保护本地提交"
       return 1
     fi
-    if ! git -C "$repo_dir" checkout -f "origin/$branch" >/dev/null 2>&1; then
+    if ! git -C "$repo_dir" checkout -B "$branch" "origin/$branch" >/dev/null 2>&1; then
       log_warn "$name 检出 origin/$branch 失败，继续使用当前本地版本"
       return 1
     fi
+    git -C "$repo_dir" branch -u "origin/$branch" "$branch" >/dev/null 2>&1 || true
   fi
 
   if [[ "$update_nested" == true ]]; then
     git -C "$repo_dir" submodule sync --recursive >/dev/null 2>&1 || true
     git_https_cmd "$repo_dir" submodule update --init --recursive >/dev/null 2>&1 \
       || log_warn "$name 嵌套子模块同步部分失败，可稍后重试"
+    prune_orphaned_submodule_dirs "$repo_dir"
   fi
 
   local new_head
@@ -834,12 +849,26 @@ sync_submodule_repo() {
   return 0
 }
 
+# 清理切换提交/分支后已被移除但残留在工作区的干净旧子模块目录（避免误触发 dirty 保护）
+prune_orphaned_submodule_dirs() {
+  local repo_dir="$1"
+  local line rel_path
+  while IFS= read -r line; do
+    [[ "$line" == "?? "* ]] || continue
+    rel_path="${line#\?\? }"
+    rel_path="${rel_path%/}"
+    [[ -n "$rel_path" && -d "$repo_dir/$rel_path" && -f "$repo_dir/$rel_path/.git" ]] || continue
+    if grep -q 'modules/' "$repo_dir/$rel_path/.git" 2>/dev/null; then
+      if [[ -z "$(git -C "$repo_dir/$rel_path" status --porcelain 2>/dev/null || true)" ]]; then
+        rm -rf "$repo_dir/$rel_path"
+      fi
+    fi
+  done < <(git -C "$repo_dir" status --porcelain --ignore-submodules=all 2>/dev/null || true)
+}
+
 sync_singbox_if_outdated() {
   local singbox_dir="$1"
-  local fallback_br=""
-  if [[ -f "$HIDDIFY_CORE_DIR/.gitmodules" ]]; then
-    fallback_br="$(git config -f "$HIDDIFY_CORE_DIR/.gitmodules" submodule.hiddify-sing-box.branch 2>/dev/null || true)"
-  fi
+  local fallback_br="$SINGBOX_BRANCH"
   local sb_reprobe sb_st2 sb_l2 sb_r2 sb_br2 sb_d2 sb_m2
   sb_reprobe="$(probe_repo_update "$singbox_dir" "$fallback_br")"
   IFS='|' read -r sb_st2 sb_l2 sb_r2 sb_br2 sb_d2 sb_m2 <<< "$sb_reprobe"
@@ -858,10 +887,7 @@ check_remote_updates_interactive() {
   local core_branch singbox_dir singbox_fallback
   core_branch="$(git config -f "$ROOT_DIR/.gitmodules" submodule.hiddify-core.branch 2>/dev/null || echo 'main')"
   singbox_dir="$HIDDIFY_CORE_DIR/hiddify-sing-box"
-  singbox_fallback=""
-  if [[ -f "$HIDDIFY_CORE_DIR/.gitmodules" ]]; then
-    singbox_fallback="$(git config -f "$HIDDIFY_CORE_DIR/.gitmodules" submodule.hiddify-sing-box.branch 2>/dev/null || true)"
-  fi
+  singbox_fallback="$SINGBOX_BRANCH"
 
   local app_probe core_probe singbox_probe
   app_probe="$(probe_repo_update "$ROOT_DIR" "main")"
@@ -1010,7 +1036,7 @@ run_interactive_wizard() {
   commit_preview="$(git rev-parse --short=7 HEAD 2>/dev/null || echo 'unknown')"
 
   printf "\n${C_CYAN}╔══════════════════════════════════════════════════════════╗${C_RESET}\n" >> "$TUI_OUT"
-  printf "${C_CYAN}║${C_RESET}  ${C_BOLD}Hiddify 一键构建控制台 (Flutter + Go Core + Rust FFI)${C_RESET}   ${C_CYAN}║${C_RESET}\n" >> "$TUI_OUT"
+  printf "${C_CYAN}║${C_RESET}  ${C_BOLD}Hiddify 一键构建控制台 (Flutter + Pure Rust Core + FFI)${C_RESET} ${C_CYAN}║${C_RESET}\n" >> "$TUI_OUT"
   printf "${C_CYAN}║${C_RESET}  ${C_DIM}版本: %-18s Commit: %-21s${C_RESET} ${C_CYAN}║${C_RESET}\n" "$ver_preview" "$commit_preview" >> "$TUI_OUT"
   printf "${C_CYAN}╚══════════════════════════════════════════════════════════╝${C_RESET}\n\n" >> "$TUI_OUT"
 
@@ -1028,16 +1054,16 @@ run_interactive_wizard() {
   while true; do
     case $step in
       1)
-        # 重置任务相关标志（默认开启按需增量缓存，仅在文件/配置变化时重编或联网）
+        # 重置任务相关标志（默认勾选强制重编 Rust / hiddify-core / 刷新依赖）
         INSTALL_ONLY=false
         CHECK_ONLY=false
         TROLLSTORE_MODE=false
         BUILD_DMG=false
         SKIP_CODEGEN=false
         SKIP_RUST=false
-        FORCE_LIBS=false
-        FORCE_RUST=false
-        FORCE_DEPS=false
+        FORCE_LIBS=true
+        FORCE_RUST=true
+        FORCE_DEPS=true
         DO_CLEAN=false
         multi_state=""
         BUILT_IOS_IPA=""
@@ -1109,8 +1135,8 @@ run_interactive_wizard() {
       25)
         if [[ "$PLATFORM" == "ios" ]]; then
           [[ $sel_arch -le 1 ]] || sel_arch=0
-          TUI_NOTE="Go 核心 (HiddifyCore) 在 iOS 仅打包 arm64 真机切片；此处控制 Rust 模块是否跳过模拟器"
-          if tui_select "选择 iOS Rust 模块构建架构" "$sel_arch" true \
+          TUI_NOTE="纯 Rust 核心 (HiddifyCore) 与 Rust 模块均按此处选择决定是否跳过模拟器切片"
+          if tui_select "选择 iOS 原生模块构建架构" "$sel_arch" true \
             "arm64 真机单架构 — 跳过模拟器编译，提速一倍 (真机使用推荐)" \
             "arm64 + 模拟器全架构 — 同时包含 Xcode 模拟器切片"; then
             sel_arch=$TUI_RESULT
@@ -1125,8 +1151,8 @@ run_interactive_wizard() {
           fi
         else
           [[ $sel_arch -le 2 ]] || sel_arch=0
-          TUI_NOTE="单架构将自动裁剪 Go 内核与 App 二进制并单架构编译 Rust，全部协议与逻辑 100% 不变"
-          if tui_select "选择目标架构 (单架构可使 macOS 核心体积减半 ~119MB)" "$sel_arch" true \
+          TUI_NOTE="单架构将自动单架构编译纯 Rust 内核与 App 二进制，全部协议与逻辑 100% 不变"
+          if tui_select "选择目标架构 (单架构可使编译速度翻倍且体积减半)" "$sel_arch" true \
             "arm64 单架构 — Apple Silicon (M1-M4) / iOS 真机单架构 (体积减半 · 推荐)" \
             "universal 双架构 — macOS 通用包 (arm64+x86_64) / iOS 含模拟器" \
             "x86_64 单架构 — 仅 Intel Mac (iOS 仍为 arm64 真机)"; then
@@ -1274,13 +1300,13 @@ run_interactive_wizard() {
 
         if [[ -z "$multi_state" ]]; then
           if [[ "$has_dmg_opt" == true ]]; then
-            multi_state="0 0 0 0 0 0 0 0"
+            multi_state="0 1 1 1 0 0 0 0"
           else
-            multi_state="0 0 0 0 0 0 0"
+            multi_state="1 1 1 0 0 0 0"
           fi
         fi
 
-        if tui_multiselect "构建附加开关 (默认按内容哈希按需增量构建，按 a 可切换全量重编)" "$multi_state" "${multi_opts[@]}"; then
+        if tui_multiselect "构建附加开关 (默认强制重编核心与刷新依赖，按空格取消可按需增量构建)" "$multi_state" "${multi_opts[@]}"; then
           multi_state="${TUI_MULTI_SELECTED[*]}"
           local offset=0
           if [[ "$has_dmg_opt" == true ]]; then
@@ -1499,7 +1525,14 @@ init_base_env() {
 
   ARCH="$(uname -m)"
   MACOS_VER="$(sw_vers -productVersion)"
-  log_info "系统: macOS $MACOS_VER ($ARCH)"
+  BUILD_JOBS="${BUILD_JOBS:-$(sysctl -n hw.logicalcpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 8)}"
+  export BUILD_JOBS
+  export CARGO_BUILD_JOBS="$BUILD_JOBS"
+  export CMAKE_BUILD_PARALLEL_LEVEL="$BUILD_JOBS"
+  export NUM_JOBS="$BUILD_JOBS"
+  export SWIFT_DRIVER_JOBS="$BUILD_JOBS"
+  export COCOAPODS_PARALLEL_CODE_SIGN=true
+  log_info "系统: macOS $MACOS_VER ($ARCH) | 并行编译核心数: ${BUILD_JOBS} 线程/进程"
 
   # 强制 UTF-8，避免 CocoaPods / Ruby 在非 UTF-8 环境下崩溃
   if [[ "${LANG:-}" != *UTF-8* ]] || [[ "${LC_ALL:-}" != *UTF-8* ]]; then
@@ -1919,43 +1952,6 @@ ensure_cocoapods() {
   COCOAPODS_READY=true
 }
 
-GO_READY=false
-GOMOBILE_READY=false
-ensure_go() {
-  local need_gomobile="${1:-false}"
-  if [[ "$GO_READY" != true ]]; then
-    if ! command -v go >/dev/null 2>&1; then
-      ensure_homebrew
-      log_fix "未检测到 Go 工具链，正在按需通过 Homebrew 安装 go..."
-      brew install go || die "Go 工具链安装失败，请手动执行 brew install go"
-      hash -r
-    fi
-    local gopath_bin gomod_cache
-    gopath_bin="$(go env GOPATH 2>/dev/null || echo "$HOME/go")/bin"
-    gomod_cache="$(go env GOMODCACHE 2>/dev/null || echo "$HOME/go/pkg/mod")"
-    export GOMODCACHE="$gomod_cache"
-    prepend_path "$gopath_bin"
-    GO_READY=true
-    if [[ "$need_gomobile" != true ]]; then
-      log_ok "Go 工具链: $(go version)"
-    fi
-  fi
-
-  if [[ "$need_gomobile" == true && "$GOMOBILE_READY" != true ]]; then
-    local gopath_bin gomobile_ver="v0.1.12" gomobile_stamp="$ROOT_DIR/.dart_tool/.build_sh_gomobile_stamp"
-    gopath_bin="$(go env GOPATH 2>/dev/null || echo "$HOME/go")/bin"
-    if ! [[ -x "$gopath_bin/gomobile" && -x "$gopath_bin/gobind" ]] || ! stamp_matches "$gomobile_stamp" "$gomobile_ver"; then
-      log_info "按需安装/对齐 gomobile 与 gobind ($gomobile_ver)..."
-      go install "github.com/sagernet/gomobile/cmd/gomobile@${gomobile_ver}" \
-        && go install "github.com/sagernet/gomobile/cmd/gobind@${gomobile_ver}" \
-        || die "安装 gomobile/gobind (${gomobile_ver}) 失败"
-      stamp_write "$gomobile_stamp" "$gomobile_ver"
-    fi
-    GOMOBILE_READY=true
-    log_ok "Go 工具链: $(go version) | gomobile=${gomobile_ver}"
-  fi
-}
-
 ensure_core_submodule() {
   local core_url core_branch
   core_url="$(git config -f "$ROOT_DIR/.gitmodules" submodule.hiddify-core.url 2>/dev/null || echo 'https://github.com/hdjfhfjejrjfjs-byte/hiddify-core.git')"
@@ -1965,6 +1961,8 @@ ensure_core_submodule() {
     -c url."https://github.com/".insteadOf="git@github.com:"
     -c url."https://github.com/".insteadOf="ssh://git@github.com/"
   )
+
+  local fresh_sub_init=false
 
   # 仅在子模块目录缺失或不完整时从远程拉取；已存在时绝不静默 git checkout -f，避免覆盖本地修改或回滚已同步的嵌套子模块
   if [[ ! -f "$HIDDIFY_CORE_DIR/Makefile" || ! -f "$HIDDIFY_CORE_DIR/cmd/launcher/Cargo.toml" ]]; then
@@ -1979,6 +1977,7 @@ ensure_core_submodule() {
       git "${git_https_flags[@]}" clone --recurse-submodules -b "$core_branch" "$core_url" "$HIDDIFY_CORE_DIR" \
         || die "无法从远程拉取 hiddify-core: $core_url"
     fi
+    fresh_sub_init=true
   fi
 
   # 仅在 .gitmodules 声明的嵌套子模块实际缺失时按需初始化（动态解析 .gitmodules，避免写死已移除的历史目录）
@@ -1997,7 +1996,12 @@ ensure_core_submodule() {
       git -C "$HIDDIFY_CORE_DIR" submodule sync --recursive >/dev/null 2>&1 || true
       git -C "$HIDDIFY_CORE_DIR" "${git_https_flags[@]}" submodule update --init --recursive \
         || die "初始化 hiddify-core 嵌套子模块失败"
+      fresh_sub_init=true
     fi
+  fi
+
+  if [[ "$fresh_sub_init" == true && -e "$HIDDIFY_CORE_DIR/hiddify-sing-box/.git" ]]; then
+    sync_singbox_if_outdated "$HIDDIFY_CORE_DIR/hiddify-sing-box"
   fi
 
   local core_head
@@ -2271,17 +2275,28 @@ macos_core_needs_build() {
   if ! macos_core_dylib_ready || ! stamp_matches "$ROOT_DIR/.dart_tool/.build_sh_core_macos_stamp" "$want"; then
     return 0
   fi
-  if ! macos_tunnel_xcf_ready || ! stamp_matches "$ROOT_DIR/.dart_tool/.build_sh_core_macos_tunnel_stamp" "$core_hash"; then
+  if ! macos_tunnel_xcf_ready || ! stamp_matches "$ROOT_DIR/.dart_tool/.build_sh_core_macos_tunnel_stamp" "$want"; then
     return 0
   fi
   return 1
 }
 
+ios_core_xcf_ready() {
+  local xcf="$ROOT_DIR/ios/Frameworks/HiddifyCore.xcframework"
+  [[ -f "$xcf/Info.plist" ]] || return 1
+  [[ -e "$xcf/ios-arm64/HiddifyCore.framework/HiddifyCore" ]] || return 1
+  if [[ "$IOS_RUST_ARCH" != "arm64" ]]; then
+    [[ -n "$(find "$xcf" -maxdepth 2 -name 'HiddifyCore.framework' -path '*simulator*' -print -quit 2>/dev/null)" ]] || return 1
+  fi
+  return 0
+}
+
 ios_core_needs_build() {
   local core_hash="$1"
+  local want="${core_hash};arch=${IOS_RUST_ARCH}"
   [[ "$FORCE_LIBS" == true ]] && return 0
-  [[ -d "$ROOT_DIR/ios/Frameworks/HiddifyCore.xcframework" ]] || return 0
-  stamp_matches "$ROOT_DIR/.dart_tool/.build_sh_core_ios_stamp" "$core_hash" && return 1
+  ios_core_xcf_ready || return 0
+  stamp_matches "$ROOT_DIR/.dart_tool/.build_sh_core_ios_stamp" "$want" && return 1
   return 0
 }
 
@@ -2305,46 +2320,56 @@ prepare_macos_core_libs() {
     if ! macos_core_dylib_ready || ! stamp_matches "$stamp" "$want"; then
       need_dylib=true
     fi
-    if ! macos_tunnel_xcf_ready || ! stamp_matches "$tunnel_stamp" "$core_hash"; then
+    if ! macos_tunnel_xcf_ready || ! stamp_matches "$tunnel_stamp" "$want"; then
       need_tunnel=true
     fi
   fi
 
   if [[ "$need_dylib" == false && "$need_tunnel" == false ]]; then
     sync_xcode_macos_core_dylib
-    log_skip "本地 macOS 核心库已是最新 ($HIDDIFY_CORE_DIR, arch=$MACOS_ARCH)，跳过 Go/gomobile 编译"
+    log_skip "本地 macOS 核心库已是最新 ($HIDDIFY_CORE_DIR, arch=$MACOS_ARCH)，跳过纯 Rust 核心编译"
     return 0
   fi
 
-  # 仅在实际需要编译 Go 核心时按需准备 Go；仅在需要构建 Tunnel XCFramework 时准备 gomobile/gobind
-  ensure_go "$need_tunnel"
-
   mkdir -p "$HIDDIFY_CORE_DIR/bin" "$ROOT_DIR/macos/Frameworks"
 
+  local skip_cargo_flags=()
+  if [[ "${SKIP_CORE_CARGO:-false}" == true ]]; then
+    skip_cargo_flags=(-o rust-lib-darwin-arm64 -o rust-lib-darwin-amd64 -o rust-lib-darwin-universal)
+  fi
+
   if [[ "$need_dylib" == true ]]; then
-    log_info "从本地源码编译 macOS hiddify-core.dylib ($HIDDIFY_CORE_DIR, arch=$MACOS_ARCH)..."
+    log_info "准备本地 macOS hiddify-core.dylib ($HIDDIFY_CORE_DIR, arch=$MACOS_ARCH, jobs=$BUILD_JOBS)..."
     case "$MACOS_ARCH" in
       arm64)
-        make -C "$HIDDIFY_CORE_DIR" -f Makefile macos-arm64 \
+        make -C "$HIDDIFY_CORE_DIR" -f Makefile "JOBS=$BUILD_JOBS" \
+          ${skip_cargo_flags[@]+"${skip_cargo_flags[@]}"} macos-arm64 \
           || die "编译本地 macOS arm64 hiddify-core.dylib 失败"
         cp -f "$HIDDIFY_CORE_DIR/bin/hiddify-core-arm64.dylib" "$HIDDIFY_CORE_DIR/bin/hiddify-core.dylib"
         [[ -f "$HIDDIFY_CORE_DIR/bin/hiddify-core-arm64.h" ]] \
           && cp -f "$HIDDIFY_CORE_DIR/bin/hiddify-core-arm64.h" "$HIDDIFY_CORE_DIR/bin/desktop.h"
         ;;
       x86_64)
-        make -C "$HIDDIFY_CORE_DIR" -f Makefile macos-amd64 \
+        make -C "$HIDDIFY_CORE_DIR" -f Makefile "JOBS=$BUILD_JOBS" \
+          ${skip_cargo_flags[@]+"${skip_cargo_flags[@]}"} macos-amd64 \
           || die "编译本地 macOS x86_64 hiddify-core.dylib 失败"
         cp -f "$HIDDIFY_CORE_DIR/bin/hiddify-core-amd64.dylib" "$HIDDIFY_CORE_DIR/bin/hiddify-core.dylib"
         [[ -f "$HIDDIFY_CORE_DIR/bin/hiddify-core-amd64.h" ]] \
           && cp -f "$HIDDIFY_CORE_DIR/bin/hiddify-core-amd64.h" "$HIDDIFY_CORE_DIR/bin/desktop.h"
         ;;
       *)
-        make -C "$HIDDIFY_CORE_DIR" -f Makefile macos-amd64 macos-arm64 \
-          || die "编译本地 macOS Universal2 hiddify-core.dylib 失败"
+        if [[ "${SKIP_CORE_CARGO:-false}" != true ]]; then
+          make -C "$HIDDIFY_CORE_DIR" -f Makefile "JOBS=$BUILD_JOBS" rust-lib-darwin-universal \
+            || die "并行编译本地 macOS Universal2 Rust 核心库失败"
+        fi
+        make -C "$HIDDIFY_CORE_DIR" -f Makefile "JOBS=$BUILD_JOBS" \
+          -o rust-lib-darwin-amd64 -o rust-lib-darwin-arm64 macos-amd64 macos-arm64 \
+          || die "打包本地 macOS Universal2 hiddify-core.dylib 失败"
         lipo -create \
           "$HIDDIFY_CORE_DIR/bin/hiddify-core-amd64.dylib" \
           "$HIDDIFY_CORE_DIR/bin/hiddify-core-arm64.dylib" \
           -output "$HIDDIFY_CORE_DIR/bin/hiddify-core.dylib"
+        install_name_tool -id "@rpath/hiddify-core.dylib" "$HIDDIFY_CORE_DIR/bin/hiddify-core.dylib"
         [[ -f "$HIDDIFY_CORE_DIR/bin/hiddify-core-arm64.h" ]] \
           && cp -f "$HIDDIFY_CORE_DIR/bin/hiddify-core-arm64.h" "$HIDDIFY_CORE_DIR/bin/desktop.h"
         ;;
@@ -2361,10 +2386,12 @@ prepare_macos_core_libs() {
   if [[ "$need_tunnel" == true ]]; then
     local tunnel_target="macos"
     local tunnel_skip_prereqs=()
+    if [[ "${SKIP_CORE_CARGO:-false}" == true ]]; then
+      tunnel_skip_prereqs=(-o rust-lib-darwin-arm64 -o rust-lib-darwin-amd64 -o rust-lib-darwin-universal)
+    fi
     case "$MACOS_ARCH" in
       arm64)
         tunnel_target="macos/arm64"
-        # 单架构 arm64 无需交叉编译 amd64 Rust 静态库；若上一步已编好 arm64 静态库也避免重复编译
         tunnel_skip_prereqs+=(-o rust-lib-darwin-amd64)
         if [[ "$need_dylib" == true && -f "$HIDDIFY_CORE_DIR/rust/lib/darwin_arm64/libhiddify_core_rs.a" ]]; then
           tunnel_skip_prereqs+=(-o rust-lib-darwin-arm64)
@@ -2381,13 +2408,13 @@ prepare_macos_core_libs() {
         if [[ "$need_dylib" == true \
           && -f "$HIDDIFY_CORE_DIR/rust/lib/darwin_amd64/libhiddify_core_rs.a" \
           && -f "$HIDDIFY_CORE_DIR/rust/lib/darwin_arm64/libhiddify_core_rs.a" ]]; then
-          tunnel_skip_prereqs+=(-o rust-lib-darwin-amd64 -o rust-lib-darwin-arm64)
+          tunnel_skip_prereqs+=(-o rust-lib-darwin-amd64 -o rust-lib-darwin-arm64 -o rust-lib-darwin-universal)
         fi
         ;;
     esac
-    log_info "编译 macOS HiddifyTunnelCore.xcframework (target=$tunnel_target)..."
-    rm -rf "$HIDDIFY_CORE_DIR/build" "$HIDDIFY_CORE_DIR/bin/HiddifyTunnelCore.xcframework"
-    make -C "$HIDDIFY_CORE_DIR" -f Makefile \
+    log_info "打包 macOS HiddifyTunnelCore.xcframework (target=$tunnel_target)..."
+    rm -rf "$HIDDIFY_CORE_DIR/bin/HiddifyTunnelCore.xcframework"
+    make -C "$HIDDIFY_CORE_DIR" -f Makefile "JOBS=$BUILD_JOBS" \
       ${tunnel_skip_prereqs[@]+"${tunnel_skip_prereqs[@]}"} \
       macos-tunnel "MACOS_TUNNEL_TARGET=$tunnel_target" \
       || die "编译 macOS HiddifyTunnelCore.xcframework 失败"
@@ -2395,39 +2422,51 @@ prepare_macos_core_libs() {
       || die "缺少编译产物: $HIDDIFY_CORE_DIR/bin/HiddifyTunnelCore.xcframework"
     rm -rf "$ROOT_DIR/macos/Frameworks/HiddifyTunnelCore.xcframework"
     ditto "$HIDDIFY_CORE_DIR/bin/HiddifyTunnelCore.xcframework" "$ROOT_DIR/macos/Frameworks/HiddifyTunnelCore.xcframework"
-    stamp_write "$tunnel_stamp" "$core_hash"
+    stamp_write "$tunnel_stamp" "$want"
   fi
 
   log_ok "macOS 核心库与 Rust launcher 源码就绪 ($HIDDIFY_CORE_DIR)"
 }
 
 prepare_ios_core_libs() {
-  local want="${1:-$(hiddify_core_input_hash)}"
+  local core_hash="${1:-$(hiddify_core_input_hash)}"
+  local want="${core_hash};arch=${IOS_RUST_ARCH}"
   [[ -d "$HIDDIFY_CORE_DIR" && -f "$HIDDIFY_CORE_DIR/Makefile" ]] \
     || die "未找到 hiddify-core 子模块源码目录或 Makefile: $HIDDIFY_CORE_DIR"
 
   local stamp="$ROOT_DIR/.dart_tool/.build_sh_core_ios_stamp"
 
   if [[ "$FORCE_LIBS" != true ]] \
-    && [[ -d "$ROOT_DIR/ios/Frameworks/HiddifyCore.xcframework" ]] \
+    && ios_core_xcf_ready \
     && stamp_matches "$stamp" "$want"; then
-    log_skip "iOS 核心库已是最新 (hiddify-core 子模块)，跳过 Go/gomobile 编译"
+    log_skip "iOS 核心库已是最新 (hiddify-core 子模块, arch=$IOS_RUST_ARCH)，跳过纯 Rust 核心编译"
     return 0
   fi
 
-  ensure_go true
+  local ios_target="ios"
+  if [[ "$IOS_RUST_ARCH" != "arm64" ]]; then
+    ios_target="ios,iossimulator"
+  fi
 
-  log_info "编译 iOS HiddifyCore.xcframework (hiddify-core 子模块)..."
+  local skip_cargo_flags=()
+  if [[ "${SKIP_CORE_CARGO:-false}" == true ]]; then
+    skip_cargo_flags=(-o rust-lib-ios-device -o rust-lib-ios)
+  fi
+
+  log_info "准备纯 Rust iOS HiddifyCore.xcframework (target=$ios_target, jobs=$BUILD_JOBS)..."
   mkdir -p "$HIDDIFY_CORE_DIR/bin" "$ROOT_DIR/ios/Frameworks"
-  rm -rf "$HIDDIFY_CORE_DIR/build" "$HIDDIFY_CORE_DIR/bin/HiddifyCore.xcframework"
-  make -C "$HIDDIFY_CORE_DIR" -f Makefile ios \
+  rm -rf "$HIDDIFY_CORE_DIR/bin/HiddifyCore.xcframework"
+  make -C "$HIDDIFY_CORE_DIR" -f Makefile "JOBS=$BUILD_JOBS" \
+    ${skip_cargo_flags[@]+"${skip_cargo_flags[@]}"} \
+    ios "IOS_TARGET=$ios_target" \
     || die "编译 iOS HiddifyCore.xcframework 失败"
   [[ -d "$HIDDIFY_CORE_DIR/bin/HiddifyCore.xcframework" ]] \
     || die "缺少编译产物: $HIDDIFY_CORE_DIR/bin/HiddifyCore.xcframework"
   rm -rf "$ROOT_DIR/ios/Frameworks/HiddifyCore.xcframework"
   ditto "$HIDDIFY_CORE_DIR/bin/HiddifyCore.xcframework" "$ROOT_DIR/ios/Frameworks/HiddifyCore.xcframework"
+  ios_core_xcf_ready || die "生成的 HiddifyCore.xcframework 结构与目标 ${IOS_RUST_ARCH} 不匹配"
   stamp_write "$stamp" "$want"
-  log_ok "iOS 核心库编译就绪: $ROOT_DIR/ios/Frameworks/HiddifyCore.xcframework"
+  log_ok "iOS 核心库编译就绪: $ROOT_DIR/ios/Frameworks/HiddifyCore.xcframework ($ios_target)"
 }
 
 rust_input_hash() {
@@ -2556,7 +2595,7 @@ prepare_ios_rust_libs() {
 }
 
 prepare_core_libs() {
-  log_step "5/6 按需准备 hiddify-core 与 Rust 原生库"
+  log_step "5/6 并行准备纯 Rust hiddify-core 与 Rust 原生库 (jobs=$BUILD_JOBS)"
 
   local core_hash rust_hash
   local need_macos_core=false need_ios_core=false
@@ -2573,39 +2612,105 @@ prepare_core_libs() {
     ios_rust_needs_build "$rust_hash" && need_ios_rust=true
   fi
 
-  # 先按需准备 Rust 工具链（hiddify-core/Makefile 编译核心库时同样依赖 cargo 构建 libhiddify_core_rs.a）
-  local needed_rust_targets=()
+  local core_targets=() app_rust_targets=() needed_rust_targets=()
   if [[ "$PLATFORM" == "all" || "$PLATFORM" == "macos" ]]; then
+    local mac_triples=()
     case "$MACOS_ARCH" in
-      arm64)  needed_rust_targets+=(aarch64-apple-darwin) ;;
-      x86_64) needed_rust_targets+=(x86_64-apple-darwin) ;;
-      *)      needed_rust_targets+=(aarch64-apple-darwin x86_64-apple-darwin) ;;
+      arm64)  mac_triples=(aarch64-apple-darwin) ;;
+      x86_64) mac_triples=(x86_64-apple-darwin) ;;
+      *)      mac_triples=(aarch64-apple-darwin x86_64-apple-darwin) ;;
     esac
+    needed_rust_targets+=("${mac_triples[@]}")
+    [[ "$need_macos_core" == true ]] && core_targets+=("${mac_triples[@]}")
+    [[ "$need_macos_rust" == true ]] && app_rust_targets+=("${mac_triples[@]}")
   fi
+
   if [[ "$need_ios_core" == true || "$need_ios_rust" == true ]]; then
-    if [[ "$need_ios_core" == true || "$IOS_RUST_ARCH" != "arm64" ]]; then
-      needed_rust_targets+=(aarch64-apple-ios aarch64-apple-ios-sim)
-    else
-      needed_rust_targets+=(aarch64-apple-ios)
+    local ios_triples=(aarch64-apple-ios)
+    if [[ "$IOS_RUST_ARCH" != "arm64" ]]; then
+      ios_triples+=(aarch64-apple-ios-sim)
+      if command -v rustup >/dev/null 2>&1 && rustup target list --installed 2>/dev/null | grep -qx "x86_64-apple-ios"; then
+        ios_triples+=(x86_64-apple-ios)
+      fi
     fi
+    needed_rust_targets+=("${ios_triples[@]}")
+    [[ "$need_ios_core" == true ]] && core_targets+=("${ios_triples[@]}")
+    [[ "$need_ios_rust" == true ]] && app_rust_targets+=("${ios_triples[@]}")
   fi
 
   if [[ ${#needed_rust_targets[@]} -gt 0 ]]; then
     ensure_rust "${needed_rust_targets[@]}"
-    # 若首次安装 Rust 前 rustc 尚未就绪，补算包含真实 rustc 版本的哈希用于写入戳记
     rust_hash="$(rust_input_hash)"
   else
     log_skip "核心库与 Rust 原生框架均已是最新，跳过 Rust 工具链检测"
   fi
 
-  if [[ "$PLATFORM" == "all" || "$PLATFORM" == "macos" ]]; then
-    prepare_macos_core_libs "$core_hash"
-    prepare_macos_rust_libs "$rust_hash"
+  # 两个独立的 Cargo 工作区（hiddify-core/rust 与 rust/）拥有完全隔离的 target 目录与输出目录，
+  # 采用多进程并发调度 + 单工作区内多目标 (--target A --target B) 统一编译图，跑满全部 CPU 核心！
+  local ws_pids=()
+
+  if [[ "$need_macos_core" == true || "$need_ios_core" == true ]]; then
+    (
+      if [[ ${#core_targets[@]} -gt 0 ]]; then
+        log_info "[并行工作区 1/2] 统一多目标编译 hiddify-core (${core_targets[*]}, -j $BUILD_JOBS)..."
+        make -C "$HIDDIFY_CORE_DIR" -f Makefile "JOBS=$BUILD_JOBS" \
+          rust-libs-multi "RUST_TARGETS=${core_targets[*]}" \
+          || exit 1
+      fi
+      local pkg_pids=()
+      if [[ "$PLATFORM" == "all" || "$PLATFORM" == "macos" ]]; then
+        SKIP_CORE_CARGO=true prepare_macos_core_libs "$core_hash" &
+        pkg_pids+=($!)
+      fi
+      if [[ "$PLATFORM" == "all" || "$PLATFORM" == "ios" ]]; then
+        SKIP_CORE_CARGO=true prepare_ios_core_libs "$core_hash" &
+        pkg_pids+=($!)
+      fi
+      local pp
+      for pp in ${pkg_pids[@]+"${pkg_pids[@]}"}; do
+        wait "$pp" || exit 1
+      done
+    ) &
+    ws_pids+=($!)
+  else
+    [[ "$PLATFORM" == "all" || "$PLATFORM" == "macos" ]] && prepare_macos_core_libs "$core_hash"
+    [[ "$PLATFORM" == "all" || "$PLATFORM" == "ios" ]] && prepare_ios_core_libs "$core_hash"
   fi
-  if [[ "$PLATFORM" == "all" || "$PLATFORM" == "ios" ]]; then
-    prepare_ios_core_libs "$core_hash"
-    prepare_ios_rust_libs "$rust_hash"
+
+  if [[ "$need_macos_rust" == true || "$need_ios_rust" == true ]]; then
+    (
+      if [[ ${#app_rust_targets[@]} -gt 0 ]]; then
+        log_info "[并行工作区 2/2] 统一多目标编译 hiddify-ffi (${app_rust_targets[*]}, -j $BUILD_JOBS)..."
+        BUILD_JOBS="$BUILD_JOBS" bash "$ROOT_DIR/scripts/build_rust.sh" prebuild-targets "${app_rust_targets[@]}" \
+          || exit 1
+      fi
+      local app_pkg_pids=()
+      if [[ "$PLATFORM" == "all" || "$PLATFORM" == "macos" ]]; then
+        SKIP_CARGO_BUILD=1 prepare_macos_rust_libs "$rust_hash" &
+        app_pkg_pids+=($!)
+      fi
+      if [[ "$PLATFORM" == "all" || "$PLATFORM" == "ios" ]]; then
+        SKIP_CARGO_BUILD=1 prepare_ios_rust_libs "$rust_hash" &
+        app_pkg_pids+=($!)
+      fi
+      local ap
+      for ap in ${app_pkg_pids[@]+"${app_pkg_pids[@]}"}; do
+        wait "$ap" || exit 1
+      done
+    ) &
+    ws_pids+=($!)
+  else
+    [[ "$PLATFORM" == "all" || "$PLATFORM" == "macos" ]] && prepare_macos_rust_libs "$rust_hash"
+    [[ "$PLATFORM" == "all" || "$PLATFORM" == "ios" ]] && prepare_ios_rust_libs "$rust_hash"
   fi
+
+  local wp ws_failed=false
+  for wp in ${ws_pids[@]+"${ws_pids[@]}"}; do
+    if ! wait "$wp"; then
+      ws_failed=true
+    fi
+  done
+  [[ "$ws_failed" == false ]] || die "并行编译原生核心库或 Rust 模块失败"
 }
 
 # ==============================================================================
@@ -3925,9 +4030,8 @@ main() {
   ensure_core_submodule
 
   if [[ "$CHECK_ONLY" == true ]]; then
-    # 仅在“环境检测修复”模式下显式全量巡检 CocoaPods / Go / gomobile / Rust
+    # 仅在“环境检测修复”模式下显式全量巡检 CocoaPods / Rust
     ensure_cocoapods
-    ensure_go true
     ensure_rust
     if [[ "$PLATFORM" == "all" || "$PLATFORM" == "ios" ]]; then
       if command -v ldid >/dev/null 2>&1; then
@@ -3945,7 +4049,7 @@ main() {
     exit 0
   fi
 
-  # 正常构建模式：CocoaPods / Go / gomobile / Rust 均在对应缓存未命中时按需懒加载检测
+  # 正常构建模式：CocoaPods / Rust 均在对应缓存未命中时按需懒加载检测
   prepare_flutter_project
   prepare_core_libs
 
