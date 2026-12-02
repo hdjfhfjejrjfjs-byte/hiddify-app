@@ -289,6 +289,7 @@ class HiddifyRustNative {
     int stopTimeoutMs = 10000,
   }) => null;
   int? coreProcessWaitExit(int handle) => null;
+  bool? coreProcessOnExit(int handle, int callbackAddress) => null;
   bool? coreProcessIsStopping(int handle) => null;
   String? coreProcessCrashReason(int handle) => null;
   bool? coreProcessStop(int handle) => null;

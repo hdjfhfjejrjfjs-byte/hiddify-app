@@ -42,11 +42,14 @@ class _WindowClosingDialogState extends ConsumerState<WindowClosingDialog> {
       actions: [
         TextButton(onPressed: () => context.pop(false), child: Text(t.common.cancel)),
         TextButton(
-          onPressed: () {
+          onPressed: () async {
             if (remember) {
-              ref.read(Preferences.actionAtClose.notifier).update(ActionsAtClosing.exit);
+              await ref.read(Preferences.actionAtClose.notifier).update(ActionsAtClosing.exit);
             }
-            ref.read(windowNotifierProvider.notifier).exit();
+            if (context.mounted) {
+              context.pop(true);
+            }
+            await ref.read(windowNotifierProvider.notifier).exit();
           },
           child: Text(t.common.close),
         ),

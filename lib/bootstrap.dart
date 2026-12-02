@@ -88,6 +88,9 @@ Future<void> lazyBootstrap(WidgetsBinding widgetsBinding, Environment env) async
   if (env == Environment.dev && !container.read(sharedPreferencesProvider).requireValue.containsKey("log-level")) {
     await container.read(ConfigOptions.logLevel.notifier).update(LogLevel.debug);
   }
+  if (container.read(ConfigOptions.logLevel) case LogLevel.debug || LogLevel.trace) {
+    logSetFileLevel(Level.FINE);
+  }
 
   // A dev build (a .dev tag or the draft release) is a beta: it joins the beta channel, so that
   // it updates to the next beta rather than waiting for a stable release. A store build has no

@@ -64,6 +64,15 @@ class AppDelegate: FlutterAppDelegate {
       }
     }
   }
+
+  override func applicationWillTerminate(_ notification: Notification) {
+    // Once NSApplicationWillTerminateNotification fires, Dart's onExitRequested cleanup has already
+    // finished. Guard against any transient Isolate.run FFI call stalling Dart::WaitForIsolateShutdown.
+    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2.0) {
+      _exit(0)
+    }
+    super.applicationWillTerminate(notification)
+  }
   // // window manager restore from dock: https://leanflutter.dev/blog/click-dock-icon-to-restore-after-closing-the-window
   // override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
   //     if !flag {

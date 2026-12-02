@@ -494,6 +494,22 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
   }
 
   @override
+  Future<void> shutdown() async {
+    final nativeSub = _nativeSubscription;
+    _nativeSubscription = null;
+    final foreground = _foregroundSubscription;
+    _foregroundSubscription = null;
+    final extChannel = _extensionChannel;
+    _extensionChannel = null;
+    _extensionPort = null;
+    _extensionSecret = null;
+    if (nativeSub != null) unawaited(nativeSub.cancel().catchError((Object _) {}));
+    if (foreground != null) unawaited(foreground.cancel().catchError((Object _) {}));
+    if (extChannel != null) unawaited(extChannel.shutdown().catchError((Object _) {}));
+    await super.shutdown();
+  }
+
+  @override
   Future<void> dispose() async {
     await _nativeSubscription?.cancel();
     final foreground = _foregroundSubscription;

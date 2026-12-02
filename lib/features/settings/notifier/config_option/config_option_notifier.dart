@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,6 +12,7 @@ import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/singbox/model/singbox_config_option.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:hiddify/utils/platform_utils.dart';
 import 'package:json_path/json_path.dart';
@@ -23,40 +25,72 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
   @override
   Future<bool> build() async {
     final serviceRunning = ref.watch(serviceRunningProvider);
+    ref.onDispose(() => _debounceTimer?.cancel());
 
-    ref.listen(ConfigOptions.singboxConfigOptions, (previous, next) async {
-      if (!serviceRunning || previous == null) return;
-      // Read on every change: a hot reload keeps the status connected, so this
-      // notifier is not rebuilt, and a snapshot taken in build would go stale.
-      final serviceSingboxOptions = ref.read(connectionRepositoryProvider).configOptionsSnapshot;
-      if (next != previous && next != serviceSingboxOptions) {
-        if (_lastUpdate == null || DateTime.now().difference(_lastUpdate!) > const Duration(milliseconds: 100)) {
-          _lastUpdate = DateTime.now();
-          // router mode readies the system (IP forwarding) only when the core starts, so a change
-          // between it and VPN mode, the same TUN, is a reconnect too, never a hot reload
-          if (serviceSingboxOptions?.enableTun != next.enableTun ||
-              serviceSingboxOptions?.routerMode != next.routerMode) {
-            loggy.debug("tun or router mode changed, reconnecting");
-            final connection = ref.read(connectionNotifierProvider.notifier);
-            await connection.toggleConnection();
-            // The first toggle returns when the stop is sent; the status becomes Disconnected a
-            // little later, through the status stream. A toggle before that finds Disconnecting
-            // and does nothing, so the connection never came back: on Windows and Linux, where
-            // the stop also tears down the admin service, VPN ↔ proxy modes always lost that race.
-            await _untilDisconnected();
-            await connection.toggleConnection();
-          } else {
-            final activeProfile = await ref.read(activeProfileProvider.future);
-            return await ref.read(connectionNotifierProvider.notifier).reconnect(activeProfile);
-          }
-          state = const AsyncData(false);
-        }
-      }
+    // If options changed while the tunnel was still in `Connecting`, apply them as soon as
+    // `serviceRunning` flips to true.
+    if (serviceRunning && _pendingOptions != null) {
+      _scheduleApply();
+    }
+
+    ref.listen(ConfigOptions.singboxConfigOptions, (previous, next) {
+      if (previous == null || next == previous) return;
+      _pendingOptions = next;
+      if (!ref.read(serviceRunningProvider)) return;
+      _scheduleApply();
     }, fireImmediately: true);
     return false;
   }
 
-  DateTime? _lastUpdate;
+  Timer? _debounceTimer;
+  SingboxConfigOption? _pendingOptions;
+  bool _applying = false;
+
+  void _scheduleApply() {
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(const Duration(milliseconds: 60), () {
+      unawaited(_applyPendingOptions());
+    });
+  }
+
+  Future<void> _applyPendingOptions() async {
+    if (_applying) return;
+    _applying = true;
+    try {
+      while (_pendingOptions != null && ref.read(serviceRunningProvider)) {
+        final next = _pendingOptions!;
+        _pendingOptions = null;
+        // Read on every iteration: a hot reload keeps the status connected, so this
+        // notifier is not rebuilt, and a snapshot taken earlier would go stale.
+        final serviceSingboxOptions = ref.read(connectionRepositoryProvider).configOptionsSnapshot;
+        if (next == serviceSingboxOptions) continue;
+
+        // router mode readies the system (IP forwarding) only when the core starts, so a change
+        // between it and VPN mode, the same TUN, is a reconnect too, never a hot reload
+        if (serviceSingboxOptions?.enableTun != next.enableTun ||
+            serviceSingboxOptions?.routerMode != next.routerMode) {
+          loggy.debug("tun or router mode changed, reconnecting");
+          final connection = ref.read(connectionNotifierProvider.notifier);
+          await connection.toggleConnection();
+          // The first toggle returns when the stop is sent; the status becomes Disconnected a
+          // little later, through the status stream. A toggle before that finds Disconnecting
+          // and does nothing, so the connection never came back: on Windows and Linux, where
+          // the stop also tears down the admin service, VPN ↔ proxy modes always lost that race.
+          await _untilDisconnected();
+          await connection.toggleConnection();
+        } else {
+          final activeProfile = await ref.read(activeProfileProvider.future);
+          await ref.read(connectionNotifierProvider.notifier).reconnect(activeProfile);
+        }
+        state = const AsyncData(false);
+      }
+    } finally {
+      _applying = false;
+      if (_pendingOptions != null && ref.read(serviceRunningProvider)) {
+        _scheduleApply();
+      }
+    }
+  }
 
   /// Waits for the connection to report Disconnected (or a failure), at most [_stopWait].
   Future<void> _untilDisconnected() async {

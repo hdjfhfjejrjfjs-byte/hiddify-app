@@ -1830,6 +1830,17 @@ pub extern "C" fn hiddify_net_core_process_wait_exit(handle: u64) -> i32 {
 }
 
 #[no_mangle]
+pub extern "C" fn hiddify_net_core_process_on_exit(
+    handle: u64,
+    callback: Option<unsafe extern "C" fn(i32)>,
+) -> i32 {
+    ffi_bool(|| {
+        let cb = callback?;
+        Some(hiddify_net::core_process::core_process_on_exit(handle, cb))
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn hiddify_net_core_process_is_stopping(handle: u64) -> i32 {
     ffi_bool(|| Some(hiddify_net::core_process::core_process_is_stopping(handle)))
 }

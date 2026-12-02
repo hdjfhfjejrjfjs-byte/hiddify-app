@@ -450,6 +450,7 @@ class HiddifyCoreService with InfraLogger {
       if (managed == true) {
         // as after a restart, but the connection stays up: the listeners on the engine follow the
         // reloaded config (its outbounds, its status)
+        latest = OutboundGroupList();
         await startListeningLogs('bg', core.bgClient);
         ref.read(coreRestartSignalProvider.notifier).restart();
         return right(unit);
@@ -459,7 +460,11 @@ class HiddifyCoreService with InfraLogger {
           final res = await core.bgClient.hotReload(
             StartRequest(configPath: path, configName: name, disableMemoryLimit: disableMemoryLimit),
           );
-          if (res.messageType == MessageType.EMPTY) return right(unit);
+          if (res.messageType == MessageType.EMPTY) {
+            latest = OutboundGroupList();
+            ref.read(coreRestartSignalProvider.notifier).restart();
+            return right(unit);
+          }
           loggy.info("hot reload not applied, restarting: ${res.messageType} ${res.message}");
         } on GrpcError catch (e) {
           loggy.warning("hot reload failed, restarting: $e");
@@ -479,6 +484,7 @@ class HiddifyCoreService with InfraLogger {
           if (await core.restartManaged(path, name, disableMemoryLimit) != true) {
             await core.startManaged(path, name, disableMemoryLimit);
           }
+          latest = OutboundGroupList();
           await startListeningLogs('bg', core.bgClient);
           ref.read(coreRestartSignalProvider.notifier).restart();
           return right(unit);
@@ -503,6 +509,8 @@ class HiddifyCoreService with InfraLogger {
         }
       }
 
+      latest = OutboundGroupList();
+      ref.read(coreRestartSignalProvider.notifier).restart();
       return right(unit);
       // await stop().run();
       // return await start(path, name, disableMemoryLimit).run();

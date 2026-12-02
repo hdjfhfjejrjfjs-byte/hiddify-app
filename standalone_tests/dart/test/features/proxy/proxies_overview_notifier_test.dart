@@ -127,6 +127,23 @@ void main() {
     return rows();
   }
 
+  testWidgets('a successful selection optimistically notifies listeners and clears previous isSelected', (
+    tester,
+  ) async {
+    await open(tester);
+    await stream(tester, [proxy('a', 300)..isSelected = true, proxy('b', 100)]);
+    final emissions = <OutboundGroup?>[];
+    final sub = container.listen(proxiesOverviewNotifierProvider, (_, next) {
+      emissions.add(next.valueOrNull);
+    });
+    addTearDown(sub.close);
+
+    await notifier().changeProxy('select', 'b');
+    expect(emissions, hasLength(1));
+    expect(emissions.single!.selected, 'b');
+    expect(emissions.single!.items.map((e) => (e.tag, e.isSelected)).toList(), [('b', true), ('a', false)]);
+  });
+
   testWidgets('a failed selection tells the user', (tester) async {
     await open(tester);
     await stream(tester, [proxy('a', 300), proxy('b', 100)]);

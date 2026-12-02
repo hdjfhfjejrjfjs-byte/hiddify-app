@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -38,9 +39,28 @@ class CoreProcess {
   Future<int>? _exitFuture;
 
   /// Completes with the exit code when the core process exits. [stop] completes it as well.
-  Future<int> get exitCode => _exitFuture ??= _waitExitInIsolate(_handle);
+  Future<int> get exitCode => _exitFuture ??= _listenExit(_handle);
 
-  static Future<int> _waitExitInIsolate(int handle) => Isolate.run(() => hiddifyRust.coreProcessWaitExit(handle) ?? -1);
+  static Future<int> _listenExit(int handle) {
+    final completer = Completer<int>();
+    late final NativeCallable<Void Function(Int32)> callable;
+    callable = NativeCallable<Void Function(Int32)>.listener((int code) {
+      callable.close();
+      if (!completer.isCompleted) {
+        completer.complete(code);
+      }
+    });
+    // Do not keep any Dart isolate alive waiting for the child process during engine shutdown.
+    callable.keepIsolateAlive = false;
+    final registered = hiddifyRust.coreProcessOnExit(handle, callable.nativeFunction.address) ?? false;
+    if (!registered) {
+      callable.close();
+      if (!completer.isCompleted) {
+        completer.complete(-1);
+      }
+    }
+    return completer.future;
+  }
 
   static Future<String?> _crashReasonInIsolate(int handle) => Isolate.run(() => hiddifyRust.coreProcessCrashReason(handle));
 
@@ -128,7 +148,8 @@ class CoreProcess {
       return;
     }
     _stopping = true;
+    final exit = exitCode;
     await _stopInIsolate(_handle);
-    await exitCode;
+    await exit;
   }
 }

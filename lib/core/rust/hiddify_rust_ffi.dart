@@ -192,6 +192,12 @@ typedef _I64PairToStrDart = ffi.Pointer<Utf8> Function(int, int);
 typedef _IsPortOpenNative = ffi.Int32 Function(ffi.Pointer<Utf8>, ffi.Uint16, ffi.Int32);
 typedef _IsPortOpenDart = int Function(ffi.Pointer<Utf8>, int, int);
 
+typedef _CoreProcessExitCallbackNative = ffi.Void Function(ffi.Int32);
+typedef _CoreProcessOnExitNative =
+    ffi.Int32 Function(ffi.Uint64, ffi.Pointer<ffi.NativeFunction<_CoreProcessExitCallbackNative>>);
+typedef _CoreProcessOnExitDart =
+    int Function(int, ffi.Pointer<ffi.NativeFunction<_CoreProcessExitCallbackNative>>);
+
 /// Cross-platform `dart:ffi` loader and bindings for `libhiddify_rust` across
 /// iOS (`XCFramework` static symbols), Android (`jniLibs`), macOS (`dylib`/`XCFramework`), and Linux (`bundle/lib`).
 class HiddifyRustNative {
@@ -1650,6 +1656,13 @@ class HiddifyRustNative {
     return code == -2147483648 ? null : code;
   }
 
+  bool? coreProcessOnExit(int handle, int callbackAddress) {
+    final b = _bindings;
+    if (b == null || handle == 0 || callbackAddress == 0) return null;
+    final cb = ffi.Pointer<ffi.NativeFunction<_CoreProcessExitCallbackNative>>.fromAddress(callbackAddress);
+    return _toBool(b.coreProcessOnExit(handle, cb));
+  }
+
   bool? coreProcessIsStopping(int handle) {
     final b = _bindings;
     if (b == null || handle == 0) return null;
@@ -2228,6 +2241,9 @@ class _Bindings {
       ),
       coreProcessStartJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>('hiddify_net_core_process_start_json'),
       coreProcessWaitExit = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>('hiddify_net_core_process_wait_exit'),
+      coreProcessOnExit = lib.lookupFunction<_CoreProcessOnExitNative, _CoreProcessOnExitDart>(
+        'hiddify_net_core_process_on_exit',
+      ),
       coreProcessIsStopping = lib.lookupFunction<_U64ToBoolNative, _U64ToBoolDart>(
         'hiddify_net_core_process_is_stopping',
       ),
@@ -2428,6 +2444,7 @@ class _Bindings {
   final _StrToStrDart coreProcessExecutablePath;
   final _StrToStrDart coreProcessStartJson;
   final _U64ToBoolDart coreProcessWaitExit;
+  final _CoreProcessOnExitDart coreProcessOnExit;
   final _U64ToBoolDart coreProcessIsStopping;
   final _U64ToStrDart coreProcessCrashReason;
   final _U64ToBoolDart coreProcessStop;

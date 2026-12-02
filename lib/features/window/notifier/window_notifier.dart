@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/widget/ambient_motion.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
@@ -20,15 +23,17 @@ const defaultWindowSize = Size(868, 668);
 class WindowNotifier extends _$WindowNotifier with AppLogger {
   /// A silent start leaves the window hidden, so the saved maximized state waits for [show].
   bool _maximizeOnShow = false;
+  Future<void>? _exitCleanupFuture;
+  bool _exiting = false;
 
   @override
   Future<void> build() async {
     if (!PlatformUtils.isDesktop) return;
 
-    // if (Platform.isWindows) {
-    //   loggy.debug("ensuring single instance");
-    //   await WindowsSingleInstance.ensureSingleInstance([], "Hiddify");
-    // }
+    // Intercept OS-level quit requests (macOS Cmd+Q, menu bar Quit, Dock Quit, session logout)
+    // so active proxy/tunnel connections and the core helper shut down cleanly before exit.
+    final exitListener = AppLifecycleListener(onExitRequested: _onExitRequested);
+    ref.onDispose(exitListener.dispose);
 
     await windowManager.ensureInitialized();
     if (Platform.isWindows) {
@@ -153,24 +158,53 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
     }
   }
 
-  Future<void> exit() async {
+  Future<AppExitResponse> _onExitRequested() async {
+    loggy.info("system requested application exit");
+    await _cleanupBeforeExit();
+    return AppExitResponse.exit;
+  }
+
+  Future<void> _cleanupBeforeExit() => _exitCleanupFuture ??= _performCleanupBeforeExit();
+
+  Future<void> _performCleanupBeforeExit() async {
+    await windowManager.setPreventClose(false).catchError((Object e) {
+      loggy.debug("error clearing preventClose on quit: $e");
+    });
     // A system VPN belongs to macOS and remains connected after the UI quits.
     // The Disconnect action still explicitly stops it and disables on demand.
     if (!ref.read(hiddifyCoreServiceProvider).core.persistsAfterAppExit) {
       await ref
           .read(connectionNotifierProvider.notifier)
           .abortConnection()
-          .timeout(const Duration(seconds: 2))
-          .catchError((e) {
+          .timeout(const Duration(seconds: 3))
+          .catchError((Object e) {
             loggy.warning("error aborting connection on quit", e);
           });
     }
     // The core runs in a process of its own: it stops now, restoring the system proxy, instead of
     // when it notices the app is gone (an AppImage's files vanish as soon as the app exits).
-    await ref.read(hiddifyCoreServiceProvider).core.shutdown().catchError((Object e) {
-      loggy.warning("error stopping the core on quit", e);
+    await ref
+        .read(hiddifyCoreServiceProvider)
+        .core
+        .shutdown()
+        .timeout(const Duration(seconds: 3))
+        .catchError((Object e) {
+          loggy.warning("error stopping the core on quit", e);
+        });
+    await trayManager.destroy().catchError((Object e) {
+      loggy.debug("error destroying tray on quit: $e");
     });
-    await trayManager.destroy();
+  }
+
+  Future<void> exit() async {
+    if (_exiting) {
+      await _exitCleanupFuture;
+      return;
+    }
+    _exiting = true;
+    loggy.info("exiting application");
+    await _cleanupBeforeExit();
+    await ServicesBinding.instance.exitApplication(AppExitType.required);
     await windowManager.destroy();
   }
 }

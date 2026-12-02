@@ -400,9 +400,12 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
   @override
   Future<void> shutdown() async {
     final process = _process;
+    final channel = _channel;
     _process = null;
+    _channel = null;
     _startProcess = null;
     _startEngineProcess = null;
+    if (channel != null) unawaited(channel.shutdown().catchError((Object _) {}));
     await Future.wait([stopEngine(), if (process != null) process.stop()]);
   }
 

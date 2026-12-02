@@ -272,6 +272,7 @@ char *hiddify_net_ezytel_invoke_json(const char *request_json);
 char *hiddify_net_core_process_executable_path(const char *resolved_exe);
 char *hiddify_net_core_process_start_json(const char *request_json);
 int32_t hiddify_net_core_process_wait_exit(uint64_t handle);
+int32_t hiddify_net_core_process_on_exit(uint64_t handle, void (*callback)(int32_t exit_code));
 int32_t hiddify_net_core_process_is_stopping(uint64_t handle);
 char *hiddify_net_core_process_crash_reason(uint64_t handle);
 int32_t hiddify_net_core_process_stop(uint64_t handle);

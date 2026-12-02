@@ -52,6 +52,10 @@ class IpInfoNotifier extends _$IpInfoNotifier with AppLogger {
     });
 
     ref.listen(serviceRunningProvider, (_, next) => _idle = false);
+    ref.listen(coreRestartSignalProvider, (_, _) {
+      _idle = false;
+      ref.invalidateSelf();
+    });
 
     final autoCheck = ref.watch(Preferences.autoCheckIp);
     final serviceRunning = ref.watch(serviceRunningProvider);

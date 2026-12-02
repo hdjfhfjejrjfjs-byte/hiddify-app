@@ -69,6 +69,8 @@ enum HandshakeState {
     CoreError(String),
 }
 
+pub type CoreProcessExitCallback = unsafe extern "C" fn(i32);
+
 struct CoreProcessInner {
     pid: u32,
     started_at_ms: i64,
@@ -80,7 +82,7 @@ struct CoreProcessInner {
     stderr_cv: Condvar,
     handshake: Mutex<HandshakeState>,
     handshake_cv: Condvar,
-    exit_code: Mutex<Option<i32>>,
+    exit_code: Mutex<(Option<i32>, Vec<CoreProcessExitCallback>)>,
     exit_cv: Condvar,
 }
 
@@ -246,7 +248,7 @@ pub fn core_process_start(req: &CoreProcessStartRequest) -> CoreProcessStartOutc
         stderr_cv: Condvar::new(),
         handshake: Mutex::new(HandshakeState::Pending),
         handshake_cv: Condvar::new(),
-        exit_code: Mutex::new(None),
+        exit_code: Mutex::new((None, Vec::new())),
         exit_cv: Condvar::new(),
     });
 
@@ -310,9 +312,15 @@ pub fn core_process_start(req: &CoreProcessStartRequest) -> CoreProcessStartOutc
                 Ok(status) => status.code().unwrap_or(-1),
                 Err(_) => -1,
             };
-            if let Ok(mut ec) = st.exit_code.lock() {
-                *ec = Some(code);
+            let callbacks = if let Ok(mut ec) = st.exit_code.lock() {
+                ec.0 = Some(code);
                 st.exit_cv.notify_all();
+                std::mem::take(&mut ec.1)
+            } else {
+                Vec::new()
+            };
+            for cb in callbacks {
+                unsafe { cb(code) };
             }
 
             let still_pending = st
@@ -423,10 +431,37 @@ pub fn core_process_start(req: &CoreProcessStartRequest) -> CoreProcessStartOutc
 pub fn core_process_wait_exit(handle: u64) -> Option<i32> {
     let st = process_registry().lock().ok()?.get(&handle)?.clone();
     let mut guard = st.exit_code.lock().ok()?;
-    while guard.is_none() {
+    while guard.0.is_none() {
         guard = st.exit_cv.wait(guard).ok()?;
     }
-    *guard
+    guard.0
+}
+
+/// Registers a non-blocking C callback invoked once with the child exit code as soon as the
+/// process terminates (or immediately if it has already exited). Avoids keeping any Dart isolate
+/// blocked inside synchronous FFI during engine shutdown.
+pub fn core_process_on_exit(handle: u64, callback: CoreProcessExitCallback) -> bool {
+    let Some(st) = process_registry()
+        .lock()
+        .ok()
+        .and_then(|reg| reg.get(&handle).cloned())
+    else {
+        return false;
+    };
+    let immediate = match st.exit_code.lock() {
+        Ok(mut guard) => match guard.0 {
+            Some(code) => Some(code),
+            None => {
+                guard.1.push(callback);
+                None
+            }
+        },
+        Err(_) => return false,
+    };
+    if let Some(code) = immediate {
+        unsafe { callback(code) };
+    }
+    true
 }
 
 pub fn core_process_is_stopping(handle: u64) -> bool {
@@ -491,19 +526,19 @@ fn wait_for_exit_inner(st: &CoreProcessInner, timeout: Option<Duration>) -> Opti
     let mut guard = st.exit_code.lock().ok()?;
     match timeout {
         None => {
-            while guard.is_none() {
+            while guard.0.is_none() {
                 guard = st.exit_cv.wait(guard).ok()?;
             }
-            *guard
+            guard.0
         }
         Some(dur) => {
             let deadline = Instant::now() + dur;
-            while guard.is_none() {
+            while guard.0.is_none() {
                 let rem = deadline.checked_duration_since(Instant::now())?;
                 let (next_guard, _) = st.exit_cv.wait_timeout(guard, rem).ok()?;
                 guard = next_guard;
             }
-            *guard
+            guard.0
         }
     }
 }
@@ -677,10 +712,17 @@ mod tests {
         assert!(!core_process_is_stopping(out.handle));
 
         let handle = out.handle;
+        static CALLBACK_CODE: std::sync::atomic::AtomicI32 =
+            std::sync::atomic::AtomicI32::new(i32::MIN);
+        unsafe extern "C" fn record_exit_code(code: i32) {
+            CALLBACK_CODE.store(code, Ordering::SeqCst);
+        }
+        assert!(core_process_on_exit(handle, record_exit_code));
         let waiter = thread::spawn(move || core_process_wait_exit(handle));
         thread::sleep(Duration::from_millis(50));
         assert!(core_process_stop(out.handle));
         assert_eq!(waiter.join().unwrap(), Some(0));
+        assert_eq!(CALLBACK_CODE.load(Ordering::SeqCst), 0);
 
         // 2. Early Go panic before ready -> surfaces exact exit code + panic headline
         let panic_exe = write_mock_script(

@@ -862,7 +862,7 @@ class _FlagSlot extends StatelessWidget {
           duration: const Duration(milliseconds: 250),
           child: switch (info) {
             OutboundInfo(hasIp: true) => Stack(
-              key: const ValueKey('flag'),
+              key: ValueKey(('flag', info.ipinfo.countryCode, info.ipinfo.org)),
               alignment: Alignment.center,
               children: [
                 Container(
@@ -927,9 +927,9 @@ class _IpSlot extends StatelessWidget {
       child: switch (info) {
         OutboundInfo(hasIp: true) =>
           KeyedSubtree(
-                key: const ValueKey('ip'),
+                key: ValueKey(('ip', info.ipinfo.ip, isFinal)),
                 child: isFinal
-                    ? _FinalIpSwap(ip: info.ipinfo.ip, onLongPress: onLongPress)
+                    ? _FinalIpSwap(key: ValueKey(info.ipinfo.ip), ip: info.ipinfo.ip, onLongPress: onLongPress)
                     : IPText(ip: info.ipinfo.ip, onLongPress: onLongPress ?? () {}, constrained: true),
               )
               .animate(delay: 120.ms)
@@ -947,7 +947,7 @@ class _IpSlot extends StatelessWidget {
 /// The final IP, in green. Like the QR dialog's "Copied": "Final IP" shows first in its place for
 /// [_hold], then the IP slides in, once. Keeps the wider size, so nothing beside it moves.
 class _FinalIpSwap extends ConsumerStatefulWidget {
-  const _FinalIpSwap({required this.ip, this.onLongPress});
+  const _FinalIpSwap({super.key, required this.ip, this.onLongPress});
   final String ip;
   final VoidCallback? onLongPress;
 
