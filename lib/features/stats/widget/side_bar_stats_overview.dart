@@ -28,7 +28,7 @@ class SideBarStatsOverview extends HookConsumerWidget {
     );
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

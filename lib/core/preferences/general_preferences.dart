@@ -54,6 +54,16 @@ abstract class Preferences {
 
   static final windowMaximized = PreferencesNotifier.create<bool, bool>("window_maximized", false);
 
+  /// User's explicit collapse choice for the left navigation rail (`null` follows window breakpoint).
+  static final sidebarCollapsed = PreferencesNotifier.create<bool?, bool?>("sidebar_collapsed", null);
+
+  /// User's custom width for the expanded left navigation rail (clamped to `[180, 360]`).
+  static final sidebarWidth = PreferencesNotifier.create<double, double>(
+    "sidebar_width",
+    256.0,
+    validator: (value) => value >= 180.0 && value <= 360.0,
+  );
+
   /// Whether the proxy list shows the sleeping proxies keep top leaves at rest: open at first, then as the
   /// user left it.
   static final showSleepingProxies = PreferencesNotifier.create<bool, bool>("show_sleeping_proxies", true);
