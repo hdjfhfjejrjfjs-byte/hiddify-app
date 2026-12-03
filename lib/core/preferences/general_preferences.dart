@@ -75,7 +75,7 @@ abstract class Preferences {
   static final crashReportsVersion = PreferencesNotifier.create<String, String>("crash_reports_version", "");
 
   static final windowPosition = PreferencesNotifier.create<Offset?, String?>(
-    "window_position",
+    "window_position_v2",
     null,
     mapFrom: (value) {
       if (value == null) return null;
@@ -89,7 +89,7 @@ abstract class Preferences {
   );
 
   static final windowSize = PreferencesNotifier.create<Size, String>(
-    "window_size",
+    "window_size_v2",
     defaultWindowSize,
     mapFrom: (value) {
       final list = value.split(',').map((e) => double.tryParse(e)).toList();

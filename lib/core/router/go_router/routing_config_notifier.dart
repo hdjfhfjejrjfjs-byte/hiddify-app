@@ -36,6 +36,7 @@ part 'routing_config_notifier.g.dart';
 // each branch in go router has its own focus scope
 final branchesScope = <String, FocusScopeNode>{
   'home': FocusScopeNode(),
+  'proxies': FocusScopeNode(),
   'profiles': FocusScopeNode(),
   'settings': FocusScopeNode(),
   'logs': FocusScopeNode(),
@@ -47,26 +48,37 @@ final loadingConfig = RoutingConfig(
   routes: <RouteBase>[GoRoute(path: '/home', builder: (context, state) => const Material())],
 );
 
-String getNameOfBranch(bool isMobileBreakpoint, bool showProfilesAction, int index) => isMobileBreakpoint
-    ? ['home', 'settings'][index]
-    : ['home', if (showProfilesAction) 'profiles', 'settings', 'logs', 'about'][index];
+List<String> _branchNames(
+  bool isMobileBreakpoint,
+  bool showProfilesAction, {
+  bool showProxiesAction = false,
+}) => isMobileBreakpoint
+    ? ['home', if (showProxiesAction) 'proxies', 'settings']
+    : ['home', if (showProxiesAction) 'proxies', if (showProfilesAction) 'profiles', 'settings', 'logs', 'about'];
 
-int getIndexOfBranch(bool isMobileBreakpoint, bool showProfilesAction, String name) => isMobileBreakpoint
-    ? ['home', 'settings'].indexOf(name)
-    : ['home', if (showProfilesAction) 'profiles', 'settings', 'logs', 'about'].indexOf(name);
+String getNameOfBranch(
+  bool isMobileBreakpoint,
+  bool showProfilesAction,
+  int index, {
+  bool showProxiesAction = false,
+}) => _branchNames(isMobileBreakpoint, showProfilesAction, showProxiesAction: showProxiesAction)[index];
+
+int getIndexOfBranch(
+  bool isMobileBreakpoint,
+  bool showProfilesAction,
+  String name, {
+  bool showProxiesAction = false,
+}) => _branchNames(isMobileBreakpoint, showProfilesAction, showProxiesAction: showProxiesAction).indexOf(name);
 
 @Riverpod(keepAlive: true)
 class RoutingConfigNotifier extends _$RoutingConfigNotifier {
   @override
   RoutingConfig build() {
     final isMobileBreakpoint = ref.watch(isMobileBreakpointProvider);
-    final bool showProfilesAction;
-    if (isMobileBreakpoint == true) {
-      showProfilesAction = false;
-    } else {
-      showProfilesAction = ref.watch(hasAnyProfileProvider).value ?? false;
-    }
     if (isMobileBreakpoint == null) return loadingConfig;
+    final hasAnyProfile = ref.watch(hasAnyProfileProvider).value ?? false;
+    final showProxiesAction = hasAnyProfile;
+    final showProfilesAction = !isMobileBreakpoint && hasAnyProfile;
     return RoutingConfig(
       redirect: (context, state) {
         // fix path-parameters for deep link
@@ -119,6 +131,7 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
             navigationShell: navigationShell,
             isMobileBreakpoint: isMobileBreakpoint,
             showProfilesAction: showProfilesAction,
+            showProxiesAction: showProxiesAction,
           ),
           branches: <StatefulShellBranch>[
             StatefulShellBranch(
@@ -128,12 +141,13 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
                   path: '/home',
                   builder: (_, _) => FocusScope(node: branchesScope['home'], child: const HomePage()),
                   routes: <GoRoute>[
-                    GoRoute(
-                      name: 'proxies',
-                      path: 'proxies',
-                      pageBuilder: (_, state) =>
-                          customTransition(TransitionType.fade, state.pageKey, const ProxiesOverviewPage()),
-                    ),
+                    if (!showProxiesAction)
+                      GoRoute(
+                        name: 'proxies',
+                        path: 'proxies',
+                        pageBuilder: (_, state) =>
+                            customTransition(TransitionType.fade, state.pageKey, const ProxiesOverviewPage()),
+                      ),
                     if (isMobileBreakpoint)
                       GoRoute(
                         name: 'profileDetails',
@@ -148,6 +162,17 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
                 ),
               ],
             ),
+            if (showProxiesAction)
+              StatefulShellBranch(
+                routes: <GoRoute>[
+                  GoRoute(
+                    name: 'proxies',
+                    path: '/proxies',
+                    builder: (_, _) =>
+                        FocusScope(node: branchesScope['proxies'], child: const ProxiesOverviewPage()),
+                  ),
+                ],
+              ),
             if (showProfilesAction)
               StatefulShellBranch(
                 routes: <GoRoute>[
@@ -272,6 +297,12 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
                           customTransition(TransitionType.slide, state.pageKey, const ChainOptionsPage()),
                     ),
                     if (isMobileBreakpoint) ...[
+                      GoRoute(
+                        name: 'profiles',
+                        path: 'profiles',
+                        pageBuilder: (_, state) =>
+                            customTransition(TransitionType.slide, state.pageKey, const ProfilesPage()),
+                      ),
                       GoRoute(
                         name: 'logs',
                         path: 'logs',

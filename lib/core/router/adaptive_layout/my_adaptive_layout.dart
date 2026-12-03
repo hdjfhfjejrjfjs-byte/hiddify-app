@@ -27,11 +27,13 @@ class MyAdaptiveLayout extends HookConsumerWidget {
     required this.navigationShell,
     required this.isMobileBreakpoint,
     required this.showProfilesAction,
+    this.showProxiesAction = false,
   });
   // managed by go router(Shell Route)
   final StatefulNavigationShell navigationShell;
   final bool isMobileBreakpoint;
   final bool showProfilesAction;
+  final bool showProxiesAction;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -146,7 +148,12 @@ class MyAdaptiveLayout extends HookConsumerWidget {
             if (inBranch) {
               navScopeNode.requestFocus();
             } else if (inNav) {
-              branchesScope[getNameOfBranch(isMobileBreakpoint, showProfilesAction, navigationShell.currentIndex)]
+              branchesScope[getNameOfBranch(
+                    isMobileBreakpoint,
+                    showProfilesAction,
+                    navigationShell.currentIndex,
+                    showProxiesAction: showProxiesAction,
+                  )]
                   ?.requestFocus();
             }
           }
@@ -159,7 +166,7 @@ class MyAdaptiveLayout extends HookConsumerWidget {
       return () {
         HardwareKeyboard.instance.removeHandler(handler);
       };
-    }, [isMobileBreakpoint, showProfilesAction, navigationShell.currentIndex]);
+    }, [isMobileBreakpoint, showProfilesAction, showProxiesAction, navigationShell.currentIndex]);
     // Owns the system back press for the whole shell.
     //
     // It has to sit here, on the visible shell, and nowhere else. A PopScope
@@ -176,7 +183,12 @@ class MyAdaptiveLayout extends HookConsumerWidget {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        final homeIndex = getIndexOfBranch(isMobileBreakpoint, showProfilesAction, 'home');
+        final homeIndex = getIndexOfBranch(
+          isMobileBreakpoint,
+          showProfilesAction,
+          'home',
+          showProxiesAction: showProxiesAction,
+        );
         if (navigationShell.currentIndex != homeIndex) {
           // on another branch: go home instead of closing the app
           navigationShell.goBranch(homeIndex);
@@ -212,7 +224,7 @@ class MyAdaptiveLayout extends HookConsumerWidget {
                           extended: isRailExtended,
                           labelType: NavigationRailLabelType.none,
                           destinations: _navRailDests(
-                            _actions(t, showProfilesAction, isMobileBreakpoint),
+                            _actions(t, showProfilesAction, isMobileBreakpoint, showProxiesAction: showProxiesAction),
                             showTooltip: !isRailExtended,
                             expandedWidth: expandedWidth,
                           ),
@@ -247,13 +259,25 @@ class MyAdaptiveLayout extends HookConsumerWidget {
                     ],
                   ),
             bottomNavigationBar: isMobileBreakpoint
-                ? FocusScope(
-                    node: navScopeNode,
-                    child: NavigationBar(
-                      selectedIndex: navigationShell.currentIndex <= 1 ? navigationShell.currentIndex : 0,
-                      destinations: _navDests(_actions(t, showProfilesAction, isMobileBreakpoint)),
-                      onDestinationSelected: (index) => _onTap(context, index),
-                    ),
+                ? Builder(
+                    builder: (context) {
+                      final mobileActions = _actions(
+                        t,
+                        showProfilesAction,
+                        isMobileBreakpoint,
+                        showProxiesAction: showProxiesAction,
+                      );
+                      return FocusScope(
+                        node: navScopeNode,
+                        child: NavigationBar(
+                          selectedIndex: navigationShell.currentIndex < mobileActions.length
+                              ? navigationShell.currentIndex
+                              : 0,
+                          destinations: _navDests(mobileActions),
+                          onDestinationSelected: (index) => _onTap(context, index),
+                        ),
+                      );
+                    },
                   )
                 : null,
           ),
@@ -267,8 +291,14 @@ class MyAdaptiveLayout extends HookConsumerWidget {
     navigationShell.goBranch(index, initialLocation: index == navigationShell.currentIndex);
   }
 
-  List<ShellRouteAction> _actions(Translations t, bool showProfilesAction, bool isMobileBreakpoint) => [
+  List<ShellRouteAction> _actions(
+    Translations t,
+    bool showProfilesAction,
+    bool isMobileBreakpoint, {
+    bool showProxiesAction = false,
+  }) => [
     ShellRouteAction(Icons.power_settings_new_rounded, t.pages.home.title),
+    if (showProxiesAction) ShellRouteAction(Icons.bolt_rounded, t.pages.proxies.title),
     if (showProfilesAction && !isMobileBreakpoint) ShellRouteAction(Icons.view_list_rounded, t.pages.profiles.title),
     ShellRouteAction(Icons.settings_rounded, t.pages.settings.title),
     if (!isMobileBreakpoint) ShellRouteAction(Icons.description_rounded, t.pages.logs.title),

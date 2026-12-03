@@ -227,8 +227,20 @@ void main() {
     expect(find.text(t.pages.proxies.connectToSeeProxies), findsNothing);
     expect(find.text(t.pages.proxies.offlineTapToConnect), findsOneWidget);
     expect(find.byType(FloatingActionButton), findsNothing);
-    // Tokyo & Frankfurt carry tag-derived country codes and render IPCountryFlag cleanly.
-    expect(find.byType(IPCountryFlag), findsNWidgets(2));
+    // Tokyo & Frankfurt carry tag-derived country codes and render IPCountryFlag cleanly in rows + region bar.
+    expect(find.descendant(of: find.byType(ProxyTile), matching: find.byType(IPCountryFlag)), findsNWidgets(2));
+    expect(find.text('Japan'), findsOneWidget);
+    expect(find.text('Germany'), findsOneWidget);
+
+    // Tapping a country filter capsule narrows the list to that region, and tapping All restores all nodes.
+    await tester.tap(find.text('Germany'));
+    await tester.pump();
+    expect(find.text('🇩🇪 Frankfurt 02'), findsOneWidget);
+    expect(find.text('🇯🇵 Tokyo 01'), findsNothing);
+
+    await tester.tap(find.text('${t.common.all} (3)'));
+    await tester.pump();
+    expect(find.text('🇯🇵 Tokyo 01'), findsOneWidget);
   });
 
   testWidgets('tapping an offline node triggers connectAndSelectProxy and highlights that row as connecting', (

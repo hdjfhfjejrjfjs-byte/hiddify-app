@@ -14,7 +14,10 @@ import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class InboundOptionsPage extends HookConsumerWidget with AppLogger {
-  const InboundOptionsPage({super.key});
+  const InboundOptionsPage({super.key, this.embedded = false});
+
+  final bool embedded;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
@@ -40,10 +43,8 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
     final redirect = PlatformUtils.isLinux || (PlatformUtils.isMacOS && Release.read() != Release.appStore);
     final direct = PlatformUtils.isDesktop;
 
-    return Scaffold(
-      appBar: AppBar(title: Text(text.title)),
-      body: ListView(
-        children: [
+    final list = ListView(
+      children: [
           ChoicePreferenceWidget(
             selected: mode,
             preferences: ref.watch(ConfigOptions.serviceMode.notifier),
@@ -146,9 +147,13 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
               presentValue: port,
               trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableDirectPort),
             ),
-          const Gap(16),
-        ],
-      ),
+        const Gap(16),
+      ],
+    );
+    if (embedded) return list;
+    return Scaffold(
+      appBar: AppBar(title: Text(text.title)),
+      body: list,
     );
   }
 }

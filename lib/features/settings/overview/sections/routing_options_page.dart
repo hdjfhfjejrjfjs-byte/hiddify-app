@@ -25,10 +25,11 @@ import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class RoutingOptionsPage extends HookConsumerWidget {
-  const RoutingOptionsPage({super.key, required this.routeRule});
+  const RoutingOptionsPage({super.key, this.routeRule, this.embedded = false});
 
   // Import route rule from deep link
   final String? routeRule;
+  final bool embedded;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -42,54 +43,60 @@ class RoutingOptionsPage extends HookConsumerWidget {
         }
       });
     });
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(t.pages.settings.routing.title),
-        actions: [
-          const _RegionChip(),
-          PopupMenuButton(
-            icon: const Icon(Icons.more_vert_rounded),
-            tooltip: MaterialLocalizations.of(context).showMenuTooltip,
-            itemBuilder: (_) {
-              final notifier = ref.read(rulesNotifierProvider.notifier);
-              final dialogs = ref.read(dialogNotifierProvider.notifier);
-              final options = t.pages.settings.routing.routeRule.options;
-              return <PopupMenuEntry>[
-                PopupMenuItem(onTap: notifier.importRulesFromClipboard, child: Text(options.import.clipboard)),
-                PopupMenuItem(
-                  onTap: () async {
-                    final ok = await dialogs.showConfirmation(
-                      title: t.common.msg.import.confirm,
-                      message: t.dialogs.confirmation.settings.import.msg,
-                      icon: Icons.file_download_rounded,
-                    );
-                    if (ok) await notifier.importRulesFromJsonFile();
-                  },
-                  child: Text(options.import.file),
-                ),
-                const PopupMenuDivider(),
-                PopupMenuItem(onTap: notifier.exportJsonToClipboard, child: Text(options.export.clipboard)),
-                PopupMenuItem(onTap: notifier.saveRulesAsJsonFile, child: Text(options.export.file)),
-                const PopupMenuDivider(),
-                PopupMenuItem(
-                  onTap: () async {
-                    final ok = await dialogs.showConfirmation(
-                      title: options.reset,
-                      message: t.dialogs.confirmation.settings.import.msg,
-                      icon: Icons.restart_alt_rounded,
-                      positiveBtnTxt: t.common.reset,
-                      isDestructive: true,
-                    );
-                    if (ok) await notifier.resetRules();
-                  },
-                  child: Text(options.reset),
-                ),
-              ];
-            },
-          ),
-          const Gap(8),
-        ],
+
+    final actionsRow = <Widget>[
+      const _RegionChip(),
+      PopupMenuButton(
+        icon: const Icon(Icons.more_vert_rounded),
+        tooltip: MaterialLocalizations.of(context).showMenuTooltip,
+        itemBuilder: (_) {
+          final notifier = ref.read(rulesNotifierProvider.notifier);
+          final dialogs = ref.read(dialogNotifierProvider.notifier);
+          final options = t.pages.settings.routing.routeRule.options;
+          return <PopupMenuEntry>[
+            PopupMenuItem(onTap: notifier.importRulesFromClipboard, child: Text(options.import.clipboard)),
+            PopupMenuItem(
+              onTap: () async {
+                final ok = await dialogs.showConfirmation(
+                  title: t.common.msg.import.confirm,
+                  message: t.dialogs.confirmation.settings.import.msg,
+                  icon: Icons.file_download_rounded,
+                );
+                if (ok) await notifier.importRulesFromJsonFile();
+              },
+              child: Text(options.import.file),
+            ),
+            const PopupMenuDivider(),
+            PopupMenuItem(onTap: notifier.exportJsonToClipboard, child: Text(options.export.clipboard)),
+            PopupMenuItem(onTap: notifier.saveRulesAsJsonFile, child: Text(options.export.file)),
+            const PopupMenuDivider(),
+            PopupMenuItem(
+              onTap: () async {
+                final ok = await dialogs.showConfirmation(
+                  title: options.reset,
+                  message: t.dialogs.confirmation.settings.import.msg,
+                  icon: Icons.restart_alt_rounded,
+                  positiveBtnTxt: t.common.reset,
+                  isDestructive: true,
+                );
+                if (ok) await notifier.resetRules();
+              },
+              child: Text(options.reset),
+            ),
+          ];
+        },
       ),
+      const Gap(8),
+    ];
+
+    return Scaffold(
+      backgroundColor: embedded ? Colors.transparent : null,
+      appBar: embedded
+          ? null
+          : AppBar(
+              title: Text(t.pages.settings.routing.title),
+              actions: actionsRow,
+            ),
       // the built-in rules are always there, so the list is never empty
       body: ReorderableListView.builder(
         padding: const EdgeInsets.only(bottom: 56 + 16 + 16),
@@ -97,6 +104,14 @@ class RoutingOptionsPage extends HookConsumerWidget {
         header: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (embedded)
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 4, 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: actionsRow,
+                ),
+              ),
             // native, so it applies before every rule
             if (PlatformUtils.isAndroid) const _AppBasedRoutingSection(),
             const _PinnedOptions(),

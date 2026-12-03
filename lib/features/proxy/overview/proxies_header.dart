@@ -192,8 +192,27 @@ class _SubscriptionFilterBar extends ConsumerWidget {
               child: InkWell(
                 onTap: onSwitchProfileTap,
                 child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(horizontal: 12),
-                  child: Center(child: Icon(Icons.swap_horiz_rounded, size: 20, color: colorScheme.onSurfaceVariant)),
+                  padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 10, 0),
+                  child: Center(
+                    child: MediaQuery.sizeOf(context).width >= 420
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.swap_horiz_rounded, size: 16, color: colorScheme.onSurfaceVariant),
+                              const Gap(5),
+                              Text(
+                                t.pages.profiles.switchProfile,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: colorScheme.onSurface,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              const Gap(2),
+                              Icon(Icons.arrow_drop_down_rounded, size: 18, color: colorScheme.onSurfaceVariant),
+                            ],
+                          )
+                        : Icon(Icons.swap_horiz_rounded, size: 20, color: colorScheme.onSurfaceVariant),
+                  ),
                 ),
               ),
             ),

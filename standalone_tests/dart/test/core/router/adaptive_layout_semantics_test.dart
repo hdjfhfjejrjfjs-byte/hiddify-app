@@ -22,6 +22,8 @@ void main() {
     WidgetTester tester, {
     required Size size,
     required bool mobile,
+    bool showProxies = false,
+    bool showProfiles = false,
     SharedPreferences? prefs,
   }) async {
     tester.view.physicalSize = size;
@@ -51,10 +53,16 @@ void main() {
       initialLocation: '/home',
       routes: [
         StatefulShellRoute.indexedStack(
-          builder: (_, _, shell) =>
-              MyAdaptiveLayout(navigationShell: shell, isMobileBreakpoint: mobile, showProfilesAction: false),
+          builder: (_, _, shell) => MyAdaptiveLayout(
+            navigationShell: shell,
+            isMobileBreakpoint: mobile,
+            showProxiesAction: showProxies,
+            showProfilesAction: showProfiles,
+          ),
           branches: [
             branch('/home'),
+            if (showProxies) branch('/proxies'),
+            if (!mobile && showProfiles) branch('/profiles-overview'),
             branch('/settings'),
             if (!mobile) ...[branch('/logs'), branch('/about')],
           ],
@@ -221,6 +229,43 @@ void main() {
     expect(tester.getSize(railFinder).width, 280.0);
     expect(container.read(Preferences.sidebarCollapsed), isFalse);
     expect(container.read(Preferences.sidebarWidth), 280.0);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('promotes Proxies to a first-level destination on desktop and mobile', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pumpShell(
+      tester,
+      size: const Size(1000, 800),
+      mobile: false,
+      showProxies: true,
+      showProfiles: true,
+    );
+
+    for (final title in ['Home', 'Proxies', 'Profiles', 'Settings', 'Logs', 'About']) {
+      expect(destination(title), findsOne, reason: '$title is missing on desktop');
+    }
+    await tester.tap(find.descendant(of: find.byType(NavigationRail), matching: find.text('Proxies')));
+    await tester.pumpAndSettle();
+    expect(find.text('page /proxies'), findsOneWidget);
+
+    await pumpShell(
+      tester,
+      size: const Size(400, 800),
+      mobile: true,
+      showProxies: true,
+    );
+
+    for (final title in ['Home', 'Proxies', 'Settings']) {
+      expect(destination(title), findsOne, reason: '$title is missing on mobile');
+    }
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Settings')));
+    await tester.pumpAndSettle();
+    expect(find.text('page /settings'), findsOneWidget);
+    expect(destination('Settings').evaluate().single.getSemanticsData().flagsCollection.isSelected, Tristate.isTrue);
+    handle.dispose();
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 11));

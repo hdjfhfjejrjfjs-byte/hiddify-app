@@ -17,15 +17,16 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:humanizer/humanizer.dart';
 
 class GeneralPage extends HookConsumerWidget {
-  const GeneralPage({super.key});
+  const GeneralPage({super.key, this.embedded = false});
+
+  final bool embedded;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
 
-    return Scaffold(
-      appBar: AppBar(title: Text(t.pages.settings.general.title)),
-      body: ListView(
-        children: [
+    final list = ListView(
+      children: [
           const LocalePrefTile(),
           const ThemeModePrefTile(),
           const EnableAnalyticsPrefTile(),
@@ -160,7 +161,11 @@ class GeneralPage extends HookConsumerWidget {
               onChanged: ref.read(ConfigOptions.useSystemTlsEngine.notifier).update,
             ),
         ],
-      ),
+      );
+    if (embedded) return list;
+    return Scaffold(
+      appBar: AppBar(title: Text(t.pages.settings.general.title)),
+      body: list,
     );
   }
 }

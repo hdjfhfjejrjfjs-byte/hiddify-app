@@ -6,7 +6,9 @@ import 'package:hiddify/features/settings/widget/preference_tile.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class TlsTricksPage extends HookConsumerWidget {
-  const TlsTricksPage({super.key});
+  const TlsTricksPage({super.key, this.embedded = false});
+
+  final bool embedded;
 
   String _presentFragmentPackets(TranslationsEn t, String value) => switch (value) {
     "tlshello" => t.pages.settings.tlsTricks.packetsTlsHello,
@@ -22,10 +24,8 @@ class TlsTricksPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
     final canChangeOption = ref.watch(ConfigOptions.enableTlsFragment);
-    return Scaffold(
-      appBar: AppBar(title: Text(t.pages.settings.tlsTricks.title)),
-      body: ListView(
-        children: [
+    final list = ListView(
+      children: [
           SwitchListTile.adaptive(
             title: Text(t.pages.settings.tlsTricks.enable),
             value: ref.watch(ConfigOptions.enableTlsFragment),
@@ -83,8 +83,12 @@ class TlsTricksPage extends HookConsumerWidget {
             formatInputValue: (value) => value.format(),
             enabled: canChangeOption,
           ),
-        ],
-      ),
+      ],
+    );
+    if (embedded) return list;
+    return Scaffold(
+      appBar: AppBar(title: Text(t.pages.settings.tlsTricks.title)),
+      body: list,
     );
   }
 }

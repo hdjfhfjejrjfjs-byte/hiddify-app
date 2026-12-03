@@ -18,6 +18,7 @@ import 'package:hiddify/features/proxy/model/proxy_entity.dart';
 import 'package:hiddify/features/proxy/overview/offline_proxies_provider.dart';
 import 'package:hiddify/features/proxy/overview/proxies_header.dart';
 import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
+import 'package:hiddify/features/proxy/widget/proxy_region_filter_bar.dart';
 import 'package:hiddify/features/proxy/widget/proxy_tile.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hiddify/utils/utils.dart';
@@ -41,13 +42,36 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
     final pendingSelection = ref.watch(pendingProxySelectionProvider);
 
     final pageFocusNode = useFocusNode();
+    final selectedRegion = useState<String?>(null);
+    final isSearching = useState(false);
+    final searchController = useTextEditingController();
+    final searchQuery = useValueListenable(searchController).text;
+
+    useEffect(() {
+      selectedRegion.value = null;
+      return null;
+    }, [activeProfile?.id]);
+
+    bool matchesFilters(OutboundInfo proxy) {
+      if (selectedRegion.value != null && resolveProxyRegionCode(proxy) != selectedRegion.value) {
+        return false;
+      }
+      if (searchQuery.trim().isNotEmpty && !matchesProxyQuery(proxy, searchQuery)) {
+        return false;
+      }
+      return true;
+    }
 
     final rawOfflineProxies = offlineProxies.valueOrNull;
-    final sortedOfflineProxies = useMemoized(() {
+    final allOfflineOutbounds = useMemoized(() {
       if (rawOfflineProxies == null || rawOfflineProxies.isEmpty) return const <OutboundInfo>[];
       final outbounds = rawOfflineProxies.map(offlineProxyToOutboundInfo).toList(growable: false);
       return sortOfflineProxies(outbounds, sortBy);
     }, [rawOfflineProxies, sortBy]);
+    final sortedOfflineProxies = useMemoized(
+      () => allOfflineOutbounds.where(matchesFilters).toList(growable: false),
+      [allOfflineOutbounds, selectedRegion.value, searchQuery],
+    );
 
     final liveGroup = proxies.valueOrNull;
     final isConnected = liveGroup != null;
@@ -151,8 +175,8 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
     }
 
     Widget buildLiveBody(OutboundGroup group) {
-      final inUse = group.items.where((e) => !e.resting).toList();
-      final resting = group.items.where((e) => e.resting).toList();
+      final inUse = group.items.where((e) => !e.resting && matchesFilters(e)).toList();
+      final resting = group.items.where((e) => e.resting && matchesFilters(e)).toList();
 
       return LayoutBuilder(
         builder: (context, constraints) {
@@ -224,8 +248,30 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
         autofocus: true,
         child: Scaffold(
           appBar: AppBar(
-            title: Text(t.pages.proxies.title),
+            title: isSearching.value
+                ? TextField(
+                    controller: searchController,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      hintText: t.pages.proxies.searchHint,
+                      border: InputBorder.none,
+                      isDense: true,
+                    ),
+                  )
+                : Text(t.pages.proxies.title),
             actions: [
+              IconButton(
+                tooltip: isSearching.value ? t.pages.proxies.clearSearch : t.common.filter,
+                icon: Icon(isSearching.value ? Icons.close_rounded : Icons.search_rounded),
+                onPressed: () {
+                  if (isSearching.value) {
+                    searchController.clear();
+                    isSearching.value = false;
+                  } else {
+                    isSearching.value = true;
+                  }
+                },
+              ),
               PopupMenuButton<ProxiesSort>(
                 initialValue: sortBy,
                 onSelected: ref.read(proxiesSortNotifierProvider.notifier).update,
@@ -310,6 +356,11 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
                 isConnected: isConnected,
                 isConnecting: isConnecting,
                 totalCount: totalCount,
+              ),
+              ProxyRegionFilterBar(
+                proxies: liveGroup?.items ?? allOfflineOutbounds,
+                selectedRegion: selectedRegion.value,
+                onRegionSelected: (region) => selectedRegion.value = region,
               ),
               Expanded(
                 child: proxies.when(

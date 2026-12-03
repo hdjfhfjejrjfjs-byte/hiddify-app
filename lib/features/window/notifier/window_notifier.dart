@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/services.dart';
@@ -16,13 +17,53 @@ import 'package:window_manager/window_manager.dart';
 
 part 'window_notifier.g.dart';
 
-const minimumWindowSize = Size(368, 568);
-const defaultWindowSize = Size(868, 668);
+const minimumWindowSize = Size(368, 500);
+const defaultWindowSize = Size(780, 560);
+const maxStartupScreenFraction = 0.75;
+
+/// Clamps a saved window [savedSize] to `[minimumWindowSize .. screenSize * 0.75]`.
+Size clampStartupWindowSize(Size savedSize, Size? screenSize) {
+  var width = savedSize.width;
+  var height = savedSize.height;
+
+  if (screenSize != null && screenSize.width > 0 && screenSize.height > 0) {
+    final maxW = math.max(minimumWindowSize.width, screenSize.width * maxStartupScreenFraction);
+    final maxH = math.max(minimumWindowSize.height, screenSize.height * maxStartupScreenFraction);
+    width = width.clamp(minimumWindowSize.width, maxW);
+    height = height.clamp(minimumWindowSize.height, maxH);
+  } else {
+    width = math.max(minimumWindowSize.width, width);
+    height = math.max(minimumWindowSize.height, height);
+  }
+
+  return Size(width.roundToDouble(), height.roundToDouble());
+}
+
+/// Resolves the cold-startup window size: keeps user-adjusted dimensions while capping them to at
+/// most [maxStartupScreenFraction] (75%) of the target display's visible area and never below
+/// [minimumWindowSize].
+Size resolveStartupWindowSize(
+  Size savedSize,
+  Iterable<Display> displays, {
+  Offset? savedPosition,
+}) {
+  Display? targetDisplay;
+  if (savedPosition != null) {
+    for (final d in displays) {
+      final pos = d.visiblePosition;
+      final sz = d.visibleSize ?? d.size;
+      if (pos != null && (pos & sz).contains(savedPosition)) {
+        targetDisplay = d;
+        break;
+      }
+    }
+  }
+  targetDisplay ??= displays.firstOrNull;
+  return clampStartupWindowSize(savedSize, targetDisplay?.visibleSize ?? targetDisplay?.size);
+}
 
 @Riverpod(keepAlive: true)
 class WindowNotifier extends _$WindowNotifier with AppLogger {
-  /// A silent start leaves the window hidden, so the saved maximized state waits for [show].
-  bool _maximizeOnShow = false;
   Future<void>? _exitCleanupFuture;
   bool _exiting = false;
 
@@ -70,13 +111,29 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
   }
 
   Future<void> initWindowState() async {
-    final isMaximized = ref.read(Preferences.windowMaximized);
-    loggy.debug("window state. maximized: $isMaximized");
-    final size = ref.read(Preferences.windowSize);
-    loggy.debug("window state. size: $size");
-    final position = ref.read(Preferences.windowPosition);
-    final isWindowVisible = position != null && await checkWindowVisivility(position, size);
-    loggy.debug("window state. position: ${isWindowVisible ? position : "centered"}");
+    final wasMaximized = ref.read(Preferences.windowMaximized);
+    if (wasMaximized) {
+      // Never auto-maximize or go fullscreen on cold startup; start as a normal bounded window.
+      await ref.read(Preferences.windowMaximized.notifier).update(false);
+    }
+
+    final displays = await screenRetriever.getAllDisplays().catchError((Object e) {
+      loggy.warning("failed to query displays on startup", e);
+      return <Display>[];
+    });
+
+    final rawSize = ref.read(Preferences.windowSize);
+    final rawPosition = ref.read(Preferences.windowPosition);
+    final size = resolveStartupWindowSize(rawSize, displays, savedPosition: rawPosition);
+    if (size != rawSize) {
+      await ref.read(Preferences.windowSize.notifier).update(size);
+    }
+    loggy.debug("window state. size: $size (saved: $rawSize, wasMaximized: $wasMaximized)");
+
+    final isWindowVisible = !wasMaximized &&
+        rawPosition != null &&
+        _isRectVisibleOnDisplays(rawPosition & size, displays);
+    loggy.debug("window state. position: ${isWindowVisible ? rawPosition : "centered"}");
     final silentStart = ref.read(Preferences.silentStart);
     loggy.debug("window state. silent start: ${silentStart ? "Enabled" : "Disabled"}");
 
@@ -84,20 +141,10 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
       WindowOptions(size: size, center: !isWindowVisible, minimumSize: minimumWindowSize),
     );
     if (isWindowVisible) {
-      await windowManager.setPosition(position);
-      loggy.debug("restoring window to position: $position");
+      await windowManager.setPosition(rawPosition);
+      loggy.debug("restoring window to position: $rawPosition");
     } else {
-      loggy.debug("no previous position found, centering window");
-    }
-    if (isMaximized) {
-      if (silentStart) {
-        // Maximizing shows a hidden window on Windows, which would undo the silent start.
-        _maximizeOnShow = true;
-        loggy.debug("window maximized once it is shown");
-      } else {
-        await windowManager.maximize();
-        loggy.debug("restoring window to maximized state");
-      }
+      loggy.debug("centering window on startup");
     }
     if (!silentStart) {
       await ref.read(windowNotifierProvider.notifier).show(focus: false);
@@ -108,11 +155,7 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
     }
   }
 
-  Future<bool> checkWindowVisivility(Offset windowPos, Size windowSize, {double tolerance = 10.0}) async {
-    final Rect windowRect = windowPos & windowSize;
-
-    final displays = await screenRetriever.getAllDisplays();
-
+  bool _isRectVisibleOnDisplays(Rect windowRect, Iterable<Display> displays, {double tolerance = 10.0}) {
     for (final display in displays) {
       if (display.visiblePosition == null || display.visibleSize == null) {
         continue;
@@ -128,13 +171,14 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
     return false;
   }
 
+  Future<bool> checkWindowVisivility(Offset windowPos, Size windowSize, {double tolerance = 10.0}) async {
+    final displays = await screenRetriever.getAllDisplays();
+    return _isRectVisibleOnDisplays(windowPos & windowSize, displays, tolerance: tolerance);
+  }
+
   Future<void> show({bool focus = true}) async {
     seeWindow(hidden: false);
     await windowManager.show();
-    if (_maximizeOnShow) {
-      _maximizeOnShow = false;
-      await windowManager.maximize();
-    }
     if (focus) await windowManager.focus();
     if (Platform.isMacOS) {
       await windowManager.setSkipTaskbar(false);

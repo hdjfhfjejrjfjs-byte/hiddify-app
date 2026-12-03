@@ -6,14 +6,15 @@ import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class DnsOptionsPage extends HookConsumerWidget {
-  const DnsOptionsPage({super.key});
+  const DnsOptionsPage({super.key, this.embedded = false});
+
+  final bool embedded;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
-    return Scaffold(
-      appBar: AppBar(title: Text(t.pages.settings.dns.title)),
-      body: ListView(
-        children: [
+    final list = ListView(
+      children: [
           ValuePreferenceWidget(
             value: ref.watch(ConfigOptions.remoteDnsAddress),
             icon: Icons.vpn_lock_rounded,
@@ -54,8 +55,12 @@ class DnsOptionsPage extends HookConsumerWidget {
           //   value: ref.watch(ConfigOptions.enableDnsRouting),
           //   onChanged: ref.read(ConfigOptions.enableDnsRouting.notifier).update,
           // ),
-        ],
-      ),
+      ],
+    );
+    if (embedded) return list;
+    return Scaffold(
+      appBar: AppBar(title: Text(t.pages.settings.dns.title)),
+      body: list,
     );
   }
 }
