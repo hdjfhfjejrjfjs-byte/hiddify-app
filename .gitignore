@@ -89,3 +89,7 @@ archive/
 # Standalone test suite build outputs
 /standalone_tests/rust/target/
 /standalone_tests/dart/build/
+
+# Standardized OS & build hygiene
+._*
+/rust/target/
