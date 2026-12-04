@@ -149,12 +149,16 @@ class ChainOptionsPage extends HookConsumerWidget {
 
     final animDuration = Duration(milliseconds: reduceAnimations ? 80 : 240);
 
+    final isCompactMobile = MediaQuery.sizeOf(context).width < 600;
+
     final content = Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 860),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+          padding: isCompactMobile
+              ? const EdgeInsets.fromLTRB(16, 14, 16, 28)
+              : const EdgeInsets.fromLTRB(20, 16, 20, 32),
           children: [
             // 1. Visual Live Packet-Flow Topology Card (100% scientifically accurate packet order!)
             _ChainTopologyHeroCard(
@@ -616,7 +620,7 @@ class _ChainModeSelectorGrid extends StatelessWidget {
     final (unblockerColor, _) = ChainType.unblocker.colors(unblockerMode);
     final (extraColor, _) = ChainType.extraSecurity.colors(extraMode);
 
-    final cards = [
+    List<Widget> buildCards({required bool compactRow}) => [
       _ModeCardItem(
         keyValue: const ValueKey('chain_mode_card_off'),
         status: ChainStatus.off,
@@ -625,6 +629,7 @@ class _ChainModeSelectorGrid extends StatelessWidget {
         accentColor: scheme.primary,
         title: copy.directTitle,
         subtitle: copy.directSubtitle,
+        compactRow: compactRow,
         onTap: () => onSelect(ChainStatus.off),
       ),
       _ModeCardItem(
@@ -636,6 +641,7 @@ class _ChainModeSelectorGrid extends StatelessWidget {
         badge: copy.hop1Badge,
         title: copy.unblockerTitle,
         subtitle: copy.unblockerSubtitle,
+        compactRow: compactRow,
         onTap: () => onSelect(ChainStatus.unblocker),
       ),
       _ModeCardItem(
@@ -647,6 +653,7 @@ class _ChainModeSelectorGrid extends StatelessWidget {
         badge: copy.hop2Badge,
         title: copy.extraTitle,
         subtitle: copy.extraSubtitle,
+        compactRow: compactRow,
         onTap: () => onSelect(ChainStatus.extraSecurity),
       ),
     ];
@@ -654,6 +661,7 @@ class _ChainModeSelectorGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth >= 600) {
+          final cards = buildCards(compactRow: false);
           return IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -667,6 +675,7 @@ class _ChainModeSelectorGrid extends StatelessWidget {
             ),
           );
         }
+        final cards = buildCards(compactRow: true);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -693,6 +702,7 @@ class _ModeCardItem extends StatelessWidget {
     required this.subtitle,
     required this.onTap,
     this.badge,
+    this.compactRow = false,
   });
 
   final Key keyValue;
@@ -704,6 +714,7 @@ class _ModeCardItem extends StatelessWidget {
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final bool compactRow;
 
   @override
   Widget build(BuildContext context) {
@@ -729,64 +740,144 @@ class _ModeCardItem extends StatelessWidget {
           key: keyValue,
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: selected
-                            ? accentColor.withValues(alpha: 0.20)
-                            : scheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(10),
+            padding: compactRow
+                ? const EdgeInsets.symmetric(horizontal: 14, vertical: 12)
+                : const EdgeInsets.all(14),
+            child: compactRow
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? accentColor.withValues(alpha: 0.20)
+                              : scheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          icon,
+                          size: 18,
+                          color: selected ? accentColor : scheme.onSurfaceVariant,
+                        ),
                       ),
-                      child: Icon(
-                        icon,
-                        size: 18,
-                        color: selected ? accentColor : scheme.onSurfaceVariant,
+                      const Gap(12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  title,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: scheme.onSurface,
+                                  ),
+                                ),
+                                if (badge != null)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: accentColor.withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      badge!,
+                                      style: theme.textTheme.labelSmall?.copyWith(
+                                        fontSize: 10,
+                                        color: accentColor,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const Gap(3),
+                            Text(
+                              subtitle,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const Spacer(),
-                    Icon(
-                      selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                      size: 19,
-                      color: selected ? accentColor : scheme.outline,
-                    ),
-                  ],
-                ),
-                const Gap(10),
-                if (badge != null) ...[
-                  Text(
-                    badge!,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: selected ? accentColor : scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
+                      const Gap(8),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Icon(
+                          selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                          size: 19,
+                          color: selected ? accentColor : scheme.outline,
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? accentColor.withValues(alpha: 0.20)
+                                  : scheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              icon,
+                              size: 18,
+                              color: selected ? accentColor : scheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const Spacer(),
+                          Icon(
+                            selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                            size: 19,
+                            color: selected ? accentColor : scheme.outline,
+                          ),
+                        ],
+                      ),
+                      const Gap(10),
+                      if (badge != null) ...[
+                        Text(
+                          badge!,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: selected ? accentColor : scheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const Gap(2),
+                      ],
+                      Text(
+                        title,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                      const Gap(4),
+                      Text(
+                        subtitle,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
                   ),
-                  const Gap(2),
-                ],
-                Text(
-                  title,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: scheme.onSurface,
-                  ),
-                ),
-                const Gap(4),
-                Text(
-                  subtitle,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    height: 1.35,
-                  ),
-                ),
-              ],
-            ),
           ),
         ),
       ),
@@ -820,32 +911,69 @@ class _HopEngineSelectorRow extends StatelessWidget {
       ChainMode.profile => copy.profileDesc,
     };
 
-    final tiles = [
-      for (final mode in ChainMode.selectable)
-        Builder(
-          builder: (context) {
-            final isSel = mode == selectedEngine;
-            return Semantics(
-              selected: isSel,
-              button: true,
-              child: Material(
-                color: isSel
-                    ? Color.alphaBlend(accentColor.withValues(alpha: 0.12), scheme.surfaceContainerLow)
-                    : scheme.surfaceContainerLow,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(
-                    color: isSel ? accentColor : scheme.outlineVariant.withValues(alpha: 0.7),
-                    width: isSel ? 1.5 : 1.0,
-                  ),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  key: ValueKey('chain_engine_card_${mode.name}'),
-                  onTap: () => onSelect(mode),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                    child: Row(
+    Widget buildEngineTile(ChainMode mode, {required bool compactVertical}) {
+      final isSel = mode == selectedEngine;
+      return Semantics(
+        selected: isSel,
+        button: true,
+        child: Material(
+          color: isSel
+              ? Color.alphaBlend(accentColor.withValues(alpha: 0.12), scheme.surfaceContainerLow)
+              : scheme.surfaceContainerLow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+              color: isSel ? accentColor : scheme.outlineVariant.withValues(alpha: 0.7),
+              width: isSel ? 1.5 : 1.0,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: ValueKey('chain_engine_card_${mode.name}'),
+            onTap: () => onSelect(mode),
+            child: Padding(
+              padding: compactVertical
+                  ? const EdgeInsets.symmetric(horizontal: 10, vertical: 11)
+                  : const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              child: compactVertical
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 30,
+                          height: 30,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: isSel ? accentColor.withValues(alpha: 0.18) : scheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: ChainModeIcon(mode: mode, size: 17),
+                        ),
+                        const Gap(7),
+                        Text(
+                          mode.present(t),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontSize: 13,
+                            fontWeight: isSel ? FontWeight.w700 : FontWeight.w600,
+                          ),
+                        ),
+                        const Gap(3),
+                        Text(
+                          engineDesc(mode),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontSize: 11,
+                            color: scheme.onSurfaceVariant,
+                            height: 1.28,
+                          ),
+                        ),
+                      ],
+                    )
+                  : Row(
                       children: [
                         Container(
                           width: 32,
@@ -886,24 +1014,36 @@ class _HopEngineSelectorRow extends StatelessWidget {
                         ),
                       ],
                     ),
-                  ),
-                ),
-              ),
-            );
-          },
+            ),
+          ),
         ),
-    ];
+      );
+    }
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        const modes = ChainMode.selectable;
         if (constraints.maxWidth >= 520) {
           return IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (var i = 0; i < tiles.length; i++) ...[
+                for (var i = 0; i < modes.length; i++) ...[
                   if (i > 0) const Gap(10),
-                  Expanded(child: tiles[i]),
+                  Expanded(child: buildEngineTile(modes[i], compactVertical: false)),
+                ],
+              ],
+            ),
+          );
+        }
+        if (constraints.maxWidth >= 300) {
+          return IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < modes.length; i++) ...[
+                  if (i > 0) const Gap(8),
+                  Expanded(child: buildEngineTile(modes[i], compactVertical: true)),
                 ],
               ],
             ),
@@ -912,9 +1052,9 @@ class _HopEngineSelectorRow extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (var i = 0; i < tiles.length; i++) ...[
+            for (var i = 0; i < modes.length; i++) ...[
               if (i > 0) const Gap(8),
-              tiles[i],
+              buildEngineTile(modes[i], compactVertical: false),
             ],
           ],
         );

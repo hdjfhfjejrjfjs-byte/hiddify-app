@@ -58,27 +58,35 @@ class HomeDualMicroPill extends ConsumerWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => context.goNamed('proxies'),
-          child: SizedBox(
-            height: 36,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 10, 0),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.bolt_rounded, size: 15, color: scheme.primary),
-                  const Gap(5),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 200),
-                    child: Text(
-                      firstNodeLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w500),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: 36,
+              maxWidth: (MediaQuery.sizeOf(context).width - 40).clamp(160.0, 320.0),
+            ),
+            child: SizedBox(
+              height: 36,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 10, 0),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.bolt_rounded, size: 15, color: scheme.primary),
+                    const Gap(5),
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 200),
+                        child: Text(
+                          firstNodeLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w500),
+                        ),
+                      ),
                     ),
-                  ),
-                  const Gap(2),
-                  Icon(Icons.chevron_right_rounded, size: 16, color: scheme.onSurfaceVariant),
-                ],
+                    const Gap(2),
+                    Icon(Icons.chevron_right_rounded, size: 16, color: scheme.onSurfaceVariant),
+                  ],
+                ),
               ),
             ),
           ),

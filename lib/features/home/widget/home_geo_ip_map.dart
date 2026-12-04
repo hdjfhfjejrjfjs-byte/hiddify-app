@@ -880,29 +880,74 @@ class HomeGeoIpMap extends HookConsumerWidget {
                             },
                           ),
 
-                      // 5. Active Exit Sonar Beacon & Glass HUD Card
-                      if (connBlend > 0.15)
-                        Positioned(
-                          left: pinScreen.dx,
-                          top: pinScreen.dy - 24,
-                          child: FractionalTranslation(
-                            translation: const Offset(-0.5, 0),
-                            child: Opacity(
-                              opacity: ((connBlend - 0.15) / 0.85).clamp(0.0, 1.0),
-                              child: _ExitBeaconHud(
-                                pulse: pulseCtrl,
-                                identityKey:
-                                    '${serverOutbound?.tag ?? ''}|$rawCode|$exitIp|$placeTitle',
-                                countryCode: rawCode,
-                                organization: org,
-                                nodeHeadline: nodeHeadline,
-                                subtitleText: subtitleText,
-                                delayMs: validDelay ? delay : null,
-                                onTap: isConnected ? () => context.goNamed('proxies') : null,
-                              ),
-                            ),
-                          ),
+                      // 5. Active Exit Sonar Beacon (at exact geographic pin) & Viewport-Clamped Glass HUD Card
+                      if (connBlend > 0.15) ...[
+                        Builder(
+                          builder: (context) {
+                            final fade = ((connBlend - 0.15) / 0.85).clamp(0.0, 1.0);
+                            final maxHudWidth = (viewW - 28.0).clamp(180.0, 344.0);
+                            final minCenterX = math.min(viewW * 0.5, maxHudWidth * 0.5 + 14.0);
+                            final maxCenterX = math.max(viewW * 0.5, viewW - maxHudWidth * 0.5 - 14.0);
+                            final hudCenterX = pinScreen.dx.clamp(minCenterX, maxCenterX);
+                            final hudTop = (pinScreen.dy + 28.0).clamp(10.0, math.max(10.0, viewH - 120.0)).toDouble();
+
+                            return Stack(
+                              children: [
+                                if (pinScreen.dx > -36 &&
+                                    pinScreen.dx < viewW + 36 &&
+                                    pinScreen.dy > -36 &&
+                                    pinScreen.dy < viewH + 36)
+                                  Positioned(
+                                    left: pinScreen.dx - 24,
+                                    top: pinScreen.dy - 24,
+                                    width: 48,
+                                    height: 48,
+                                    child: IgnorePointer(
+                                      child: Opacity(
+                                        opacity: fade,
+                                        child: SizedBox(
+                                          key: const ValueKey('home_exit_sonar_ring'),
+                                          width: 48,
+                                          height: 48,
+                                          child: AnimatedBuilder(
+                                            animation: pulseCtrl,
+                                            builder: (context, _) => CustomPaint(
+                                              painter: _SonarRingsPainter(
+                                                phase: pulseCtrl.value,
+                                                color: AppSemanticColors.of(context).success,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                Positioned(
+                                  left: hudCenterX,
+                                  top: hudTop,
+                                  child: FractionalTranslation(
+                                    translation: const Offset(-0.5, 0),
+                                    child: Opacity(
+                                      opacity: fade,
+                                      child: _ExitBeaconHud(
+                                        maxCardWidth: maxHudWidth,
+                                        identityKey:
+                                            '${serverOutbound?.tag ?? ''}|$rawCode|$exitIp|$placeTitle',
+                                        countryCode: rawCode,
+                                        organization: org,
+                                        nodeHeadline: nodeHeadline,
+                                        subtitleText: subtitleText,
+                                        delayMs: validDelay ? delay : null,
+                                        onTap: isConnected ? () => context.goNamed('proxies') : null,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
+                      ],
 
                       // 6. Bottom-Right Interactive Map Controls (+ / - / Recenter)
                       PositionedDirectional(
@@ -1619,7 +1664,7 @@ class _MapCtrlIconBtn extends StatelessWidget {
 
 class _ExitBeaconHud extends StatelessWidget {
   const _ExitBeaconHud({
-    required this.pulse,
+    required this.maxCardWidth,
     required this.identityKey,
     required this.countryCode,
     required this.organization,
@@ -1629,7 +1674,7 @@ class _ExitBeaconHud extends StatelessWidget {
     this.onTap,
   });
 
-  final Animation<double> pulse;
+  final double maxCardWidth;
   final String identityKey;
   final String countryCode;
   final String organization;
@@ -1644,52 +1689,40 @@ class _ExitBeaconHud extends StatelessWidget {
     final scheme = theme.colorScheme;
     final green = AppSemanticColors.of(context).success;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          key: const ValueKey('home_exit_sonar_ring'),
-          width: 48,
-          height: 48,
-          child: AnimatedBuilder(
-            animation: pulse,
-            builder: (context, _) => CustomPaint(
-              painter: _SonarRingsPainter(phase: pulse.value, color: green),
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxCardWidth),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: Material(
+            color: scheme.surfaceContainerLow.withValues(alpha: 0.90),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: Color.lerp(scheme.outlineVariant, green, 0.42)!),
             ),
-          ),
-        ),
-        const Gap(4),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-            child: Material(
-              color: scheme.surfaceContainerLow.withValues(alpha: 0.90),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: Color.lerp(scheme.outlineVariant, green, 0.42)!),
-              ),
-              child: InkWell(
-                key: const ValueKey('home_exit_beacon_hud'),
-                borderRadius: BorderRadius.circular(16),
-                onTap: onTap,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 240),
-                    child: Column(
-                      key: ValueKey(identityKey),
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (countryCode.isNotEmpty) ...[
-                              IPCountryFlag(countryCode: countryCode, organization: organization, size: 24),
-                              const Gap(7),
-                            ],
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 230),
+            child: InkWell(
+              key: const ValueKey('home_exit_beacon_hud'),
+              borderRadius: BorderRadius.circular(16),
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 240),
+                  child: Column(
+                    key: ValueKey(identityKey),
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (countryCode.isNotEmpty) ...[
+                            IPCountryFlag(countryCode: countryCode, organization: organization, size: 24),
+                            const Gap(7),
+                          ],
+                          Flexible(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 224),
                               child: Text(
                                 nodeHeadline,
                                 maxLines: 1,
@@ -1697,43 +1730,43 @@ class _ExitBeaconHud extends StatelessWidget {
                                 style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
                               ),
                             ),
-                            if (delayMs != null) ...[
-                              const Gap(8),
-                              Text(
-                                '$delayMs ms',
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  color: green,
-                                  fontWeight: FontWeight.w700,
-                                  fontFeatures: const [FontFeature.tabularFigures()],
-                                ),
+                          ),
+                          if (delayMs != null) ...[
+                            const Gap(8),
+                            Text(
+                              '$delayMs ms',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: green,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: const [FontFeature.tabularFigures()],
                               ),
-                            ],
-                            const Gap(4),
-                            Icon(Icons.chevron_right_rounded, size: 17, color: scheme.onSurfaceVariant),
-                          ],
-                        ),
-                        const Gap(3),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 310),
-                          child: Text(
-                            subtitleText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                              fontFeatures: const [FontFeature.tabularFigures()],
                             ),
+                          ],
+                          const Gap(4),
+                          Icon(Icons.chevron_right_rounded, size: 17, color: scheme.onSurfaceVariant),
+                        ],
+                      ),
+                      const Gap(3),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: math.max(120.0, maxCardWidth - 28.0)),
+                        child: Text(
+                          subtitleText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 }

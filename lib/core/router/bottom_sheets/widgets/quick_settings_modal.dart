@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/features/chain/overview/chain_quick_settings.dart';
 import 'package:hiddify/features/chain/overview/chain_quick_toggles.dart';
+import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/settings/widget/lan_sharing_tile.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
@@ -17,6 +19,7 @@ class QuickSettingsModal extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
+    final hasAnyProfile = ref.watch(hasAnyProfileProvider).value ?? false;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -45,6 +48,28 @@ class QuickSettingsModal extends HookConsumerWidget {
             const LanSharingPreferenceWidget(showLeading: false),
             const Divider(),
             if (_classicChainLayout) const ChainQuickSettings() else const ChainQuickToggles(),
+            if (hasAnyProfile)
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 12, 6),
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton(
+                    key: const ValueKey('quick_settings_open_chain_btn'),
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      context.goNamed('settings', queryParameters: const {'section': 'warp'});
+                    },
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(t.pages.settings.chain.title),
+                        const SizedBox(width: 2),
+                        const Icon(Icons.chevron_right_rounded, size: 18),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

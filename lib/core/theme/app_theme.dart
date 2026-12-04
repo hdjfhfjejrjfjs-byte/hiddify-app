@@ -47,9 +47,12 @@ class AppTheme {
       colorScheme: effectiveScheme,
       scaffoldBackgroundColor: trueBlack ? Colors.black : effectiveScheme.surface,
       fontFamily: fontFamily,
-      appBarTheme: trueBlack
-          ? const AppBarTheme(backgroundColor: Colors.black, surfaceTintColor: Colors.transparent)
-          : null,
+      appBarTheme: AppBarTheme(
+        centerTitle: false,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        backgroundColor: trueBlack ? Colors.black : effectiveScheme.surface,
+      ),
       navigationBarTheme: trueBlack
           ? const NavigationBarThemeData(backgroundColor: Colors.black, surfaceTintColor: Colors.transparent)
           : null,

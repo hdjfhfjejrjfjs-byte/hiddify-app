@@ -199,7 +199,10 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
                 GoRoute(
                   name: 'settings',
                   path: '/settings',
-                  builder: (_, _) => FocusScope(node: branchesScope['settings'], child: SettingsPage()),
+                  builder: (_, state) => FocusScope(
+                    node: branchesScope['settings'],
+                    child: SettingsPage(section: state.uri.queryParameters['section']),
+                  ),
                   routes: <GoRoute>[
                     GoRoute(
                       name: 'general',
