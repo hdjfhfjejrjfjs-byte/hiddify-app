@@ -22,8 +22,6 @@ import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/widget/native_splash.dart';
 import 'package:hiddify/features/app/widget/app.dart';
 import 'package:hiddify/features/auto_start/notifier/auto_start_notifier.dart';
-import 'package:hiddify/features/chain/model/chain_enum.dart';
-import 'package:hiddify/features/chain/notifier/chain_profile_notifier.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/log/data/log_data_providers.dart';
 import 'package:hiddify/features/log/model/log_level.dart';
@@ -105,14 +103,6 @@ Future<void> lazyBootstrap(WidgetsBinding widgetsBinding, Environment env) async
 
   if (PlatformUtils.isDesktop) {
     await _init("window controller", () => container.read(windowNotifierProvider.future));
-
-    final silentStart = container.read(Preferences.silentStart);
-    Logger.bootstrap.debug("silent start [${silentStart ? "Enabled" : "Disabled"}]");
-    if (!silentStart) {
-      await container.read(windowNotifierProvider.notifier).show(focus: false);
-    } else {
-      Logger.bootstrap.debug("silent start, remain hidden accessible via tray");
-    }
     await _init("auto start service", () => container.read(autoStartNotifierProvider.future));
   }
   // phase 3 — the file is kept everywhere: after a crash, it is the only log
@@ -131,14 +121,6 @@ Future<void> lazyBootstrap(WidgetsBinding widgetsBinding, Environment env) async
   await _init("profile repository", () => container.read(profileRepositoryProvider.future));
 
   await _safeInit("active profile", () => container.read(activeProfileProvider.future), timeout: 1000);
-  await _init(
-    "chain profile extra security",
-    () => container.read(chainProfileNotifierProvider(ChainType.extraSecurity).future),
-  );
-  await _init(
-    "chain profile unblocker",
-    () => container.read(chainProfileNotifierProvider(ChainType.unblocker).future),
-  );
   await _safeInit("hiddify-core", () => container.read(hiddifyCoreServiceProvider).init());
 
   // Eagerly listen to activeProxyNotifierProvider to force synchronous evaluation in microtasks,

@@ -105,9 +105,8 @@ bool FlutterWindow::OnCreate() {
           flutter_controller_->engine()->messenger(), "com.hiddify.app/session",
           &flutter::StandardMethodCodec::GetInstance());
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    // this->Show(); window_manager hidden at launch
-    "";
+  flutter_controller_->engine()->SetNextFrameCallback([]() {
+    // window_manager controls visibility when hidden at launch.
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -119,11 +118,13 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::RegisterDesktopStatusChannel() {
-  auto channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
-      flutter_controller_->engine()->messenger(), "com.hiddify.app/desktop_status",
-      &flutter::StandardMethodCodec::GetInstance());
+  desktop_status_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "com.hiddify.app/desktop_status",
+          &flutter::StandardMethodCodec::GetInstance());
 
-  channel->SetMethodCallHandler(
+  desktop_status_channel_->SetMethodCallHandler(
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
         if (call.method_name() == "setStatus" ||
@@ -153,10 +154,6 @@ void FlutterWindow::RegisterDesktopStatusChannel() {
         }
         result->NotImplemented();
       });
-
-  // Channel keeps itself alive via the engine messenger; release local unique_ptr
-  // ownership after installing the handler by leaking intentionally into engine.
-  channel.release();
 }
 
 void FlutterWindow::SetTaskbarStatusOverlay(const std::string& status) {
@@ -218,6 +215,10 @@ void FlutterWindow::EndSession(HWND hwnd) {
 
 void FlutterWindow::OnDestroy() {
   SetTaskbarStatusOverlay("none");
+  if (desktop_status_channel_) {
+    desktop_status_channel_->SetMethodCallHandler(nullptr);
+    desktop_status_channel_ = nullptr;
+  }
   session_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -262,7 +263,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   switch (message) {
     case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
+      if (flutter_controller_ && flutter_controller_->engine()) {
+        flutter_controller_->engine()->ReloadSystemFonts();
+      }
       break;
   }
 

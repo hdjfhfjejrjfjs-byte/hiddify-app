@@ -67,11 +67,11 @@ jobs:
           platform: common
           install-deps: false
 
-      # Everything the generators wrote: the files under lib/ and test/ that git does not track.
+      # Everything the generators wrote: the files under lib/ that git does not track.
       - name: Pack the generated code
         run: |
           set -euo pipefail
-          git ls-files --others -- lib test > "$RUNNER_TEMP/generated-files.txt"
+          git ls-files --others -- lib > "$RUNNER_TEMP/generated-files.txt"
           echo "$(wc -l < "$RUNNER_TEMP/generated-files.txt") generated files"
           test -s "$RUNNER_TEMP/generated-files.txt"
           tar -czf generated-code.tar.gz -T "$RUNNER_TEMP/generated-files.txt"
@@ -104,11 +104,20 @@ jobs:
       - name: Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
-      - name: Test
+      - name: Test Rust crates
+        run: cargo test --manifest-path standalone_tests/rust/Cargo.toml
+
+      - name: Build Rust FFI library for Dart tests
+        run: make rust-linux
+
+      - name: Test Dart standalone suite
         working-directory: standalone_tests/dart
         run: |
           flutter pub get
           flutter test
+
+      - name: Test Linux packaging scripts
+        run: python3 -m unittest discover -s standalone_tests/packaging
 
   # ---- Builds ----
 

@@ -7,7 +7,7 @@ Please note, we have a [Code of Conduct](https://github.com/hiddify/hiddify-app/
 - [Feedback, Issues and Questions](#feedback-issues-and-questions)
 - [Adding new Features](#adding-new-features)
 - [Development](#development)
-  - [Working with the Go Code](#working-with-the-go-code)
+  - [Working with the Core and Rust Code](#working-with-the-core-and-rust-code)
   - [Working with the Flutter Code](#working-with-the-flutter-code)
     - [Setting up the Environment](#setting-up-the-environment)
     - [Run Release Build on a Device](#run-release-build-on-a-device)
@@ -28,20 +28,17 @@ When contributing a complex change to the Hiddify repository, please discuss the
 
 ## Development
 
-### Adding Feature / Fix bug in Core:
-Please follow our [Go Core Development repository](https://github.com/hiddify/hiddify-next-core/main/CONTRIBUTING.m).
+### Working with the Core and Rust Code
+Core engine changes belong in [`hiddify-core`](https://github.com/hiddify/hiddify-core). App-side Rust FFI modules live under `rust/` (built via `./scripts/build_rust.sh` or `make rust-<platform>`), and decoupled Rust, Dart, and packaging test suites live under `standalone_tests/`.
 
 ### Working with the Flutter Code
-Hiddify uses [Flutter](https://flutter.dev), make sure that you have the correct version installed before starting development. You can use the following commands to check your installed version:
+Hiddify uses [Flutter](https://flutter.dev) (`3.38.5`), make sure that you have the correct version installed before starting development. You can use the following commands to check your installed version:
 
 ```shell
 $ flutter --version
 
 # example response
-Flutter 3.13.4 • channel stable • https://github.com/flutter/flutter.git
-Framework • revision 367f9ea16b (4 weeks ago) • 2023-09-12 23:27:53 -0500
-Engine • revision 9064459a8b
-Tools • Dart 3.1.2 • DevTools 2.25.0
+Flutter 3.38.5 • channel stable • https://github.com/flutter/flutter.git
 ```
 
 
@@ -50,7 +47,7 @@ We recommend using [Visual Studio Code](https://docs.flutter.dev/development/too
 #### Setting up the Environment
 
 We have extensive use of code generation in the form of [freezed](https://github.com/rrousselGit/freezed), [riverpod](https://github.com/rrousselGit/riverpod), etc. So it's generate these before running the code. Execute the following make commands in order:
-Assuming you have not built the `hiddify-core` and want to use [existing releases](https://github.com/hiddify/hiddify-next-core/releases), you should run the following command (based on your target platform):
+Assuming you have not built `hiddify-core` from source and want to use [existing releases](https://github.com/hiddify/hiddify-core/releases) alongside local Rust FFI modules, run the following command (based on your target platform):
 
 
 - `make windows-prepare`
@@ -93,7 +90,7 @@ flutter run --device-id=35492ae2
 
 ## Release
 
-We use [flutter_distributor](https://github.com/leanflutter/flutter_distributor) for packaging. [GitHub action](https://github.com/hiddify/hiddify-app/blob/main/.github/workflows/build.yml) is triggered on every release tag and will create a new GitHub release.
+We use [fastforge](https://pub.dev/packages/fastforge) for packaging. [GitHub Actions](https://github.com/hiddify/hiddify-app/blob/main/.github/workflows/build.yml) is triggered on every release tag and creates a new GitHub release.
 After setting up the environment, use the following make commands to build the release version:
 
 - `make windows-release`
@@ -107,8 +104,8 @@ After setting up the environment, use the following make commands to build the r
 We need your collaboration in order to develop this project. If you have experience in these areas, please do not hesitate to contact us.
 
 - Flutter Developing
-- Swift Developing
-- Go Developing
+- Swift / Kotlin Developing
+- Rust Developing
 
 <div align=center>
 </br>

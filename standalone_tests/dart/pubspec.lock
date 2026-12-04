@@ -251,7 +251,7 @@ packages:
     source: hosted
     version: "2.4.0"
   dart_mappable:
-    dependency: "direct overridden"
+    dependency: transitive
     description:
       name: dart_mappable
       sha256: a88d1637354b8e3120433cbdf2b816dd9e38659b8a9b6ed8cb19cd101e12c545
@@ -323,7 +323,7 @@ packages:
     source: hosted
     version: "2.26.0"
   drift_flutter:
-    dependency: "direct overridden"
+    dependency: transitive
     description:
       name: drift_flutter
       sha256: "0cadbf3b8733409a6cf61d18ba2e94e149df81df7de26f48ae0695b48fd71922"
@@ -378,14 +378,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.1"
-  fluentui_system_icons:
-    dependency: transitive
-    description:
-      name: fluentui_system_icons
-      sha256: "1592ae32dae75fb66741ab2c0607bc6554ef086f1c457e27ef937fb4901d33da"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.1.273"
   flutter:
     dependency: "direct main"
     description: flutter
@@ -538,14 +530,6 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
-  font_awesome_flutter:
-    dependency: transitive
-    description:
-      name: font_awesome_flutter
-      sha256: b9011df3a1fa02993630b8fb83526368cf2206a711259830325bab2f1d2a4eb0
-      url: "https://pub.dev"
-    source: hosted
-    version: "10.12.0"
   fpdart:
     dependency: "direct dev"
     description:
@@ -1396,7 +1380,7 @@ packages:
     source: sdk
     version: "0.0.0"
   slang:
-    dependency: "direct overridden"
+    dependency: transitive
     description:
       name: slang
       sha256: b02c531f453c328a1343818c64d730357ac140860147c9a29030fdfc82039266
@@ -1404,21 +1388,13 @@ packages:
     source: hosted
     version: "4.8.1"
   slang_flutter:
-    dependency: "direct overridden"
+    dependency: transitive
     description:
       name: slang_flutter
       sha256: "7a5e55f2b1ec99e06354a5213b992d34017efacccba8ffc6066cfc5517cc0282"
       url: "https://pub.dev"
     source: hosted
     version: "4.8.0"
-  sliver_tools:
-    dependency: transitive
-    description:
-      name: sliver_tools
-      sha256: eae28220badfb9d0559207badcbbc9ad5331aac829a88cb0964d330d2a4636a6
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.2.12"
   slugid:
     dependency: transitive
     description:
@@ -1555,14 +1531,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.6"
-  tint:
-    dependency: transitive
-    description:
-      name: tint
-      sha256: "9652d9a589f4536d5e392cf790263d120474f15da3cf1bee7f1fdb31b4de5f46"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.0.1"
   tray_manager:
     dependency: transitive
     description:

@@ -175,4 +175,16 @@ fn phone_import_and_lan_file_servers_enforce_all_security_rules() {
         SendToTvOutcome::Expired
     );
     assert!(phone_import_server_close(tv.handle));
+
+    // H8 regression: oversized unterminated request line (> 32 KiB without '\n') is rejected cleanly
+    let flood_srv = phone_import_server_start("127.0.0.1", sample_text()).unwrap();
+    let oversized_line = format!("GET /{}", "A".repeat(LAN_MAX_REQUEST_HEAD_BYTES + 4096));
+    let mut s = TcpStream::connect(("127.0.0.1", flood_srv.port)).unwrap();
+    let _ = s.write_all(oversized_line.as_bytes());
+    let _ = s.flush();
+    let mut resp = Vec::new();
+    let _ = s.read_to_end(&mut resp);
+    let head = String::from_utf8_lossy(&resp);
+    assert!(head.starts_with("HTTP/1.1 400"), "unexpected response: {head}");
+    assert!(phone_import_server_close(flood_srv.handle));
 }

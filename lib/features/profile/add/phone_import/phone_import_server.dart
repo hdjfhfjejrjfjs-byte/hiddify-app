@@ -82,7 +82,7 @@ class PhoneImportServer {
   }
 
   void _startPolling() {
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 20), (_) => _drain());
+    _pollTimer = Timer.periodic(const Duration(milliseconds: 150), (_) => _drain());
   }
 
   void _drain() {

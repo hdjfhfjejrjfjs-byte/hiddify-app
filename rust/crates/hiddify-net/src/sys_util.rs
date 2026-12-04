@@ -103,12 +103,19 @@ pub fn sanitize_protocol_arg(arg: &str) -> String {
 }
 
 /// Builds the full Windows `shell\open\command` value matching `WindowsProtocolHandler.register`.
+/// Always wraps `exe` in double quotes (`CWE-428` defense against unquoted paths with spaces).
 pub fn build_protocol_command(exe: &str, arguments: Option<&[String]>) -> String {
+    let trimmed = exe.trim();
+    let quoted_exe = if trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2 {
+        trimmed.to_string()
+    } else {
+        format!("\"{}\"", trimmed.trim_matches('"'))
+    };
     let args: Vec<String> = match arguments {
         Some(list) if !list.is_empty() => list.iter().map(|a| sanitize_protocol_arg(a)).collect(),
         _ => vec![sanitize_protocol_arg("%s")],
     };
-    format!("{exe} {}", args.join(" "))
+    format!("{quoted_exe} {}", args.join(" "))
 }
 
 /// Returns `true` when [exe_path] resides under any temp folder (matches `_isInTempDir`).

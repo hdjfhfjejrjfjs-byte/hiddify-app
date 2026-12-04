@@ -57,20 +57,20 @@ Product identity**, or the Store rejects the upload:
 
 The auto-start code in `lib/features/auto_start/notifier/auto_start_notifier.dart`
 uses the same name. Copy the product's **Store ID** (12 characters, starts with
-`9`) into the `MSSTORE_PRODUCT_ID` variable.
+`9`) into the `MSSTORE_PRODUCT_ID` secret.
 
 The older product `9PDFNL3QV2S5` uses the identity `Hiddify.HiddifyNext` and stays
 on 4.1.1.0. Its users do not move to the new product automatically.
 
-### 2. GitHub variable
+### 2. GitHub secret
 
-Repository **Settings > Secrets and variables > Actions > Variables**:
+Repository **Settings > Secrets and variables > Actions > Secrets**:
 
 ```bash
-gh variable set MSSTORE_PRODUCT_ID --repo hiddify/hiddify-app --body 9NXXXXXXXXXX
+gh secret set MSSTORE_PRODUCT_ID --repo hiddify/hiddify-app --body 9NXXXXXXXXXX
 ```
 
-Without it the sync workflow skips itself. No secrets are needed.
+Without it (for example on forks) the sync workflow skips itself.
 
 ## Each release
 

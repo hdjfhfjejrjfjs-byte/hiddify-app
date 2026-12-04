@@ -102,9 +102,8 @@ class HomeTopBarConnectedAction extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isConnected = ref.watch(
-      connectionNotifierProvider.select((s) => s.valueOrNull is Connected),
-    );
+    final status = ref.watch(connectionNotifierProvider).valueOrNull;
+    final isConnected = status is Connected || status is HotReloading;
     if (!isConnected) return const SizedBox.shrink();
 
     final t = ref.watch(translationsProvider).requireValue;
@@ -138,9 +137,11 @@ class HomeTopBarConnectedAction extends ConsumerWidget {
           ),
           const Gap(7),
           Text(
-            validDelay && screenWidth >= 400
-                ? '${t.connection.connected} · ${delay}ms'
-                : t.connection.connected,
+            status is HotReloading
+                ? t.connection.hotReloading
+                : (validDelay && screenWidth >= 400
+                      ? '${t.connection.connected} · ${delay}ms'
+                      : t.connection.connected),
             style: theme.textTheme.labelMedium?.copyWith(
               color: green,
               fontWeight: FontWeight.w600,
@@ -237,7 +238,12 @@ class AutoFallbackSpeedPill extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isConnected = ref.watch(
-      connectionNotifierProvider.select((s) => s.valueOrNull is Connected),
+      connectionNotifierProvider.select(
+        (s) => switch (s.valueOrNull) {
+          Connected() || HotReloading() => true,
+          _ => false,
+        },
+      ),
     );
     final hasSharedPrefs = ref.watch(sharedPreferencesProvider).hasValue;
     final persistedCollapsed = hasSharedPrefs ? ref.watch(Preferences.sidebarCollapsed) : null;

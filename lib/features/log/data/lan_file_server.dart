@@ -20,7 +20,7 @@ class LanFileServer {
       'lanFileServerStart',
     );
     final server = LanFileServer._(info.handle, Uri.parse(info.url));
-    server._pollTimer = Timer.periodic(const Duration(milliseconds: 20), (_) => server._drain());
+    server._pollTimer = Timer.periodic(const Duration(milliseconds: 150), (_) => server._drain());
     return server;
   }
 

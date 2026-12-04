@@ -378,3 +378,125 @@ fn fetch_url_bad_scheme_and_error_classification_match_go_tests() {
         );
     }
 }
+
+#[test]
+fn fetch_url_strips_authorization_on_https_to_http_downgrade_redirect() {
+    let http_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let http_addr = http_listener.local_addr().unwrap();
+    thread::spawn(move || {
+        for stream in http_listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream);
+            let mut seen_auth = String::from("none");
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some((k, v)) = line.split_once(':') {
+                    if k.trim().eq_ignore_ascii_case("authorization") {
+                        seen_auth = v.trim().to_string();
+                    }
+                }
+            }
+            let mut stream = reader.into_inner();
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{seen_auth}",
+                seen_auth.len()
+            );
+            let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+
+    // HTTPS server that redirects to plain HTTP on the same host (127.0.0.1)
+    let (cert, key) = test_tls_identity();
+    let mut root_store = RootCertStore::empty();
+    root_store.add(cert.clone()).unwrap();
+    let roots = Arc::new(root_store);
+    let provider = Arc::new(rustls_rustcrypto::provider());
+    let mut server_cfg = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert], key)
+        .unwrap();
+    server_cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+    let server_cfg = Arc::new(server_cfg);
+
+    let https_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let https_addr = https_listener.local_addr().unwrap();
+    thread::spawn(move || {
+        for stream in https_listener.incoming().flatten() {
+            let cfg = server_cfg.clone();
+            thread::spawn(move || {
+                let conn = ServerConnection::new(cfg).unwrap();
+                let mut tls = StreamOwned::new(conn, stream);
+                let mut reader = BufReader::new(&mut tls);
+                let mut req_line = String::new();
+                if reader.read_line(&mut req_line).unwrap_or(0) == 0 {
+                    return;
+                }
+                let path = req_line.split_whitespace().nth(1).unwrap_or("/");
+                let mut seen_auth = String::from("none");
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    if let Some((k, v)) = line.split_once(':') {
+                        if k.trim().eq_ignore_ascii_case("authorization") {
+                            seen_auth = v.trim().to_string();
+                        }
+                    }
+                }
+                let tls = reader.into_inner();
+                let resp = match path {
+                    "/same-https" => {
+                        "HTTP/1.1 302 Found\r\nLocation: /echo\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                    }
+                    "/downgrade-http" => format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://{http_addr}/echo\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    ),
+                    _ => format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{seen_auth}",
+                        seen_auth.len()
+                    ),
+                };
+                let _ = tls.write_all(resp.as_bytes());
+                let _ = tls.flush();
+            });
+        }
+    });
+
+    // 1. Same-origin HTTPS -> HTTPS preserves Authorization
+    let same = fetch_url_with_auth(
+        &FetchUrlRequest {
+            url: format!("https://{https_addr}/same-https"),
+            user_agent: String::new(),
+            timeout_ms: 5000,
+        },
+        None,
+        false,
+        0,
+        Some(roots.clone()),
+        Some("Bearer topsecret"),
+    )
+    .unwrap();
+    assert_eq!(same.body, b"Bearer topsecret");
+
+    // 2. HTTPS -> HTTP downgrade MUST strip Authorization
+    let downgraded = fetch_url_with_auth(
+        &FetchUrlRequest {
+            url: format!("https://{https_addr}/downgrade-http"),
+            user_agent: String::new(),
+            timeout_ms: 5000,
+        },
+        None,
+        false,
+        0,
+        Some(roots),
+        Some("Bearer topsecret"),
+    )
+    .unwrap();
+    assert_eq!(downgraded.body, b"none");
+}

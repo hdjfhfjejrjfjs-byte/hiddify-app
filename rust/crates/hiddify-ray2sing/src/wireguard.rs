@@ -708,6 +708,7 @@ struct WgPeerData {
     reserved: Vec<u8>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_amnezia_wireguard_endpoint(
     tag: &str,
     private_key: &str,
@@ -1018,13 +1019,10 @@ pub fn awg_singbox(raw_input: &str) -> Result<Value, String> {
         };
         for (k, v) in map {
             let nk = normalize_str(k);
-            if !u.params.contains_key(&nk) {
-                let s = match v {
-                    Value::String(st) => st.clone(),
-                    other => other.to_string(),
-                };
-                u.params.insert(nk, s);
-            }
+            u.params.entry(nk).or_insert_with(|| match v {
+                Value::String(st) => st.clone(),
+                other => other.to_string(),
+            });
         }
     }
 

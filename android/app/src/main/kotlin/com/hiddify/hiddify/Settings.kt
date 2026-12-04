@@ -7,6 +7,7 @@ import com.hiddify.hiddify.bg.VPNService
 import com.hiddify.hiddify.constant.PerAppProxyMode
 import com.hiddify.hiddify.constant.ServiceMode
 import com.hiddify.hiddify.constant.SettingsKey
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -21,6 +22,7 @@ object Settings {
     }
 
     private const val LIST_IDENTIFIER = "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu"
+    private const val JSON_LIST_IDENTIFIER = "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu!"
 
     var perAppProxyMode: String
         get() = preferences.getString(SettingsKey.PER_APP_PROXY_MODE, PerAppProxyMode.EXCLUDE)!!
@@ -36,23 +38,44 @@ object Settings {
     val perAppProxyList: List<String>
         get() {
             val stringValue = if (perAppProxyMode == PerAppProxyMode.INCLUDE) {
-                preferences.getString(SettingsKey.PER_APP_PROXY_INCLUDE_LIST, "")!!
+                preferences.getString(SettingsKey.PER_APP_PROXY_INCLUDE_LIST, "") ?: ""
             } else {
-                preferences.getString(SettingsKey.PER_APP_PROXY_EXCLUDE_LIST, "")!!
+                preferences.getString(SettingsKey.PER_APP_PROXY_EXCLUDE_LIST, "") ?: ""
             }
-            if (!stringValue.startsWith(LIST_IDENTIFIER)) {
-                return stringValue.split(";")
+            if (stringValue.isBlank()) {
+                return emptyList()
             }
-            return try {
-                decodeListString(stringValue.substring(LIST_IDENTIFIER.length))
-            } catch (e: java.lang.Exception) {
-                emptyList()
+            if (stringValue.startsWith(JSON_LIST_IDENTIFIER)) {
+                return try {
+                    val array = JSONArray(stringValue.substring(JSON_LIST_IDENTIFIER.length))
+                    buildList(array.length()) {
+                        for (i in 0 until array.length()) {
+                            val pkg = array.optString(i)
+                            if (pkg.isNotBlank()) {
+                                add(pkg)
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    emptyList()
+                }
             }
+            if (stringValue.startsWith(LIST_IDENTIFIER)) {
+                return try {
+                    decodeListString(stringValue.substring(LIST_IDENTIFIER.length))
+                        .filter { it.isNotBlank() }
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+            return stringValue.split(";").filter { it.isNotBlank() }
         }
 
+    @Suppress("UNCHECKED_CAST")
     private fun decodeListString(listString: String): List<String> {
-        val stream = ObjectInputStream(ByteArrayInputStream(Base64.decode(listString, 0)))
-        return stream.readObject() as List<String>
+        return ObjectInputStream(ByteArrayInputStream(Base64.decode(listString, 0))).use { stream ->
+            stream.readObject() as List<String>
+        }
     }
 
     var activeConfigPath: String
@@ -146,7 +169,7 @@ object Settings {
 
 
     var grpcServiceModePort: Int
-        get() = preferences.getInt(SettingsKey.GRPC_PORT, 17078)!!
+        get() = preferences.getInt(SettingsKey.GRPC_PORT, 17079)
         set(value) = preferences.edit().putInt(SettingsKey.GRPC_PORT, value).apply()
 
 

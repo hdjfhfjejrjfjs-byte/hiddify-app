@@ -60,7 +60,7 @@ fn split_pattern() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         let mut prefixes: Vec<String> = KNOWN_PREFIXES.iter().map(|p| regex::escape(p)).collect();
-        prefixes.sort_by(|a, b| b.len().cmp(&a.len()));
+        prefixes.sort_by_key(|a| std::cmp::Reverse(a.len()));
         let pat = format!(
             r"(?m)^(?:{}|[a-zA-Z][a-zA-Z0-9+.\-]*://)",
             prefixes.join("|")

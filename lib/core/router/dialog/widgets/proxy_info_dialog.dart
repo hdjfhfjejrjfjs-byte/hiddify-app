@@ -6,8 +6,10 @@ import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
+import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
+import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/core/widget/adaptive_icon.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
@@ -269,9 +271,15 @@ class _Header extends ConsumerWidget {
       _ when proxy.status == Status.FAILED || proxy.isInvalid => (t.pages.proxies.status.failed, s.error),
       _ => (t.pages.proxies.status.ready, semantic.success),
     };
+    final autoCheckIp = ref.watch(Preferences.autoCheckIp);
+    final flagCode = resolveOutboundCountryCode(proxy, allowIpInfo: autoCheckIp);
     return Row(
       children: [
-        IPCountryFlag(countryCode: proxy.ipinfo.countryCode, organization: proxy.ipinfo.org, size: 48),
+        IPCountryFlag(
+          countryCode: flagCode,
+          organization: autoCheckIp && proxy.ipinfo.org.isNotEmpty ? proxy.ipinfo.org : null,
+          size: 48,
+        ),
         const Gap(12),
         Expanded(
           child: Column(
@@ -345,12 +353,16 @@ class OutboundInfoWidget extends ConsumerWidget {
     final info = t.dialogs.proxyInfo;
     final theme = Theme.of(context);
     final proxy = outboundInfo;
+    final autoCheckIp = ref.watch(Preferences.autoCheckIp);
     final ip = proxy.ipinfo;
+    final countryDisplay = autoCheckIp && ip.countryCode.isNotEmpty
+        ? ip.countryCode
+        : inferRegionCodeFromTag(proxy.tag);
     final server = proxy.host.isEmpty ? '' : (proxy.port == 0 ? proxy.host : '${proxy.host}:${proxy.port}');
     final rows = [
-      if (ip.ip.isNotEmpty) (Icons.public_rounded, info.ip, ip.ip),
-      if (ip.countryCode.isNotEmpty) (Icons.flag_rounded, info.country, ip.countryCode),
-      if (ip.org.isNotEmpty) (Icons.business_rounded, info.organization, ip.org),
+      if (autoCheckIp && ip.ip.isNotEmpty) (Icons.public_rounded, info.ip, ip.ip),
+      if (countryDisplay.isNotEmpty) (Icons.flag_rounded, info.country, countryDisplay),
+      if (autoCheckIp && ip.org.isNotEmpty) (Icons.business_rounded, info.organization, ip.org),
       if (server.isNotEmpty) (Icons.dns_rounded, info.server, server),
       if (proxy.tag != proxy.tagDisplay) (Icons.label_rounded, info.fullTag, proxy.tag),
     ];

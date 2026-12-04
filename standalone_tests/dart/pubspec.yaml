@@ -35,14 +35,7 @@ dev_dependencies:
   uuid: ^4.3.3
 
 dependency_overrides:
-  http2: 3.1.0
-  slang: 4.8.1
-  slang_flutter: 4.8.0
-  drift: 2.26.0
-  drift_dev: 2.26.0
-  drift_flutter: 0.2.4
-  dart_mappable: 4.4.0
-  lint: 2.8.0
+  http2: ^3.1.0
   flutter_animate:
     path: ../../third_party/flutter_animate
 

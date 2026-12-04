@@ -16,10 +16,10 @@ sha2 = "0.10"
 
 [dev-dependencies]
 hiddify-config = { path = "../../rust/crates/hiddify-config" }
-hiddify-crypto = { path = "../../rust/crates/hiddify-crypto" }
+hiddify-crypto = { path = "../../rust/crates/hiddify-crypto", features = ["cli-extras"] }
 hiddify-diagnostics = { path = "../../rust/crates/hiddify-diagnostics" }
 hiddify-ffi = { path = "../../rust/crates/hiddify-ffi" }
-hiddify-net = { path = "../../rust/crates/hiddify-net" }
+hiddify-net = { path = "../../rust/crates/hiddify-net", features = ["cli-extras"] }
 hiddify-profile = { path = "../../rust/crates/hiddify-profile" }
 hiddify-ray2sing = { path = "../../rust/crates/hiddify-ray2sing" }
 

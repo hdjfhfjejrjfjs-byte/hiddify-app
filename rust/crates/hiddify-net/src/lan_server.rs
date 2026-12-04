@@ -28,8 +28,36 @@ pub const PHONE_IMPORT_TOKEN_LENGTH: usize = 6;
 pub const PHONE_IMPORT_MAX_MISSES: usize = 10;
 pub const PHONE_IMPORT_MAX_TEXT: usize = 64 * 1024;
 pub const PHONE_IMPORT_MAX_PENDING: usize = 20;
+pub const LAN_MAX_REQUEST_HEAD_BYTES: usize = 32 * 1024;
+pub const LAN_MAX_ACTIVE_CONNECTIONS: usize = 16;
 const LAN_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 const FILE_STREAM_CHUNK: usize = 64 * 1024;
+
+struct ActiveConnGuard(Arc<AtomicUsize>);
+
+impl ActiveConnGuard {
+    fn try_acquire(counter: &Arc<AtomicUsize>) -> Option<Self> {
+        let mut cur = counter.load(Ordering::Acquire);
+        while cur < LAN_MAX_ACTIVE_CONNECTIONS {
+            match counter.compare_exchange_weak(
+                cur,
+                cur + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return Some(Self(counter.clone())),
+                Err(actual) => cur = actual,
+            }
+        }
+        None
+    }
+}
+
+impl Drop for ActiveConnGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 const PATH_SEGMENT_ENCODE_SET: &AsciiSet = &CONTROLS
     .add(b' ')
@@ -127,12 +155,22 @@ enum BodyReadOutcome {
 }
 
 fn read_http_request_head<R: BufRead>(reader: &mut R) -> io::Result<Option<ParsedHttpRequest>> {
+    let mut limited = reader.by_ref().take((LAN_MAX_REQUEST_HEAD_BYTES + 1) as u64);
     let mut req_line = String::new();
-    let n = reader.read_line(&mut req_line)?;
+    let n = limited.read_line(&mut req_line)?;
     if n == 0 {
         return Ok(None);
     }
-    let parts: Vec<&str> = req_line.trim_end_matches(&['\r', '\n'][..]).split_whitespace().collect();
+    if limited.limit() == 0 && !req_line.ends_with('\n') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "request line exceeds maximum head size",
+        ));
+    }
+    let parts: Vec<&str> = req_line
+        .trim_end_matches(&['\r', '\n'][..])
+        .split_whitespace()
+        .collect();
     if parts.len() < 2 {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "malformed request line"));
     }
@@ -147,11 +185,28 @@ fn read_http_request_head<R: BufRead>(reader: &mut R) -> io::Result<Option<Parse
     let mut content_type = None;
     let mut content_length = None;
     let mut is_chunked = false;
+    let mut saw_end_of_headers = false;
 
     for _ in 0..128 {
         let mut line = String::new();
-        let r = reader.read_line(&mut line)?;
-        if r == 0 || line == "\r\n" || line == "\n" {
+        let r = limited.read_line(&mut line)?;
+        if r == 0 {
+            if limited.limit() == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "request headers exceed maximum head size",
+                ));
+            }
+            break;
+        }
+        if limited.limit() == 0 && !line.ends_with('\n') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "request headers exceed maximum head size",
+            ));
+        }
+        if line == "\r\n" || line == "\n" {
+            saw_end_of_headers = true;
             break;
         }
         if let Some((k, v)) = line.split_once(':') {
@@ -170,6 +225,13 @@ fn read_http_request_head<R: BufRead>(reader: &mut R) -> io::Result<Option<Parse
                 is_chunked = true;
             }
         }
+    }
+
+    if !saw_end_of_headers {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "unterminated or excessive HTTP headers",
+        ));
     }
 
     Ok(Some(ParsedHttpRequest {
@@ -191,7 +253,7 @@ fn read_http_body_bounded<R: BufRead>(
     if let Some(cl) = req.content_length {
         if cl > max_bytes {
             // Drain up to 256 KiB so the client receives our 413 response cleanly without TCP RST
-            let drain = (cl - 0).min(256 * 1024) as u64;
+            let drain = cl.min(256 * 1024) as u64;
             let _ = io::copy(&mut reader.take(drain), &mut io::sink());
             return BodyReadOutcome::TooLarge;
         }
@@ -783,6 +845,7 @@ pub fn phone_import_server_start(
         .map_err(|_| "lock poisoned".to_string())?
         .insert(handle, state.clone());
 
+    let active_conns = Arc::new(AtomicUsize::new(0));
     thread::spawn(move || {
         for incoming in listener.incoming() {
             if state.closed.load(Ordering::Acquire) {
@@ -792,9 +855,16 @@ pub fn phone_import_server_start(
                 if state.closed.load(Ordering::Acquire) {
                     break;
                 }
+                let Some(conn_guard) = ActiveConnGuard::try_acquire(&active_conns) else {
+                    let _ = stream.shutdown(Shutdown::Both);
+                    continue;
+                };
                 if let Ok(peer) = stream.peer_addr() {
                     let st = state.clone();
-                    thread::spawn(move || handle_phone_import_conn(stream, peer, &st));
+                    thread::spawn(move || {
+                        let _guard = conn_guard;
+                        handle_phone_import_conn(stream, peer, &st);
+                    });
                 }
             }
         }
@@ -983,7 +1053,16 @@ fn handle_lan_file_conn(mut stream: TcpStream, peer: SocketAddr, state: &LanFile
         return;
     };
 
-    let safe_name = state.file_name.replace('"', "");
+    let safe_name: String = state
+        .file_name
+        .chars()
+        .filter(|c| !matches!(c, '"' | '\r' | '\n' | '\\') && !c.is_control())
+        .collect();
+    let safe_name = if safe_name.is_empty() {
+        "download.bin".to_string()
+    } else {
+        safe_name
+    };
     let ctype = file_content_type(&state.file_name);
     let hdr = format!(
         "HTTP/1.1 200 OK\r\n\
@@ -1066,6 +1145,7 @@ pub fn lan_file_server_start(bind_ip: &str, file_path: &str) -> Result<LanFileSt
         .map_err(|_| "lock poisoned".to_string())?
         .insert(handle, state.clone());
 
+    let active_conns = Arc::new(AtomicUsize::new(0));
     thread::spawn(move || {
         for incoming in listener.incoming() {
             if state.closed.load(Ordering::Acquire) {
@@ -1075,9 +1155,16 @@ pub fn lan_file_server_start(bind_ip: &str, file_path: &str) -> Result<LanFileSt
                 if state.closed.load(Ordering::Acquire) {
                     break;
                 }
+                let Some(conn_guard) = ActiveConnGuard::try_acquire(&active_conns) else {
+                    let _ = stream.shutdown(Shutdown::Both);
+                    continue;
+                };
                 if let Ok(peer) = stream.peer_addr() {
                     let st = state.clone();
-                    thread::spawn(move || handle_lan_file_conn(stream, peer, &st));
+                    thread::spawn(move || {
+                        let _guard = conn_guard;
+                        handle_lan_file_conn(stream, peer, &st);
+                    });
                 }
             }
         }

@@ -27,7 +27,10 @@ class ServiceConnection(private val context: Context, callback: Callback, privat
     private val callback = ServiceCallback(callback)
     private var service: IService? = null
 
-    val status get() = service?.status?.let { Status.values()[it] } ?: Status.Stopped
+    val status: Status
+        get() = runCatching {
+            service?.status?.let { Status.entries.getOrNull(it) }
+        }.getOrNull() ?: Status.Stopped
 
     fun connect() {
         val intent =
@@ -42,6 +45,11 @@ class ServiceConnection(private val context: Context, callback: Callback, privat
 
     fun disconnect() {
         try {
+            service?.unregisterCallback(callback)
+        } catch (_: RemoteException) {
+        }
+        service = null
+        try {
             context.unbindService(this)
         } catch (_: IllegalArgumentException) {
         }
@@ -49,6 +57,11 @@ class ServiceConnection(private val context: Context, callback: Callback, privat
     }
 
     fun reconnect() {
+        try {
+            service?.unregisterCallback(callback)
+        } catch (_: RemoteException) {
+        }
+        service = null
         try {
             context.unbindService(this)
         } catch (_: IllegalArgumentException) {
@@ -81,6 +94,7 @@ class ServiceConnection(private val context: Context, callback: Callback, privat
         } catch (e: RemoteException) {
             Log.e(TAG, "cleanup service connection", e)
         }
+        service = null
         Log.d(TAG, "service disconnected")
     }
 

@@ -118,6 +118,13 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
           final uri = Uri.parse(url);
           final path = uri.path + (uri.hasQuery ? "?${uri.query}" : "");
           return path;
+        } else if (!isMobileBreakpoint && state.matchedLocation == '/settings/chain-options') {
+          return '/settings?section=warp';
+        } else if (!isMobileBreakpoint && state.matchedLocation == '/settings/routing-options') {
+          final rr = state.uri.queryParameters['routeRule'];
+          return rr != null
+              ? Uri(path: '/settings', queryParameters: {'section': 'routing', 'routeRule': rr}).toString()
+              : '/settings?section=routing';
         } else if (state.matchedLocation.contains('chain-options') &&
             (ref.watch(hasAnyProfileProvider).value == false)) {
           // Prevent showing chainOptions while hasAnyProfile == false
@@ -201,105 +208,60 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
                   path: '/settings',
                   builder: (_, state) => FocusScope(
                     node: branchesScope['settings'],
-                    child: SettingsPage(section: state.uri.queryParameters['section']),
+                    child: SettingsPage(
+                      section: state.uri.queryParameters['section'],
+                      routeRule: state.uri.queryParameters['routeRule'],
+                    ),
                   ),
                   routes: <GoRoute>[
-                    GoRoute(
-                      name: 'general',
-                      path: 'general',
-                      pageBuilder: (_, state) =>
-                          customTransition(TransitionType.slide, state.pageKey, const GeneralPage()),
-                    ),
-                    GoRoute(
-                      name: 'routingOptions',
-                      path: 'routing-options',
-                      pageBuilder: (_, state) => customTransition(
-                        TransitionType.slide,
-                        state.pageKey,
-                        RoutingOptionsPage(routeRule: state.uri.queryParameters['routeRule']),
-                      ),
-                      routes: <GoRoute>[
-                        GoRoute(
-                          name: 'rule',
-                          path: 'rule/:orderId',
-                          pageBuilder: (_, state) {
-                            final orderIdString = state.pathParameters['orderId']!;
-                            return customTransition(
-                              TransitionType.slide,
-                              state.pageKey,
-                              RulePage(ruleListOrder: orderIdString != 'new' ? int.tryParse(orderIdString) : null),
-                            );
-                          },
-                          onExit: (context, state) async {
-                            final t = ref.read(translationsProvider).requireValue;
-                            final orderId = int.tryParse(state.pathParameters['orderId']!);
-                            final isRuleEdited = ref.read(IsRuleEditedProvider(orderId));
-                            if (orderId != null && isRuleEdited) {
-                              await ref.read(ruleNotifierProvider(orderId).notifier).save();
-                              ref
-                                  .read(inAppNotificationControllerProvider)
-                                  .showSuccessToast(t.common.msg.autoSave.success);
-                            }
-                            return true;
-                          },
-                          routes: <GoRoute>[
-                            GoRoute(
-                              name: 'genericList',
-                              path: 'generic-list/:ruleEnum',
-                              pageBuilder: (_, state) {
-                                final orderId = int.tryParse(state.pathParameters['orderId']!);
-                                final ruleEnum = RuleEnum.values.byName(state.pathParameters['ruleEnum']!);
-                                return customTransition(
-                                  TransitionType.slide,
-                                  state.pageKey,
-                                  GenericListPage(ruleListOrder: orderId, ruleEnum: ruleEnum),
-                                );
-                              },
-                            ),
-                            GoRoute(
-                              name: 'packageNames',
-                              path: 'package-names',
-                              pageBuilder: (_, state) => customTransition(
-                                TransitionType.slide,
-                                state.pageKey,
-                                PackageNamesPage(ruleListOrder: int.tryParse(state.pathParameters['orderId']!)),
-                              ),
-                            ),
-                          ],
-                        ),
-                        GoRoute(
-                          name: 'appList',
-                          path: 'app-list',
-                          pageBuilder: (_, state) =>
-                              customTransition(TransitionType.slide, state.pageKey, const AppListPage()),
-                        ),
-                      ],
-                    ),
-                    GoRoute(
-                      name: 'dnsOptions',
-                      path: 'dns-options',
-                      pageBuilder: (_, state) =>
-                          customTransition(TransitionType.slide, state.pageKey, const DnsOptionsPage()),
-                    ),
-                    GoRoute(
-                      name: 'inboundOptions',
-                      path: 'inbound-options',
-                      pageBuilder: (_, state) =>
-                          customTransition(TransitionType.slide, state.pageKey, const InboundOptionsPage()),
-                    ),
-                    GoRoute(
-                      name: 'tlsTricks',
-                      path: 'tls-tricks',
-                      pageBuilder: (_, state) =>
-                          customTransition(TransitionType.slide, state.pageKey, const TlsTricksPage()),
-                    ),
-                    GoRoute(
-                      name: 'chainOptions',
-                      path: 'chain-options',
-                      pageBuilder: (_, state) =>
-                          customTransition(TransitionType.slide, state.pageKey, const ChainOptionsPage()),
-                    ),
+                    if (!isMobileBreakpoint) ...[
+                      _buildRuleRoute(),
+                      _buildAppListRoute(),
+                    ],
                     if (isMobileBreakpoint) ...[
+                      GoRoute(
+                        name: 'general',
+                        path: 'general',
+                        pageBuilder: (_, state) =>
+                            customTransition(TransitionType.slide, state.pageKey, const GeneralPage()),
+                      ),
+                      GoRoute(
+                        name: 'routingOptions',
+                        path: 'routing-options',
+                        pageBuilder: (_, state) => customTransition(
+                          TransitionType.slide,
+                          state.pageKey,
+                          RoutingOptionsPage(routeRule: state.uri.queryParameters['routeRule']),
+                        ),
+                        routes: <GoRoute>[
+                          _buildRuleRoute(),
+                          _buildAppListRoute(),
+                        ],
+                      ),
+                      GoRoute(
+                        name: 'dnsOptions',
+                        path: 'dns-options',
+                        pageBuilder: (_, state) =>
+                            customTransition(TransitionType.slide, state.pageKey, const DnsOptionsPage()),
+                      ),
+                      GoRoute(
+                        name: 'inboundOptions',
+                        path: 'inbound-options',
+                        pageBuilder: (_, state) =>
+                            customTransition(TransitionType.slide, state.pageKey, const InboundOptionsPage()),
+                      ),
+                      GoRoute(
+                        name: 'tlsTricks',
+                        path: 'tls-tricks',
+                        pageBuilder: (_, state) =>
+                            customTransition(TransitionType.slide, state.pageKey, const TlsTricksPage()),
+                      ),
+                      GoRoute(
+                        name: 'chainOptions',
+                        path: 'chain-options',
+                        pageBuilder: (_, state) =>
+                            customTransition(TransitionType.slide, state.pageKey, const ChainOptionsPage()),
+                      ),
                       GoRoute(
                         name: 'profiles',
                         path: 'profiles',
@@ -349,4 +311,57 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
       ],
     );
   }
+
+  GoRoute _buildRuleRoute() => GoRoute(
+    name: 'rule',
+    path: 'rule/:orderId',
+    pageBuilder: (_, state) {
+      final orderIdString = state.pathParameters['orderId']!;
+      return customTransition(
+        TransitionType.slide,
+        state.pageKey,
+        RulePage(ruleListOrder: orderIdString != 'new' ? int.tryParse(orderIdString) : null),
+      );
+    },
+    onExit: (context, state) async {
+      final t = ref.read(translationsProvider).requireValue;
+      final orderId = int.tryParse(state.pathParameters['orderId']!);
+      final isRuleEdited = ref.read(IsRuleEditedProvider(orderId));
+      if (orderId != null && isRuleEdited) {
+        await ref.read(ruleNotifierProvider(orderId).notifier).save();
+        ref.read(inAppNotificationControllerProvider).showSuccessToast(t.common.msg.autoSave.success);
+      }
+      return true;
+    },
+    routes: <GoRoute>[
+      GoRoute(
+        name: 'genericList',
+        path: 'generic-list/:ruleEnum',
+        pageBuilder: (_, state) {
+          final orderId = int.tryParse(state.pathParameters['orderId']!);
+          final ruleEnum = RuleEnum.values.byName(state.pathParameters['ruleEnum']!);
+          return customTransition(
+            TransitionType.slide,
+            state.pageKey,
+            GenericListPage(ruleListOrder: orderId, ruleEnum: ruleEnum),
+          );
+        },
+      ),
+      GoRoute(
+        name: 'packageNames',
+        path: 'package-names',
+        pageBuilder: (_, state) => customTransition(
+          TransitionType.slide,
+          state.pageKey,
+          PackageNamesPage(ruleListOrder: int.tryParse(state.pathParameters['orderId']!)),
+        ),
+      ),
+    ],
+  );
+
+  GoRoute _buildAppListRoute() => GoRoute(
+    name: 'appList',
+    path: 'app-list',
+    pageBuilder: (_, state) => customTransition(TransitionType.slide, state.pageKey, const AppListPage()),
+  );
 }

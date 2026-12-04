@@ -176,7 +176,7 @@ fn apply_singbox_rename(
             .map(|m| m.as_str().unwrap_or("").to_string())
             .collect();
         let resolved = duplicates.members(i, &members);
-        for (slot, member) in list.iter_mut().zip(resolved.into_iter()) {
+        for (slot, member) in list.iter_mut().zip(resolved) {
             *slot = Value::String(member);
         }
     }

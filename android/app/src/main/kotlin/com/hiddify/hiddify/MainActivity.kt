@@ -3,14 +3,11 @@ package com.hiddify.hiddify
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.Manifest
-import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.MutableLiveData
@@ -32,11 +29,9 @@ import java.util.LinkedList
 
 class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
     companion object {
-        private const val TAG = "ANDROID/MyActivity"
-        lateinit var instance: MainActivity
-
-        const val VPN_PERMISSION_REQUEST_CODE = 1001
-        const val NOTIFICATION_PERMISSION_REQUEST_CODE = 1010
+        @Volatile
+        var instance: MainActivity? = null
+            private set
     }
 
     private val connection = ServiceConnection(this, this)
@@ -48,6 +43,7 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Application.initialize(this)
+        instance = this
         super.onCreate(savedInstanceState)
         // Android 15 draws apps targeting SDK 35 edge-to-edge; this does the same on older
         // versions, with transparent bars the Flutter UI draws behind. After super, which
@@ -63,9 +59,6 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
         flutterEngine.plugins.add(PlatformSettingsHandler())
         flutterEngine.plugins.add(EventHandler())
         flutterEngine.plugins.add(LogHandler())
-//        flutterEngine.plugins.add(GroupsChannel(lifecycleScope))
-//        flutterEngine.plugins.add(ActiveGroupsChannel(lifecycleScope))
-//        flutterEngine.plugins.add(StatsChannel(lifecycleScope))
     }
 
     fun reconnect() {
@@ -172,7 +165,12 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
 
     override fun onDestroy() {
         connection.disconnect()
+        finishStart(false)
+        logCallback = null
         super.onDestroy()
+        if (instance === this) {
+            instance = null
+        }
     }
 
     /**
@@ -191,40 +189,5 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
             }
         }
         super.startActivityForResult(intent, requestCode, options)
-    }
-
-    @SuppressLint("NewApi")
-    private fun grantNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                NOTIFICATION_PERMISSION_REQUEST_CODE
-            )
-        }
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        if (requestCode == NOTIFICATION_PERMISSION_REQUEST_CODE) {
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                lifecycleScope.launch { startService() }
-            } else onServiceAlert(Alert.RequestNotificationPermission, null)
-        }
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == VPN_PERMISSION_REQUEST_CODE) {
-            if (resultCode == RESULT_OK) lifecycleScope.launch { startService() }
-            else onServiceAlert(Alert.RequestVPNPermission, null)
-        } else if (requestCode == NOTIFICATION_PERMISSION_REQUEST_CODE) {
-            if (resultCode == RESULT_OK) lifecycleScope.launch { startService() }
-            else onServiceAlert(Alert.RequestNotificationPermission, null)
-        }
     }
 }

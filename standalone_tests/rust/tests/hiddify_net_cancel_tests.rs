@@ -23,4 +23,20 @@ fn cancel_wakes_waiter_immediately_and_tracks_progress() {
     assert!(cancelled);
     assert!(elapsed < Duration::from_secs(1), "elapsed={elapsed:?}");
     remove_task(id);
+
+    // M1 regression: cancelling an already-removed task must NOT re-insert a zombie entry
+    let baseline = active_task_count();
+    assert!(!cancel_task(id));
+    assert!(!is_cancelled(id));
+    assert_eq!(active_task_count(), baseline);
+
+    // Pre-cancelling an unseen custom task ID stays bounded without inserting into TASKS
+    let pre_id = 9_999_991;
+    assert!(cancel_task(pre_id));
+    assert_eq!(active_task_count(), baseline);
+    assert!(is_cancelled(pre_id));
+    ensure_task(pre_id);
+    assert!(is_cancelled(pre_id));
+    remove_task(pre_id);
+    assert_eq!(active_task_count(), baseline);
 }

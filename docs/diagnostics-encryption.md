@@ -29,8 +29,8 @@ diagnostics-<time>/
                            the background core's own zip
 ```
 
-The core makes the whole report and encrypts it (`hiddify-core/v2/hcore/diagnostics.go`,
-`diagnostics_encryption.go`), so a report the core makes on its own is encrypted the same way as
+The core makes the whole report and encrypts it (`hiddify-core/rust`),
+so a report the core makes on its own is encrypted the same way as
 one the app asks for; the app only adds its own files: `ExtraFiles` (its logs, `app-info.json`,
 the user's description) go in the sensitive part, `GenericFiles` (its exceptions with their stack
 traces) stay readable. The text is scrubbed of
@@ -54,11 +54,11 @@ the user to look inside.
    opened without it.
 
 2. Put the public key (`age1…`) in the hiddify-core repository's `DIAGNOSTICS_PUBLIC_KEY` Actions
-   secret. The core's Makefile links it in (`-X …/hcore.diagnosticsPublicKey`) when the variable is
+   secret. The core's Makefile passes `DIAGNOSTICS_PUBLIC_KEY` at compile time when the variable is
    set, and stops the build when it is not an age key; `build.yml` passes the secret to every core
    build, the standalone binaries too. A local build gets it the same way:
-   `make macos DIAGNOSTICS_PUBLIC_KEY=age1…`. Without it, `diagnosticsPublicKey`
-   (`v2/hcore/diagnostics_key.go`) is empty and reports are in the clear.
+   `make macos DIAGNOSTICS_PUBLIC_KEY=age1…`. Without it, the embedded diagnostics public key
+   is empty and reports are in the clear.
 
 The app build needs nothing: it asks the core for the report and the core answers whether it is
 encrypted (`ExportDiagnosticsResponse.encrypted`).

@@ -389,7 +389,7 @@ pub fn list_core_crash_reports(working_dir: &Path) -> Vec<CoreCrashReport> {
 // 3. Scrubbed ZIP Archive + Age Encryptor (`diagnostics.go` & `diagnostics_encryption.go`)
 // ============================================================================
 
-fn collect_walk_entries(root: &Path, current: &Path, out: &mut Vec<(PathBuf, bool)>) -> std::io::Result<()> {
+fn collect_walk_entries(current: &Path, out: &mut Vec<(PathBuf, bool)>) -> std::io::Result<()> {
     let mut entries: Vec<_> = fs::read_dir(current)?.collect::<Result<Vec<_>, _>>()?;
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
@@ -397,7 +397,7 @@ fn collect_walk_entries(root: &Path, current: &Path, out: &mut Vec<(PathBuf, boo
         let ft = entry.file_type()?;
         if ft.is_dir() {
             out.push((path.clone(), true));
-            collect_walk_entries(root, &path, out)?;
+            collect_walk_entries(&path, out)?;
         } else if ft.is_file() {
             out.push((path, false));
         }
@@ -424,7 +424,7 @@ pub fn create_scrubbed_zip_archive(source_dir: &Path, destination_path: &Path) -
         .unwrap_or_else(|| "diagnostics".to_string());
 
     let mut entries = Vec::new();
-    collect_walk_entries(source_dir, source_dir, &mut entries).map_err(|e| e.to_string())?;
+    collect_walk_entries(source_dir, &mut entries).map_err(|e| e.to_string())?;
 
     let dest_file = File::create(destination_path).map_err(|e| e.to_string())?;
     let mut zip_writer = ZipWriter::new(dest_file);
@@ -515,7 +515,7 @@ fn encrypt_directory(
 
 fn list_relative_files(directory: &Path) -> Vec<String> {
     let mut entries = Vec::new();
-    if collect_walk_entries(directory, directory, &mut entries).is_err() {
+    if collect_walk_entries(directory, &mut entries).is_err() {
         return Vec::new();
     }
     let mut files: Vec<String> = entries
@@ -626,7 +626,7 @@ fn copy_log_tail(source: &Path, destination: &Path) {
 
 fn copy_directory_tails(source: &Path, destination: &Path) {
     let mut entries = Vec::new();
-    if collect_walk_entries(source, source, &mut entries).is_err() {
+    if collect_walk_entries(source, &mut entries).is_err() {
         return;
     }
     for (path, is_dir) in entries {

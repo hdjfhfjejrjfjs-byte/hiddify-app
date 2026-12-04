@@ -40,6 +40,12 @@ case "$task_mode" in
   unsigned)
     export XCODE_XCCONFIG_FILE="$task_root/macos/Runner/Configs/Unsigned.xcconfig"
     ;;
+  ci)
+    # Preserves XCODE_XCCONFIG_FILE exported by CI (Developer ID or Unsigned) without notarizing inline.
+    if [[ -z "${XCODE_XCCONFIG_FILE:-}" ]]; then
+      export XCODE_XCCONFIG_FILE="$task_root/macos/Runner/Configs/Unsigned.xcconfig"
+    fi
+    ;;
   developer-id)
     load_env "$task_root/macos/Runner/Configs/Notarization.local.env"
     unset XCODE_XCCONFIG_FILE
@@ -83,7 +89,7 @@ case "$task_mode" in
     exit 0
     ;;
   *)
-    echo 'usage: dist.sh unsigned|developer-id|app-store [--upload] [fastforge arguments]' >&2
+    echo 'usage: dist.sh unsigned|ci|developer-id|app-store [--upload] [fastforge arguments]' >&2
     exit 2
     ;;
 esac

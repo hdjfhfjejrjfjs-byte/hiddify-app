@@ -4,7 +4,6 @@ import android.net.Network
 import android.os.Build
 import com.hiddify.hiddify.Application
 import com.hiddify.core.libbox.InterfaceUpdateListener
-import com.hiddify.hiddify.constant.Bugs
 
 
 import kotlinx.coroutines.Dispatchers

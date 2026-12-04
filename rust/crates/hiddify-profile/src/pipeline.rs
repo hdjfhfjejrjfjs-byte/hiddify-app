@@ -237,7 +237,7 @@ pub fn expand_links_native(req: &ExpandLinksRequest) -> Result<String, String> {
     let cursor = AtomicUsize::new(0);
     let replacements: Mutex<Vec<(usize, String)>> =
         Mutex::new(Vec::with_capacity(plan.targets.len()));
-    let worker_count = plan.targets.len().min(INNER_LINK_CONCURRENCY).max(1);
+    let worker_count = plan.targets.len().clamp(1, INNER_LINK_CONCURRENCY);
 
     thread::scope(|s| {
         for _ in 0..worker_count {
@@ -286,6 +286,7 @@ pub fn expand_links_native(req: &ExpandLinksRequest) -> Result<String, String> {
 
 /// Processes already-downloaded bytes + headers (e.g. from direct fetch or a unit-test `CoreFetch` mock):
 /// populates headers, expands inner links concurrently, writes `temp_file_path` once, and resolves metadata.
+#[allow(clippy::too_many_arguments)]
 pub fn finalize_downloaded_remote_bytes(
     raw_bytes: &[u8],
     headers: &[FetchHttpHeader],

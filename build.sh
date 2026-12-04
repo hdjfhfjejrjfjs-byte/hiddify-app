@@ -4,7 +4,9 @@ set -euo pipefail
 # ==============================================================================
 # Hiddify macOS (.app) & iOS (.ipa) 交互式一键构建脚本
 # 使用方式：
-#   直接运行 ./build.sh（无需也不接受任何命令行参数），全程通过方向键 ↑/↓、空格与回车交互选择。
+#   1. 交互式 TUI 向导：直接无参运行 ./build.sh，全程通过方向键 ↑/↓、空格与回车交互选择。
+#   2. 非交互式 CLI 模式：./build.sh --platform macos|ios|all [--arch arm64|x86_64|universal]
+#      [--channel prod|dev] [--sign auto|unsigned|adhoc] [--skip-codegen] [--force] [--help]
 # 功能：
 #   1. 启动自动检测远程更新（hiddify-app / hiddify-core / hiddify-sing-box），支持一键安全同步
 #   2. 交互式 TUI 向导：方向键选择构建平台、渠道、签名/巨魔模式、真机安装与增量/强制开关
@@ -39,9 +41,9 @@ PLUMESIGN_BIN="${PLUMESIGN:-}"
 BUILD_DMG=false
 SKIP_CODEGEN=false
 SKIP_RUST=false
-FORCE_LIBS=true
-FORCE_RUST=true
-FORCE_DEPS=true
+FORCE_LIBS=false
+FORCE_RUST=false
+FORCE_DEPS=false
 DO_CLEAN=false
 CHECK_ONLY=false
 SKIP_UPDATE_CHECK="${SKIP_UPDATE_CHECK:-0}"
@@ -1054,16 +1056,16 @@ run_interactive_wizard() {
   while true; do
     case $step in
       1)
-        # 重置任务相关标志（默认勾选强制重编 Rust / hiddify-core / 刷新依赖）
+        # 重置任务相关标志（默认启用内容哈希增量构建，未变更模块自动跳过）
         INSTALL_ONLY=false
         CHECK_ONLY=false
         TROLLSTORE_MODE=false
         BUILD_DMG=false
         SKIP_CODEGEN=false
         SKIP_RUST=false
-        FORCE_LIBS=true
-        FORCE_RUST=true
-        FORCE_DEPS=true
+        FORCE_LIBS=false
+        FORCE_RUST=false
+        FORCE_DEPS=false
         DO_CLEAN=false
         multi_state=""
         BUILT_IOS_IPA=""
@@ -1300,13 +1302,13 @@ run_interactive_wizard() {
 
         if [[ -z "$multi_state" ]]; then
           if [[ "$has_dmg_opt" == true ]]; then
-            multi_state="0 1 1 1 0 0 0 0"
+            multi_state="0 0 0 0 0 0 0 0"
           else
-            multi_state="1 1 1 0 0 0 0"
+            multi_state="0 0 0 0 0 0 0"
           fi
         fi
 
-        if tui_multiselect "构建附加开关 (默认强制重编核心与刷新依赖，按空格取消可按需增量构建)" "$multi_state" "${multi_opts[@]}"; then
+        if tui_multiselect "构建附加开关 (默认按内容哈希增量缓存加速，按空格可勾选强制重编)" "$multi_state" "${multi_opts[@]}"; then
           multi_state="${TUI_MULTI_SELECTED[*]}"
           local offset=0
           if [[ "$has_dmg_opt" == true ]]; then
@@ -1420,13 +1422,6 @@ version_ge() {
       exit 0
     }
   '
-}
-
-version_major_minor_eq() {
-  local m1 m2
-  m1="$(printf '%s' "$1" | awk -F. '{print $1 "." $2}')"
-  m2="$(printf '%s' "$2" | awk -F. '{print $1 "." $2}')"
-  [[ "$m1" == "$m2" ]]
 }
 
 get_flutter_version_of_bin() {
@@ -2795,7 +2790,7 @@ run_pod_install() {
 # ==============================================================================
 resolve_macos_sign_mode() {
   case "$SIGN_MODE" in
-    unsigned)
+    unsigned|adhoc)
       echo "unsigned"
       ;;
     developer-id|signed)
@@ -3419,7 +3414,7 @@ resolve_ios_sign_mode() {
   fi
   local plist="${EXPORT_OPTIONS:-$ROOT_DIR/ios/exportOptions.plist}"
   case "$SIGN_MODE" in
-    unsigned)
+    unsigned|adhoc)
       echo "unsigned"
       ;;
     signed|app-store)
@@ -3718,10 +3713,10 @@ install_ios_ipa_trollstore() {
   local afc_args=()
   [[ -n "$RESOLVED_DEVICE_UDID" ]] && afc_args+=(-u "$RESOLVED_DEVICE_UDID")
 
-  afcclient "${afc_args[@]}" mkdir /Downloads >/dev/null 2>&1 || true
-  afcclient "${afc_args[@]}" rm "$remote_rel" >/dev/null 2>&1 || true
+  afcclient ${afc_args[@]+"${afc_args[@]}"} mkdir /Downloads >/dev/null 2>&1 || true
+  afcclient ${afc_args[@]+"${afc_args[@]}"} rm "$remote_rel" >/dev/null 2>&1 || true
   log_info "正在通过 USB AFC 传输 $push_ipa -> 真机 $remote_abs ..."
-  afcclient "${afc_args[@]}" put "$push_ipa" "$remote_rel"
+  afcclient ${afc_args[@]+"${afc_args[@]}"} put "$push_ipa" "$remote_rel"
   [[ -n "$ts_stage_dir" ]] && rm -rf "$ts_stage_dir"
   log_ok "IPA 已传输至真机路径: $remote_abs"
 
@@ -3741,7 +3736,7 @@ PY
     if [[ "$local_ssh_port" =~ ^[0-9]+$ ]]; then
       local iproxy_args=()
       [[ -n "$RESOLVED_DEVICE_UDID" ]] && iproxy_args+=(-u "$RESOLVED_DEVICE_UDID")
-      iproxy "${iproxy_args[@]}" "${local_ssh_port}:22" >/dev/null 2>&1 &
+      iproxy ${iproxy_args[@]+"${iproxy_args[@]}"} "${local_ssh_port}:22" >/dev/null 2>&1 &
       local iproxy_pid=$!
       ACTIVE_BG_PID="$iproxy_pid"
       sleep 0.4
@@ -3993,34 +3988,175 @@ print_summary() {
   fi
 }
 
-main() {
-  if [[ $# -gt 0 ]]; then
-    die "本脚本已移除所有命令行参数，请直接运行 ./build.sh 并使用方向键菜单交互选择功能"
+print_cli_help() {
+  cat <<'EOF'
+Usage: ./build.sh [options]
+
+Run without arguments to launch the interactive TUI build wizard, or pass CLI flags
+for non-interactive macOS / iOS builds:
+
+  --platform <macos|ios|all>       Target platform(s) to build (default: all)
+  --arch <arm64|x86_64|universal>  Target CPU architecture (default: arm64)
+  --channel <prod|dev>             Build channel / Dart entrypoint (default: prod)
+  --sign <auto|unsigned|adhoc>     Code signing mode (also accepts developer-id, signed, app-store)
+  --skip-codegen                   Skip build_runner / slang when generated files exist
+  --force                          Force rebuild of Rust FFI, hiddify-core, and dependencies
+  -h, --help                       Show this help message and exit
+EOF
+}
+
+parse_cli_args() {
+  INSTALL_MODE="never"
+  local arch_arg=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -h|--help)
+        print_cli_help
+        exit 0
+        ;;
+      --platform)
+        [[ $# -ge 2 ]] || die "--platform requires an argument (macos|ios|all)"
+        PLATFORM="$2"
+        shift 2
+        ;;
+      --platform=*)
+        PLATFORM="${1#*=}"
+        shift
+        ;;
+      --arch)
+        [[ $# -ge 2 ]] || die "--arch requires an argument (arm64|x86_64|universal)"
+        arch_arg="$2"
+        shift 2
+        ;;
+      --arch=*)
+        arch_arg="${1#*=}"
+        shift
+        ;;
+      --channel)
+        [[ $# -ge 2 ]] || die "--channel requires an argument (prod|dev)"
+        CHANNEL="$2"
+        shift 2
+        ;;
+      --channel=*)
+        CHANNEL="${1#*=}"
+        shift
+        ;;
+      --sign)
+        [[ $# -ge 2 ]] || die "--sign requires an argument (auto|unsigned|adhoc)"
+        SIGN_MODE="$2"
+        shift 2
+        ;;
+      --sign=*)
+        SIGN_MODE="${1#*=}"
+        shift
+        ;;
+      --skip-codegen)
+        SKIP_CODEGEN=true
+        shift
+        ;;
+      --skip-rust)
+        SKIP_RUST=true
+        shift
+        ;;
+      --force)
+        FORCE_LIBS=true
+        FORCE_RUST=true
+        FORCE_DEPS=true
+        shift
+        ;;
+      --dmg)
+        BUILD_DMG=true
+        shift
+        ;;
+      --clean)
+        DO_CLEAN=true
+        shift
+        ;;
+      --check-only)
+        CHECK_ONLY=true
+        shift
+        ;;
+      --trollstore)
+        TROLLSTORE_MODE=true
+        SIGN_MODE="unsigned"
+        shift
+        ;;
+      *)
+        die "Unknown option: $1 (run './build.sh --help' for usage)"
+        ;;
+    esac
+  done
+
+  case "$PLATFORM" in
+    macos|ios|all) ;;
+    *) die "Invalid --platform '$PLATFORM' (expected: macos | ios | all)" ;;
+  esac
+
+  case "$CHANNEL" in
+    prod|dev) ;;
+    *) die "Invalid --channel '$CHANNEL' (expected: prod | dev)" ;;
+  esac
+
+  if [[ -n "$arch_arg" ]]; then
+    case "$arch_arg" in
+      arm64)
+        MACOS_ARCH="arm64"
+        IOS_RUST_ARCH="arm64"
+        ;;
+      x86_64)
+        MACOS_ARCH="x86_64"
+        IOS_RUST_ARCH="arm64"
+        ;;
+      universal|all)
+        MACOS_ARCH="universal"
+        IOS_RUST_ARCH="all"
+        ;;
+      *)
+        die "Invalid --arch '$arch_arg' (expected: arm64 | x86_64 | universal)"
+        ;;
+    esac
   fi
 
-  run_interactive_wizard
+  case "$SIGN_MODE" in
+    adhoc)
+      SIGN_MODE="unsigned"
+      ;;
+    auto|unsigned|signed|developer-id|app-store) ;;
+    *)
+      die "Invalid --sign '$SIGN_MODE' (expected: auto | unsigned | adhoc | developer-id | signed | app-store)"
+      ;;
+  esac
+}
+
+main() {
+  local arg
+  for arg in "$@"; do
+    if [[ "$arg" == "-h" || "$arg" == "--help" ]]; then
+      print_cli_help
+      exit 0
+    fi
+  done
+
+  if [[ $# -gt 0 ]]; then
+    parse_cli_args "$@"
+    init_base_env
+  else
+    init_base_env
+    run_interactive_wizard
+    if [[ "$CHANNEL" == "prod" ]]; then
+      BUILD_TARGET="lib/main_prod.dart"
+    else
+      BUILD_TARGET="lib/main.dart"
+    fi
+  fi
 
   if [[ "$INSTALL_ONLY" == true ]]; then
-    export LANG="en_US.UTF-8"
-    export LC_ALL="en_US.UTF-8"
-    export COPYFILE_DISABLE=1
-    prepend_path "/opt/homebrew/bin"
-    prepend_path "/opt/homebrew/sbin"
-    prepend_path "/usr/local/bin"
-    if [[ -x "/opt/homebrew/bin/brew" ]]; then
-      eval "$(/opt/homebrew/bin/brew shellenv)"
-    elif [[ -x "/usr/local/bin/brew" ]]; then
-      eval "$(/opt/homebrew/bin/brew shellenv)"
-    fi
     ensure_basic_tools
     ensure_python3
     cd "$ROOT_DIR"
-    APP_VERSION="$(grep '^version:' pubspec.yaml | head -n 1 | sed -E 's/^version:[[:space:]]*//' | tr -d "\"'")"
     install_ios_ipa "$(find_default_ios_ipa)"
     exit 0
   fi
-
-  init_base_env
   ensure_basic_tools
   if [[ "$PLATFORM" == "all" || "$PLATFORM" == "ios" ]]; then
     ensure_python3

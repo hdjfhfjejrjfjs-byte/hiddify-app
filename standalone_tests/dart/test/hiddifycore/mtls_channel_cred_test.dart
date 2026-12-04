@@ -6,7 +6,7 @@ import 'package:hiddify/core/rust/hiddify_rust.dart';
 import 'package:hiddify/hiddifycore/core_interface/mtls_channel_cred.dart';
 
 String _selfSignedServerCert() {
-  final pair = hiddifyRust.require(hiddifyRust.generateLoopbackCertPair(), 'generateLoopbackCertPair');
+  final pair = hiddifyRust.require(hiddifyRust.generateIdentity(), 'generateIdentity');
   return pair.certificatePem;
 }
 

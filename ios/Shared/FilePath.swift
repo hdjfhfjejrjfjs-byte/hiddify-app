@@ -26,9 +26,12 @@ public extension FilePath {
         UserDefaults(suiteName: FilePath.groupName)?.bool(forKey: debugModeKey) ?? false
     }
 
-    private static let defaultSharedDirectory: URL! = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: FilePath.groupName)
-
-    static let sharedDirectory = defaultSharedDirectory!
+    public static let sharedDirectory: URL = {
+        if let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: FilePath.groupName) {
+            return groupURL
+        }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+    }()
 
     static let cacheDirectory = sharedDirectory
         .appendingPathComponent("Library", isDirectory: true)

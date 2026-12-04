@@ -772,6 +772,29 @@
         "title": "鏈",
         "subtitle": "額外安全與解鎖器",
         "finalIp": "最終 IP",
+        "overview": {
+          "topologyTitle": "即時流量拓撲路徑",
+          "appNode": "本機應用",
+          "mainNodeTitle": "主代理節點",
+          "targetWeb": "目標網站",
+          "finalExitBadge": "最終出口 IP",
+          "hop1Badge": "第 1 跳 · 前置穿牆",
+          "hop2Badge": "第 2 跳 · 安全落地",
+          "directTitle": "標準直連（關閉鏈式）",
+          "directSubtitle": "僅走目前主節點，延遲最低、速度最快",
+          "directExplain": "流量直接經由目前訂閱節點存取目標網站，不經過額外中轉跳板。",
+          "unblockerTitle": "前置破封鎖（解鎖器）",
+          "unblockerSubtitle": "主節點被封連不上時，借前置跳板突破封鎖",
+          "unblockerExplain": "先連前置跳板繞過本地網路封鎖，再在隧道內撥通你的主節點；目標網站看到的仍是「主節點」的出口 IP。",
+          "extraTitle": "後置隱私落地（額外安全）",
+          "extraSubtitle": "防不可信節點窺探流量，並更換最終出口 IP",
+          "extraExplain": "先連主節點過牆，再套一層加密安全落地；主節點無法看到你存取的內容，目標網站看到的是「安全落地」的新出口 IP。",
+          "modeSectionTitle": "工作模式",
+          "engineSectionTitle": "選擇鏈式跳板服務",
+          "paramsSectionTitle": "跳板參數設定",
+          "warpDesc": "Cloudflare 高速 WireGuard / MASQUE 隧道",
+          "psiphonDesc": "強抗封鎖混淆網路，支援指定多國區域"
+        },
         "levels": {
           "app": {
             "title": "應用",
@@ -972,6 +995,9 @@
       "settings": {
         "import": {
           "msg": "這會使用匯入的值覆蓋所有設定選項。要繼續嗎？"
+        },
+        "reset": {
+          "msg": "將所有設定選項恢復為預設值嗎？"
         }
       },
       "profile": {

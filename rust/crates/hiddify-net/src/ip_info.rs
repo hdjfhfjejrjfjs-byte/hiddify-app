@@ -263,7 +263,8 @@ pub fn parse_ifconfig_co_json(val: &Value) -> Result<IpInfoData, String> {
 
 /// Tries all known schemas in exact Dart order: ipapi -> ipinfo -> ipsb -> ipwhois -> ifconfig.
 pub fn parse_flexible_json(val: &Value) -> Result<IpInfoData, String> {
-    let parsers: &[fn(&Value) -> Result<IpInfoData, String>] = &[
+    type IpInfoParser = fn(&Value) -> Result<IpInfoData, String>;
+    let parsers: &[IpInfoParser] = &[
         parse_ip_api_json,
         parse_ip_info_io_json,
         parse_ip_sb_json,

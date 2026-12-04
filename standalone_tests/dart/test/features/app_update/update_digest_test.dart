@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/http_client/http_client_provider.dart';
 import 'package:hiddify/core/http_client/native_http_client.dart';
-import 'package:hiddify/features/app_update/data/github_release_parser.dart';
+import 'package:hiddify/core/model/environment.dart';
 import 'package:hiddify/features/app_update/model/install_kind.dart';
 import 'package:hiddify/features/app_update/model/remote_version_entity.dart';
 import 'package:hiddify/features/app_update/notifier/app_updater.dart';
@@ -19,19 +19,23 @@ const _sha256 = '3e815a6f9d8c44b0c2fc5d26f77545bb0d4378f1693d3dc425e654261f8780f
 String _assetName(InstallKind kind) =>
     kind == InstallKind.androidApk ? 'Hiddify-Android-arm64.apk' : 'Hiddify-Linux-x64.AppImage';
 
-RemoteVersionEntity _release(InstallKind kind, Object? digest, {int size = 14}) => GithubReleaseParser.parse({
-  'tag_name': 'v9.9.9',
-  'html_url': 'https://github.com/hiddify/hiddify-app/releases/tag/v9.9.9',
-  'published_at': '2026-11-01T00:00:00Z',
-  'assets': [
-    {
-      'name': _assetName(kind),
-      'browser_download_url': 'https://example.invalid/${_assetName(kind)}',
-      'size': size,
-      'digest': digest,
-    },
+RemoteVersionEntity _release(InstallKind kind, Object? digest, {int size = 14}) => RemoteVersionEntity(
+  version: '9.9.9',
+  buildNumber: '',
+  releaseTag: 'v9.9.9',
+  preRelease: false,
+  url: 'https://github.com/hiddify/hiddify-app/releases/tag/v9.9.9',
+  publishedAt: DateTime.utc(2026, 11),
+  flavor: Environment.prod,
+  assets: [
+    ReleaseAsset(
+      name: _assetName(kind),
+      url: 'https://example.invalid/${_assetName(kind)}',
+      size: size,
+      digest: digest is String ? digest : null,
+    ),
   ],
-})!;
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

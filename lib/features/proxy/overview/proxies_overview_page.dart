@@ -35,6 +35,7 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
     final sortBy = ref.watch(proxiesSortNotifierProvider);
     // the proxies keep top left at rest, under the list: shown at first, then folded or not as the user left them
     final showResting = ref.watch(Preferences.showSleepingProxies);
+    final autoCheckIp = ref.watch(Preferences.autoCheckIp);
     final activeProfile = ref.watch(activeProfileProvider).valueOrNull;
     final connectionStatus = ref.watch(connectionNotifierProvider).valueOrNull;
     final serviceRunning = ref.watch(serviceRunningProvider);
@@ -53,7 +54,8 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
     }, [activeProfile?.id]);
 
     bool matchesFilters(OutboundInfo proxy) {
-      if (selectedRegion.value != null && resolveProxyRegionCode(proxy) != selectedRegion.value) {
+      if (selectedRegion.value != null &&
+          resolveProxyRegionCode(proxy, allowIpInfo: autoCheckIp) != selectedRegion.value) {
         return false;
       }
       if (searchQuery.trim().isNotEmpty && !matchesProxyQuery(proxy, searchQuery)) {
@@ -70,10 +72,45 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
     }, [rawOfflineProxies, sortBy]);
     final sortedOfflineProxies = useMemoized(
       () => allOfflineOutbounds.where(matchesFilters).toList(growable: false),
-      [allOfflineOutbounds, selectedRegion.value, searchQuery],
+      [allOfflineOutbounds, selectedRegion.value, searchQuery, autoCheckIp],
     );
 
     final liveGroup = proxies.valueOrNull;
+    final availableForRegions = liveGroup?.items ?? allOfflineOutbounds;
+    useEffect(() {
+      final activeCode = selectedRegion.value;
+      if (activeCode != null &&
+          availableForRegions.isNotEmpty &&
+          !availableForRegions.any((p) => resolveProxyRegionCode(p, allowIpInfo: autoCheckIp) == activeCode)) {
+        selectedRegion.value = null;
+      }
+      return null;
+    }, [availableForRegions, selectedRegion.value, autoCheckIp]);
+
+    final hasActiveFilters = selectedRegion.value != null || searchQuery.trim().isNotEmpty;
+    Widget buildFilteredEmptyState() => Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(t.pages.proxies.empty, textAlign: TextAlign.center),
+            if (hasActiveFilters) ...[
+              const Gap(12),
+              TextButton.icon(
+                key: const ValueKey('proxies_clear_filters_button'),
+                icon: const Icon(Icons.filter_alt_off_rounded, size: 18),
+                label: Text(t.pages.proxies.clearSearch),
+                onPressed: () {
+                  selectedRegion.value = null;
+                  searchController.clear();
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
     final isConnected = liveGroup != null;
     final isConnecting =
         !isConnected &&
@@ -131,6 +168,9 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
               ),
             );
           }
+          if (sortedOfflineProxies.isEmpty) {
+            return buildFilteredEmptyState();
+          }
 
           return LayoutBuilder(
             builder: (context, constraints) {
@@ -177,13 +217,19 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
     Widget buildLiveBody(OutboundGroup group) {
       final inUse = group.items.where((e) => !e.resting && matchesFilters(e)).toList();
       final resting = group.items.where((e) => e.resting && matchesFilters(e)).toList();
+      final totalAwakeListed = group.items
+          .where((e) => !e.resting && e.tag != lowestGroupTag && e.tag != balanceGroupTag)
+          .length;
+
+      if (inUse.isEmpty && resting.isEmpty && group.items.isNotEmpty && hasActiveFilters) {
+        return buildFilteredEmptyState();
+      }
 
       return LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
           // columns wide enough for a proxy's name: two on a usual window, more only when wider
           final crossAxisCount = PlatformUtils.isMobile && width < 600 ? 1 : max(1, (width / 420).floor());
-          final listed = inUse.where((e) => e.tag != lowestGroupTag && e.tag != balanceGroupTag).length;
 
           Widget grid(List<OutboundInfo> items) => SliverGrid.builder(
             itemCount: items.length,
@@ -208,7 +254,7 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
 
           // a big profile: how many of its proxies run, and what changes it
           final keepTop = SliverToBoxAdapter(
-            child: KeepTopFooter(listed: listed, picking: group.keepTopPicking, proxies: group.items),
+            child: KeepTopFooter(listed: totalAwakeListed, picking: group.keepTopPicking, proxies: group.items),
           );
 
           return CustomScrollView(
@@ -343,7 +389,8 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
                     ),
                     const Gap(12),
                     FloatingActionButton(
-                      onPressed: () async => await ref.read(proxiesOverviewNotifierProvider.notifier).urlTest("select"),
+                      onPressed: () async =>
+                          await ref.read(proxiesOverviewNotifierProvider.notifier).urlTest(liveGroup.tag),
                       tooltip: t.pages.proxies.testDelay,
                       child: const Icon(Icons.bolt_rounded),
                     ),

@@ -99,28 +99,28 @@ prepare:
 	@echo    make ios-prepare
 
 common-prepare:  get gen translate
-windows-prepare: common-prepare windows-libs
-	
-ios-prepare: common-prepare ios-libs 
-	cd ios; pod repo update; pod install;echo "done ios prepare"
-	
-macos-prepare: common-prepare macos-libs
-linux-prepare: common-prepare linux-amd64-libs
+windows-prepare: common-prepare windows-libs rust-windows
+
+ios-prepare: common-prepare ios-libs rust-ios
+	cd ios; pod repo update; pod install; echo "done ios prepare"
+
+macos-prepare: common-prepare macos-libs rust-macos
+linux-prepare: common-prepare linux-amd64-libs rust-linux-amd64
 
 
-linux-amd64-prepare: common-prepare linux-amd64-libs
-linux-arm64-prepare: common-prepare linux-arm64-libs
-linux-amd64-musl-prepare: common-prepare linux-amd64-musl-libs
-linux-arm64-musl-prepare: common-prepare linux-arm64-musl-libs
+linux-amd64-prepare: common-prepare linux-amd64-libs rust-linux-amd64
+linux-arm64-prepare: common-prepare linux-arm64-libs rust-linux-arm64
+linux-amd64-musl-prepare: common-prepare linux-amd64-musl-libs rust-linux-amd64-musl
+linux-arm64-musl-prepare: common-prepare linux-arm64-musl-libs rust-linux-arm64-musl
 
 
-linux-appimage-prepare:linux-prepare
-linux-rpm-prepare:linux-prepare
-linux-deb-prepare:linux-prepare
+linux-appimage-prepare: linux-prepare
+linux-rpm-prepare: linux-prepare
+linux-deb-prepare: linux-prepare
 
-android-prepare:common-prepare android-libs	
-android-apk-prepare:android-prepare
-android-aab-prepare:android-prepare
+android-prepare: common-prepare android-libs rust-android
+android-apk-prepare: android-prepare
+android-aab-prepare: android-prepare
 
 .PHONY: ensure-core-submodule
 ensure-core-submodule:
@@ -178,31 +178,20 @@ protos: generate_go_protoc generate_kotlin_protos generate_dart_protoc
 	
 
 macos-install-deps:
-	brew install create-dmg tree 
-	npm install -g appdmg
+	brew install create-dmg tree
 	dart pub global activate fastforge
 macos-appstore-install-deps: macos-install-deps
 
-ios-install-deps: 
+ios-install-deps:
 	if [ "$(flutter)" = "true" ]; then \
-		curl -L -o ~/Downloads/flutter_macos_3.19.3-stable.zip https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_3.22.3-stable.zip; \
+		curl -fL -o ~/Downloads/flutter_macos_$(REQUIRED_VER)-stable.zip "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_$(REQUIRED_VER)-stable.zip"; \
 		mkdir -p ~/develop; \
-		cd ~/develop; \
-		unzip ~/Downloads/flutter_macos_3.22.3-stable.zip; \
+		unzip -q -o ~/Downloads/flutter_macos_$(REQUIRED_VER)-stable.zip -d ~/develop; \
 		export PATH="$$PATH:$$HOME/develop/flutter/bin"; \
-		echo 'export PATH="$$PATH:$$HOME/develop/flutter/bin"' >> ~/.zshrc; \
-		export PATH="$PATH:$HOME/develop/flutter/bin"; \
-		echo 'export PATH="$PATH:$HOME/develop/flutter/bin"' >> ~/.zshrc; \
-		curl -sSL https://rvm.io/mpapis.asc | gpg --import -; \
-		curl -sSL https://rvm.io/pkuczynski.asc | gpg --import -; \
-		curl -sSL https://get.rvm.io | bash -s stable; \
-		brew install openssl@1.1; \
-		PKG_CONFIG_PATH=$(brew --prefix openssl@1.1)/lib/pkgconfig rvm install 2.7.5; \
-		sudo gem install cocoapods -V; \
+		grep -qs 'develop/flutter/bin' ~/.zshrc || echo 'export PATH="$$PATH:$$HOME/develop/flutter/bin"' >> ~/.zshrc; \
 	fi
-	brew install create-dmg tree 
-	npm install -g appdmg
-	
+	command -v pod >/dev/null 2>&1 || brew install cocoapods
+	brew install create-dmg tree
 	dart pub global activate fastforge
 	
 
@@ -224,9 +213,12 @@ linux-install-deps:
 	@$(BLUE)Installing Debian/Ubuntu dependencies...$(DONE)
 	sudo apt-get update -y
 	sudo apt-get install -y $(LINUX_DEPS)
-#	loading fuce kernel module
-	@$(BLUE)Loading fuce kernel module$(DONE)
+#	loading fuse kernel module
+	@$(BLUE)Loading fuse kernel module$(DONE)
 	sudo modprobe fuse
+	if ! command -v cargo >/dev/null 2>&1 && [ ! -x "$$HOME/.cargo/bin/cargo" ]; then \
+		curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; \
+	fi
 # 	tools for appimage
 	@$(BLUE)Installing appimagetool$(DONE)
 	if [ "$$(uname -m)" = "aarch64" ]; then \
@@ -505,7 +497,7 @@ linux-docker-release:
 	@$(GREEN)Successful. Output is in 'dist_docker' folder.$(DONE)
 
 macos-release:
-	fastforge package --platform macos --targets dmg,pkg $(DISTRIBUTOR_ARGS)
+	bash macos/scripts/dist.sh $(if $(filter true,$(MACOS_DEVELOPER_ID)),ci,unsigned) $(DISTRIBUTOR_ARGS)
 
 ios-release: #not tested
 	fastforge package --platform ios --targets ipa --build-export-options-plist  ios/exportOptions.plist $(DISTRIBUTOR_ARGS)
@@ -556,11 +548,14 @@ get-geo-assets:
 	# curl -L https://github.com/SagerNet/sing-geosite/releases/latest/download/geosite.db -o $(GEO_ASSETS_DIR)/geosite.db
 
 build-headers: ensure-core-submodule
-	make -C $(CORE_DIR) -f Makefile headers && mv $(BINDIR)/$(CORE_NAME)-headers.h $(BINDIR)/hiddify-core.h
+	make -C $(CORE_DIR) -f Makefile headers
+	test -f $(BINDIR)/desktop.h
 
 build-android-libs: ensure-core-submodule
-	make -C $(CORE_DIR) -f Makefile android 
-	cp -f $(BINDIR)/$(LIB_NAME).aar $(ANDROID_OUT)/
+	make -C $(CORE_DIR) -f Makefile rust-lib-android
+	@if [ -f "$(BINDIR)/$(LIB_NAME).aar" ]; then \
+		mkdir -p "$(ANDROID_OUT)" && cp -f "$(BINDIR)/$(LIB_NAME).aar" "$(ANDROID_OUT)/"; \
+	fi
 
 build-windows-libs: ensure-core-submodule
 	make -C $(CORE_DIR) -f Makefile windows-amd64
@@ -609,22 +604,37 @@ build-ios-libs: ensure-core-submodule
 	cp -R $(BINDIR)/HiddifyCore.xcframework $(IOS_OUT)/HiddifyCore.xcframework
 
 rust-test:
-	./scripts/build_rust.sh test
+	bash ./scripts/build_rust.sh test
 
 rust-host:
-	./scripts/build_rust.sh host
+	bash ./scripts/build_rust.sh host
 
 rust-ios:
-	./scripts/build_rust.sh ios
+	bash ./scripts/build_rust.sh ios
 
 rust-macos:
-	./scripts/build_rust.sh macos
+	bash ./scripts/build_rust.sh macos
 
 rust-android:
-	./scripts/build_rust.sh android
+	bash ./scripts/build_rust.sh android
 
 rust-linux:
-	./scripts/build_rust.sh linux
+	bash ./scripts/build_rust.sh linux
+
+rust-linux-amd64:
+	LINUX_RUST_TARGET=x86_64-unknown-linux-gnu bash ./scripts/build_rust.sh linux x86_64-unknown-linux-gnu
+
+rust-linux-arm64:
+	LINUX_RUST_TARGET=aarch64-unknown-linux-gnu bash ./scripts/build_rust.sh linux aarch64-unknown-linux-gnu
+
+rust-linux-amd64-musl:
+	LINUX_RUST_TARGET=x86_64-unknown-linux-musl bash ./scripts/build_rust.sh linux x86_64-unknown-linux-musl
+
+rust-linux-arm64-musl:
+	LINUX_RUST_TARGET=aarch64-unknown-linux-musl bash ./scripts/build_rust.sh linux aarch64-unknown-linux-musl
+
+rust-windows:
+	bash ./scripts/build_rust.sh windows
 
 release: # Create a new tag for release.
 	@CORE_VERSION=$(core.version) bash -c ".github/change_version.sh "

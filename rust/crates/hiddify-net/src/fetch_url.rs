@@ -179,6 +179,7 @@ pub fn fetch_url_with_auth(
     let deadline = Instant::now() + timeout;
     let tls_config = build_tls_config(custom_roots)?;
 
+    let initial_scheme = initial.scheme().to_string();
     let initial_host = initial.host_str().map(str::to_ascii_lowercase);
     let initial_port = initial.port_or_known_default();
     let mut current_url = initial;
@@ -186,19 +187,17 @@ pub fn fetch_url_with_auth(
         if is_cancelled(cancel_task_id) {
             return Err("cancelled".to_string());
         }
-        let same_origin = current_url.host_str().map(str::to_ascii_lowercase) == initial_host
+        let same_origin = current_url.scheme() == initial_scheme
+            && current_url.host_str().map(str::to_ascii_lowercase) == initial_host
             && current_url.port_or_known_default() == initial_port;
         let hop_auth = if same_origin { authorization } else { None };
-        match round_trip_with_proxy(
-            &current_url,
-            &req.user_agent,
-            hop_auth,
+        let ctx = HopContext {
+            user_agent: &req.user_agent,
+            authorization: hop_auth,
             deadline,
-            &tls_config,
-            proxy,
-            fallback_direct,
             cancel_task_id,
-        ) {
+        };
+        match round_trip_with_proxy(&current_url, &ctx, &tls_config, proxy, fallback_direct) {
             Ok((status_code, headers, body)) => {
                 if is_cancelled(cancel_task_id) {
                     return Err("cancelled".to_string());
@@ -297,21 +296,26 @@ fn dial_tcp(addrs: &[SocketAddr], deadline: Instant) -> Result<TcpStream, StageE
     })))
 }
 
+#[derive(Clone, Copy)]
+struct HopContext<'a> {
+    user_agent: &'a str,
+    authorization: Option<&'a str>,
+    deadline: Instant,
+    cancel_task_id: u64,
+}
+
 fn round_trip_with_proxy(
     url: &Url,
-    user_agent: &str,
-    authorization: Option<&str>,
-    deadline: Instant,
+    ctx: &HopContext<'_>,
     tls_config: &Arc<ClientConfig>,
     proxy: Option<&LocalHttpProxySpec>,
     fallback_direct: bool,
-    cancel_task_id: u64,
 ) -> Result<(i32, Vec<FetchHttpHeader>, Vec<u8>), StageError> {
-    if is_cancelled(cancel_task_id) {
+    if is_cancelled(ctx.cancel_task_id) {
         return Err(StageError::Cancelled);
     }
     if let Some(p) = proxy.filter(|p| p.is_enabled()) {
-        match round_trip_via_http_proxy(url, user_agent, authorization, deadline, tls_config, p, cancel_task_id) {
+        match round_trip_via_http_proxy(url, ctx, tls_config, p) {
             Ok(res) => return Ok(res),
             Err(StageError::Cancelled) => return Err(StageError::Cancelled),
             Err(_proxy_err) if fallback_direct => {
@@ -320,17 +324,14 @@ fn round_trip_with_proxy(
             Err(e) => return Err(e),
         }
     }
-    round_trip_once(url, user_agent, authorization, deadline, tls_config, cancel_task_id)
+    round_trip_once(url, ctx, tls_config)
 }
 
 fn round_trip_via_http_proxy(
     url: &Url,
-    user_agent: &str,
-    authorization: Option<&str>,
-    deadline: Instant,
+    ctx: &HopContext<'_>,
     tls_config: &Arc<ClientConfig>,
     proxy: &LocalHttpProxySpec,
-    cancel_task_id: u64,
 ) -> Result<(i32, Vec<FetchHttpHeader>, Vec<u8>), StageError> {
     let host = url
         .host_str()
@@ -355,45 +356,30 @@ fn round_trip_via_http_proxy(
     };
 
     if url.scheme() == "https" {
-        let tcp = dial_http_proxy_connect(proxy, host, port, user_agent, deadline)
+        let tcp = dial_http_proxy_connect(proxy, host, port, ctx.user_agent, ctx.deadline)
             .map_err(StageError::Dial)?;
-        return finish_tls_round_trip(
-            tcp,
-            host,
-            &authority,
-            &path_and_query,
-            user_agent,
-            authorization,
-            deadline,
-            tls_config,
-            cancel_task_id,
-        );
+        return finish_tls_round_trip(tcp, host, &authority, &path_and_query, ctx, tls_config);
     }
 
     // Plain HTTP via HTTP proxy: send full absolute-form request target + optional Proxy-Authorization
-    let mut tcp = crate::proxy_dial::connect_tcp_with_deadline("127.0.0.1", proxy.port, deadline)
-        .map_err(StageError::Dial)?;
+    let mut tcp =
+        crate::proxy_dial::connect_tcp_with_deadline("127.0.0.1", proxy.port, ctx.deadline)
+            .map_err(StageError::Dial)?;
     exchange_http11_ext(
         &mut tcp,
         &authority,
         url.as_str(),
-        user_agent,
-        authorization,
+        ctx,
         proxy.proxy_authorization_header().as_deref(),
-        deadline,
-        cancel_task_id,
     )
 }
 
 fn round_trip_once(
     url: &Url,
-    user_agent: &str,
-    authorization: Option<&str>,
-    deadline: Instant,
+    ctx: &HopContext<'_>,
     tls_config: &Arc<ClientConfig>,
-    cancel_task_id: u64,
 ) -> Result<(i32, Vec<FetchHttpHeader>, Vec<u8>), StageError> {
-    if is_cancelled(cancel_task_id) {
+    if is_cancelled(ctx.cancel_task_id) {
         return Err(StageError::Cancelled);
     }
     let host = url
@@ -419,35 +405,16 @@ fn round_trip_once(
     };
 
     let addrs = resolve_host_addrs(host, port)?;
-    if is_cancelled(cancel_task_id) {
+    if is_cancelled(ctx.cancel_task_id) {
         return Err(StageError::Cancelled);
     }
-    let mut tcp = dial_tcp(&addrs, deadline)?;
+    let mut tcp = dial_tcp(&addrs, ctx.deadline)?;
 
     if url.scheme() == "https" {
-        return finish_tls_round_trip(
-            tcp,
-            host,
-            &authority,
-            &path_and_query,
-            user_agent,
-            authorization,
-            deadline,
-            tls_config,
-            cancel_task_id,
-        );
+        return finish_tls_round_trip(tcp, host, &authority, &path_and_query, ctx, tls_config);
     }
 
-    exchange_http11_ext(
-        &mut tcp,
-        &authority,
-        &path_and_query,
-        user_agent,
-        authorization,
-        None,
-        deadline,
-        cancel_task_id,
-    )
+    exchange_http11_ext(&mut tcp, &authority, &path_and_query, ctx, None)
 }
 
 fn finish_tls_round_trip(
@@ -455,11 +422,8 @@ fn finish_tls_round_trip(
     host: &str,
     authority: &str,
     path_and_query: &str,
-    user_agent: &str,
-    authorization: Option<&str>,
-    deadline: Instant,
+    ctx: &HopContext<'_>,
     tls_config: &Arc<ClientConfig>,
-    cancel_task_id: u64,
 ) -> Result<(i32, Vec<FetchHttpHeader>, Vec<u8>), StageError> {
     let clean_host = host.trim_start_matches('[').trim_end_matches(']');
     let server_name = ServerName::try_from(clean_host.to_string())
@@ -468,10 +432,10 @@ fn finish_tls_round_trip(
         .map_err(|e| StageError::TlsHandshake(format!("tls handshake: {e}")))?;
 
     while conn.is_handshaking() {
-        if is_cancelled(cancel_task_id) {
+        if is_cancelled(ctx.cancel_task_id) {
             return Err(StageError::Cancelled);
         }
-        let rem = remaining_timeout(deadline)?;
+        let rem = remaining_timeout(ctx.deadline)?;
         let _ = tcp.set_read_timeout(Some(rem));
         let _ = tcp.set_write_timeout(Some(rem));
         match conn.complete_io(&mut tcp) {
@@ -493,21 +457,12 @@ fn finish_tls_round_trip(
             "https",
             authority,
             path_and_query,
-            user_agent,
-            authorization,
-            deadline,
+            ctx.user_agent,
+            ctx.authorization,
+            ctx.deadline,
         );
     }
-    exchange_http11_ext(
-        &mut tls_stream,
-        authority,
-        path_and_query,
-        user_agent,
-        authorization,
-        None,
-        deadline,
-        cancel_task_id,
-    )
+    exchange_http11_ext(&mut tls_stream, authority, path_and_query, ctx, None)
 }
 
 fn map_stream_io_error(err: io::Error, in_handshake: bool) -> StageError {
@@ -542,23 +497,20 @@ fn exchange_http11_ext<S: Read + Write>(
     stream: &mut S,
     authority: &str,
     request_target: &str,
-    user_agent: &str,
-    authorization: Option<&str>,
+    ctx: &HopContext<'_>,
     proxy_auth: Option<&str>,
-    deadline: Instant,
-    cancel_task_id: u64,
 ) -> Result<(i32, Vec<FetchHttpHeader>, Vec<u8>), StageError> {
-    if is_cancelled(cancel_task_id) {
+    if is_cancelled(ctx.cancel_task_id) {
         return Err(StageError::Cancelled);
     }
-    let _ = remaining_timeout(deadline)?;
+    let _ = remaining_timeout(ctx.deadline)?;
     let mut req_buf = String::with_capacity(256);
     req_buf.push_str(&format!("GET {request_target} HTTP/1.1\r\n"));
     req_buf.push_str(&format!("Host: {authority}\r\n"));
-    if !user_agent.is_empty() {
-        req_buf.push_str(&format!("User-Agent: {user_agent}\r\n"));
+    if !ctx.user_agent.is_empty() {
+        req_buf.push_str(&format!("User-Agent: {}\r\n", ctx.user_agent));
     }
-    if let Some(auth) = authorization {
+    if let Some(auth) = ctx.authorization {
         req_buf.push_str(&format!("Authorization: {auth}\r\n"));
     }
     if let Some(auth) = proxy_auth {
@@ -602,7 +554,7 @@ fn exchange_http11_ext<S: Read + Write>(
     let mut is_gzip = false;
 
     loop {
-        let _ = remaining_timeout(deadline)?;
+        let _ = remaining_timeout(ctx.deadline)?;
         let mut line = String::new();
         let read = reader
             .read_line(&mut line)
@@ -625,7 +577,7 @@ fn exchange_http11_ext<S: Read + Write>(
     }
 
     let raw_body = if is_chunked {
-        read_chunked_body(&mut reader, deadline)?
+        read_chunked_body(&mut reader, ctx.deadline)?
     } else if let Some(len) = content_length {
         if len > FETCH_URL_BODY_MAX + 1 {
             return Ok((status_code, headers, vec![0u8; FETCH_URL_BODY_MAX + 1]));
@@ -702,7 +654,7 @@ fn finalize_body_and_headers(
         decoder
             .take((FETCH_URL_BODY_MAX + 1) as u64)
             .read_to_end(&mut decompressed)
-            .map_err(|e| StageError::HttpIo(e))?;
+            .map_err(StageError::HttpIo)?;
         headers.retain(|h| h.name != "content-encoding" && h.name != "content-length");
         return Ok((status_code, headers, decompressed));
     }

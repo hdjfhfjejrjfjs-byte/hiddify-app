@@ -245,6 +245,9 @@ impl HttpClientDownloadOutcome {
     }
 }
 
+type RetryOutcome = Result<(i32, Vec<FetchHttpHeader>, Vec<u8>), (i32, &'static str, String)>;
+
+#[allow(clippy::too_many_arguments)]
 fn execute_with_retries(
     url: &str,
     user_agent: &str,
@@ -255,7 +258,7 @@ fn execute_with_retries(
     retry: bool,
     proxy_only_mode: bool,
     cancel_task_id: u64,
-) -> Result<(i32, Vec<FetchHttpHeader>, Vec<u8>), (i32, &'static str, String)> {
+) -> RetryOutcome {
     let delays = retry_delays(retry, proxy_only_mode);
     let fetch_req = FetchUrlRequest {
         url: url.to_string(),

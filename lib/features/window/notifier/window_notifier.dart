@@ -171,11 +171,6 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
     return false;
   }
 
-  Future<bool> checkWindowVisivility(Offset windowPos, Size windowSize, {double tolerance = 10.0}) async {
-    final displays = await screenRetriever.getAllDisplays();
-    return _isRectVisibleOnDisplays(windowPos & windowSize, displays, tolerance: tolerance);
-  }
-
   Future<void> show({bool focus = true}) async {
     seeWindow(hidden: false);
     await windowManager.show();

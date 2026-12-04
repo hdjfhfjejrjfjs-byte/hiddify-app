@@ -25,6 +25,8 @@
         "**/ios/Pods/**": true,
         "**/macos/Pods/**": true,
         "**/android/.gradle/**": true,
+        "**/rust/target/**": true,
+        "**/standalone_tests/rust/target/**": true,
         "hiddify-core/**": true
     },
     "search.exclude": {
@@ -36,6 +38,8 @@
         "**/ios/Pods": true,
         "**/macos/Pods": true,
         "**/android/.gradle": true,
+        "**/rust/target": true,
+        "**/standalone_tests/rust/target": true,
         "hiddify-core": true
     },
     "search.followSymlinks": false,
@@ -48,5 +52,5 @@
     "git.repositoryScanMaxDepth": 1,
     "git.autoRepositoryDetection": "openEditors",
 
-    "dart.analysisExcludedFolders": ["hiddify-core", "build", "dist", ".dart_tool"]
+    "dart.analysisExcludedFolders": ["hiddify-core", "rust/target", "standalone_tests", "build", "dist", ".dart_tool"]
 }

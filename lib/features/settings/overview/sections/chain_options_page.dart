@@ -1,124 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
-import 'package:hiddify/core/localization/locale_preferences.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
-import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/chain/model/chain_enum.dart';
-import 'package:hiddify/features/chain/notifier/chain_profile_notifier.dart';
 import 'package:hiddify/features/chain/overview/chain_mode_icon.dart';
-import 'package:hiddify/features/profile/model/profile_entity.dart';
+import 'package:hiddify/features/chain/widget/chain_topology_card.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
-import 'package:hiddify/features/profile/overview/profiles_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/settings/widget/preference_tile.dart';
 import 'package:hiddify/features/settings/widget/warp_hop_options.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-
-class _ChainCopy {
-  const _ChainCopy({
-    required this.topologyTitle,
-    required this.appNode,
-    required this.mainNodeTitle,
-    required this.targetWeb,
-    required this.finalExitBadge,
-    required this.hop1Badge,
-    required this.hop2Badge,
-    required this.directTitle,
-    required this.directSubtitle,
-    required this.directExplain,
-    required this.unblockerTitle,
-    required this.unblockerSubtitle,
-    required this.unblockerExplain,
-    required this.extraTitle,
-    required this.extraSubtitle,
-    required this.extraExplain,
-    required this.modeSectionTitle,
-    required this.engineSectionTitle,
-    required this.paramsSectionTitle,
-    required this.warpDesc,
-    required this.psiphonDesc,
-    required this.profileDesc,
-  });
-
-  final String topologyTitle;
-  final String appNode;
-  final String mainNodeTitle;
-  final String targetWeb;
-  final String finalExitBadge;
-  final String hop1Badge;
-  final String hop2Badge;
-  final String directTitle;
-  final String directSubtitle;
-  final String directExplain;
-  final String unblockerTitle;
-  final String unblockerSubtitle;
-  final String unblockerExplain;
-  final String extraTitle;
-  final String extraSubtitle;
-  final String extraExplain;
-  final String modeSectionTitle;
-  final String engineSectionTitle;
-  final String paramsSectionTitle;
-  final String warpDesc;
-  final String psiphonDesc;
-  final String profileDesc;
-
-  factory _ChainCopy.of(Translations t, String langCode) {
-    final c = t.pages.settings.chain;
-    if (langCode.startsWith('zh')) {
-      return const _ChainCopy(
-        topologyTitle: '实时流量拓扑路径',
-        appNode: '本机应用',
-        mainNodeTitle: '主代理节点',
-        targetWeb: '目标网站',
-        finalExitBadge: '最终出口 IP',
-        hop1Badge: '第 1 跳 · 前置穿墙',
-        hop2Badge: '第 2 跳 · 安全落地',
-        directTitle: '标准直连（关闭链式）',
-        directSubtitle: '仅走当前主节点，延迟最低、速度最快',
-        directExplain: '流量直接经由当前订阅节点访问目标网站，不经过额外中转跳板。',
-        unblockerTitle: '前置破封锁（解锁器）',
-        unblockerSubtitle: '主节点被封连不上时，借前置跳板突破封锁',
-        unblockerExplain: '先连前置跳板绕过本地网络封锁，再在隧道内拨通你的主节点；目标网站看到的仍是「主节点」的出口 IP（适合自建或独享节点被墙时救活）。',
-        extraTitle: '后置隐私落地（额外安全）',
-        extraSubtitle: '防不可信节点窥探流量，并更换最终出口 IP',
-        extraExplain: '先连主节点过墙，再套一层加密安全落地；主节点无法看到你访问的内容，目标网站看到的是「安全落地」的新出口 IP（适合公共/机场节点隐私保护）。',
-        modeSectionTitle: '工作模式',
-        engineSectionTitle: '选择链式跳板服务',
-        paramsSectionTitle: '跳板参数配置',
-        warpDesc: 'Cloudflare 高速 WireGuard / MASQUE 隧道',
-        psiphonDesc: '强抗封锁混淆网络，支持指定多国区域',
-        profileDesc: '串联另一份已导入的订阅作为前置或落地节点',
-      );
-    }
-    return _ChainCopy(
-      topologyTitle: c.title,
-      appNode: c.levels.app.title,
-      mainNodeTitle: c.levels.mainProfile.title,
-      targetWeb: 'Internet',
-      finalExitBadge: c.finalIp,
-      hop1Badge: 'Hop 1 · Entry',
-      hop2Badge: 'Hop 2 · Exit',
-      directTitle: c.quick.off,
-      directSubtitle: 'Single-hop via main proxy for lowest latency',
-      directExplain: 'Traffic travels directly through your active proxy profile to destination websites.',
-      unblockerTitle: c.quick.unblocker.title,
-      unblockerSubtitle: c.quick.unblocker.subtitle,
-      unblockerExplain: '${c.quick.unblocker.mayConnect}. ${c.quick.unblocker.personalOnly}.',
-      extraTitle: c.quick.extraSecurity.title,
-      extraSubtitle: c.quick.extraSecurity.subtitle,
-      extraExplain: '${c.quick.extraSecurity.notTracked}. ${c.quick.extraSecurity.forPublic}.',
-      modeSectionTitle: c.title,
-      engineSectionTitle: c.subtitle,
-      paramsSectionTitle: t.pages.settings.title,
-      warpDesc: 'Cloudflare WireGuard / MASQUE tunnel',
-      psiphonDesc: 'Censorship-resistant network with region selection',
-      profileDesc: 'Chain another imported profile as proxy hop',
-    );
-  }
-}
 
 class ChainOptionsPage extends HookConsumerWidget {
   const ChainOptionsPage({super.key, this.embedded = false});
@@ -128,11 +20,9 @@ class ChainOptionsPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
-    final langCode = ref.watch(localePreferencesProvider).flutterLocale.languageCode;
-    final copy = _ChainCopy.of(t, langCode);
+    final copy = t.pages.settings.chain.overview;
     final reduceAnimations = ref.watch(Preferences.reduceAnimations);
 
-    final profiles = ref.watch(profilesNotifierProvider).value ?? [];
     final chainStatus = ref.watch(ConfigOptions.chainStatus);
     final extraMode = ref.watch(ConfigOptions.extraSecurityMode);
     final unblockerMode = ref.watch(ConfigOptions.unblockerMode);
@@ -148,7 +38,6 @@ class ChainOptionsPage extends HookConsumerWidget {
         : activeChainType.colors(activeEngine);
 
     final animDuration = Duration(milliseconds: reduceAnimations ? 80 : 240);
-
     final isCompactMobile = MediaQuery.sizeOf(context).width < 600;
 
     final content = Align(
@@ -160,9 +49,9 @@ class ChainOptionsPage extends HookConsumerWidget {
               ? const EdgeInsets.fromLTRB(16, 14, 16, 28)
               : const EdgeInsets.fromLTRB(20, 16, 20, 32),
           children: [
-            // 1. Visual Live Packet-Flow Topology Card (100% scientifically accurate packet order!)
-            _ChainTopologyHeroCard(
-              copy: copy,
+            // 1. Visual Live Packet-Flow Topology Card
+            ChainTopologyHeroCard(
+              t: t,
               chainStatus: chainStatus,
               activeEngine: activeEngine,
               activeEngineLabel: activeEngine.present(t),
@@ -171,18 +60,18 @@ class ChainOptionsPage extends HookConsumerWidget {
             ),
             const Gap(20),
 
-            // 2. Section: Working Mode (3 clean mutually-exclusive cards, zero duplicate dropdowns!)
+            // 2. Section: Working Mode
             _SectionHeader(title: copy.modeSectionTitle),
             const Gap(10),
             _ChainModeSelectorGrid(
-              copy: copy,
+              t: t,
               selected: chainStatus,
               extraMode: extraMode,
               unblockerMode: unblockerMode,
               onSelect: (next) => ref.read(ConfigOptions.chainStatus.notifier).update(next),
             ),
 
-            // 3. Progressive Disclosure: Hop Engine & Parameters ONLY when Chain is enabled!
+            // 3. Progressive Disclosure: Hop Engine & Parameters ONLY when Chain is enabled
             AnimatedSize(
               duration: animDuration,
               curve: Curves.easeOutCubic,
@@ -201,7 +90,6 @@ class ChainOptionsPage extends HookConsumerWidget {
                           ),
                           const Gap(10),
                           _HopEngineSelectorRow(
-                            copy: copy,
                             t: t,
                             selectedEngine: activeEngine,
                             accentColor: accentMain,
@@ -222,8 +110,6 @@ class ChainOptionsPage extends HookConsumerWidget {
                             key: ValueKey('${chainStatus.name}_${activeEngine.name}'),
                             isExtra: isExtra,
                             engine: activeEngine,
-                            profiles: profiles,
-                            activeProfileId: activeProfile?.id,
                           ),
                         ],
                       ),
@@ -289,326 +175,16 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-/// Visual left-to-right packet pipeline showing exact hop order, roles, and final exit IP owner.
-class _ChainTopologyHeroCard extends StatelessWidget {
-  const _ChainTopologyHeroCard({
-    required this.copy,
-    required this.chainStatus,
-    required this.activeEngine,
-    required this.activeEngineLabel,
-    required this.activeProfileName,
-    required this.accentColor,
-  });
-
-  final _ChainCopy copy;
-  final ChainStatus chainStatus;
-  final ChainMode activeEngine;
-  final String activeEngineLabel;
-  final String activeProfileName;
-  final Color accentColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final green = AppSemanticColors.of(context).success;
-
-    final isUnblocker = chainStatus.isUnblocker();
-    final isExtra = chainStatus.isExtraSecurity();
-
-    final explainText = switch (chainStatus) {
-      ChainStatus.off => copy.directExplain,
-      ChainStatus.unblocker => copy.unblockerExplain,
-      ChainStatus.extraSecurity => copy.extraExplain,
-    };
-
-    // Build ordered pipeline nodes in TRUE network packet order!
-    final nodes = <_TopologyNodeSpec>[
-      _TopologyNodeSpec(
-        keyId: 'app',
-        icon: Icons.devices_rounded,
-        title: copy.appNode,
-        subtitle: null,
-        color: scheme.onSurfaceVariant,
-        highlighted: false,
-        isFinalExit: false,
-      ),
-      if (isUnblocker)
-        _TopologyNodeSpec(
-          keyId: 'unblocker_hop',
-          icon: Icons.lock_open_rounded,
-          modeIcon: activeEngine,
-          title: activeEngineLabel,
-          subtitle: copy.hop1Badge,
-          color: accentColor,
-          highlighted: true,
-          isFinalExit: false,
-        ),
-      _TopologyNodeSpec(
-        keyId: 'main_proxy',
-        icon: Icons.dns_rounded,
-        title: activeProfileName,
-        subtitle: copy.mainNodeTitle,
-        color: scheme.primary,
-        highlighted: true,
-        isFinalExit: !isExtra,
-      ),
-      if (isExtra)
-        _TopologyNodeSpec(
-          keyId: 'extra_hop',
-          icon: Icons.verified_user_rounded,
-          modeIcon: activeEngine,
-          title: activeEngineLabel,
-          subtitle: copy.hop2Badge,
-          color: accentColor,
-          highlighted: true,
-          isFinalExit: true,
-        ),
-      _TopologyNodeSpec(
-        keyId: 'internet',
-        icon: Icons.public_rounded,
-        title: copy.targetWeb,
-        subtitle: null,
-        color: green,
-        highlighted: false,
-        isFinalExit: false,
-      ),
-    ];
-
-    return Container(
-      key: const ValueKey('chain_topology_hero_card'),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: chainStatus == ChainStatus.off
-              ? scheme.outlineVariant.withValues(alpha: 0.75)
-              : accentColor.withValues(alpha: 0.45),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.route_rounded, size: 16, color: accentColor),
-                    const Gap(6),
-                    Text(
-                      copy.topologyTitle,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-                const Gap(14),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < nodes.length; i++) ...[
-                        _TopologyNodeChip(
-                          spec: nodes[i],
-                          finalExitLabel: copy.finalExitBadge,
-                        ),
-                        if (i < nodes.length - 1)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            child: Icon(
-                              Icons.arrow_forward_rounded,
-                              size: 16,
-                              color: nodes[i + 1].highlighted
-                                  ? nodes[i + 1].color
-                                  : scheme.onSurfaceVariant.withValues(alpha: 0.65),
-                            ),
-                          ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainer.withValues(alpha: 0.7),
-              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(15)),
-              border: Border(
-                top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
-              ),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Icon(
-                    Icons.info_outline_rounded,
-                    size: 15,
-                    color: chainStatus == ChainStatus.off ? scheme.onSurfaceVariant : accentColor,
-                  ),
-                ),
-                const Gap(8),
-                Expanded(
-                  child: Text(
-                    explainText,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      height: 1.4,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TopologyNodeSpec {
-  const _TopologyNodeSpec({
-    required this.keyId,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.color,
-    required this.highlighted,
-    required this.isFinalExit,
-    this.modeIcon,
-  });
-
-  final String keyId;
-  final IconData icon;
-  final ChainMode? modeIcon;
-  final String title;
-  final String? subtitle;
-  final Color color;
-  final bool highlighted;
-  final bool isFinalExit;
-}
-
-class _TopologyNodeChip extends StatelessWidget {
-  const _TopologyNodeChip({
-    required this.spec,
-    required this.finalExitLabel,
-  });
-
-  final _TopologyNodeSpec spec;
-  final String finalExitLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final green = AppSemanticColors.of(context).success;
-
-    final bg = spec.highlighted
-        ? spec.color.withValues(alpha: 0.12)
-        : scheme.surfaceContainerHighest.withValues(alpha: 0.65);
-    final border = spec.highlighted
-        ? spec.color.withValues(alpha: 0.45)
-        : scheme.outlineVariant.withValues(alpha: 0.65);
-
-    return Container(
-      key: ValueKey('topology_node_${spec.keyId}'),
-      constraints: const BoxConstraints(minHeight: 52, maxWidth: 210),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 30,
-            height: 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: spec.highlighted ? spec.color.withValues(alpha: 0.18) : scheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: spec.modeIcon != null
-                ? ChainModeIcon(mode: spec.modeIcon!, size: 17)
-                : Icon(spec.icon, size: 16, color: spec.highlighted ? spec.color : scheme.onSurfaceVariant),
-          ),
-          const Gap(9),
-          Flexible(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (spec.subtitle != null)
-                  Text(
-                    spec.subtitle!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 10.5,
-                      color: spec.highlighted ? spec.color : scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                Text(
-                  spec.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: spec.highlighted ? FontWeight.w700 : FontWeight.w500,
-                    color: scheme.onSurface,
-                  ),
-                ),
-                if (spec.isFinalExit) ...[
-                  const Gap(2),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(color: green, shape: BoxShape.circle),
-                      ),
-                      const Gap(4),
-                      Text(
-                        finalExitLabel,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: 10.5,
-                          color: green,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _ChainModeSelectorGrid extends StatelessWidget {
   const _ChainModeSelectorGrid({
-    required this.copy,
+    required this.t,
     required this.selected,
     required this.extraMode,
     required this.unblockerMode,
     required this.onSelect,
   });
 
-  final _ChainCopy copy;
+  final Translations t;
   final ChainStatus selected;
   final ChainMode extraMode;
   final ChainMode unblockerMode;
@@ -617,6 +193,7 @@ class _ChainModeSelectorGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final copy = t.pages.settings.chain.overview;
     final (unblockerColor, _) = ChainType.unblocker.colors(unblockerMode);
     final (extraColor, _) = ChainType.extraSecurity.colors(extraMode);
 
@@ -887,14 +464,12 @@ class _ModeCardItem extends StatelessWidget {
 
 class _HopEngineSelectorRow extends StatelessWidget {
   const _HopEngineSelectorRow({
-    required this.copy,
     required this.t,
     required this.selectedEngine,
     required this.accentColor,
     required this.onSelect,
   });
 
-  final _ChainCopy copy;
   final Translations t;
   final ChainMode selectedEngine;
   final Color accentColor;
@@ -904,11 +479,12 @@ class _HopEngineSelectorRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final copy = t.pages.settings.chain.overview;
 
     String engineDesc(ChainMode m) => switch (m) {
       ChainMode.warp => copy.warpDesc,
       ChainMode.psiphon => copy.psiphonDesc,
-      ChainMode.profile => copy.profileDesc,
+      ChainMode.profile => t.pages.settings.chain.profile.selectProfile,
     };
 
     Widget buildEngineTile(ChainMode mode, {required bool compactVertical}) {
@@ -1068,22 +644,15 @@ class _HopParametersCard extends ConsumerWidget {
     super.key,
     required this.isExtra,
     required this.engine,
-    required this.profiles,
-    required this.activeProfileId,
   });
 
   final bool isExtra;
   final ChainMode engine;
-  final List<ProfileEntity> profiles;
-  final String? activeProfileId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
     final scheme = Theme.of(context).colorScheme;
-    final chainType = isExtra ? ChainType.extraSecurity : ChainType.unblocker;
-    final candidateProfiles = profiles.where((p) => p.id != activeProfileId).toList();
-    final effectiveProfiles = candidateProfiles.isNotEmpty ? candidateProfiles : profiles;
 
     final children = switch (engine) {
       ChainMode.warp => <Widget>[
@@ -1128,29 +697,10 @@ class _HopParametersCard extends ConsumerWidget {
           presentValue: (value) => value.isEmpty ? t.common.notSet : value,
         ),
       ],
-      ChainMode.profile => <Widget>[
-        ChoicePreferenceWidget(
-          selected: ref.watch(chainProfileNotifierProvider(chainType)).value,
-          preferences: ref.watch(
-            (isExtra ? ConfigOptions.extraSecurityProfileId : ConfigOptions.unblockerProfileId).notifier,
-          ),
-          choices: effectiveProfiles,
-          title: t.pages.settings.chain.profile.selectProfile,
-          icon: Icons.view_list_rounded,
-          presentChoice: (value) => (value as ProfileEntity?)?.name ?? '',
-          autoUpdate: false,
-          onChanged: (val) async {
-            if (val is ProfileEntity) {
-              if (isExtra) {
-                await ref.read(ConfigOptions.extraSecurityProfileId.notifier).update(val.id);
-              } else {
-                await ref.read(ConfigOptions.unblockerProfileId.notifier).update(val.id);
-              }
-            }
-          },
-        ),
-      ],
+      ChainMode.profile => const <Widget>[],
     };
+
+    if (children.isEmpty) return const SizedBox.shrink();
 
     return Container(
       decoration: BoxDecoration(

@@ -179,7 +179,7 @@ Também precisamos de apoio financeiro para os nossos serviços. Todo o nosso tr
 
 ## 👩‍🏫 Colaboração e contato
 
-O Hiddify é um projeto mantido pela comunidade. Se quiser contribuir, leia as [diretrizes de contribuição](./CONTRIBUTING.md). Ajuda com **Flutter, Go, desenvolvimento para iOS (Swift) e para Android (Kotlin)** é especialmente bem-vinda.
+O Hiddify é um projeto mantido pela comunidade. Se quiser contribuir, leia as [diretrizes de contribuição](./CONTRIBUTING.md). Ajuda com **Flutter, Rust, desenvolvimento para iOS (Swift) e para Android (Kotlin)** é especialmente bem-vinda.
 
 <div align=center>
 <br>

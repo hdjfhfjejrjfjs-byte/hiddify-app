@@ -40,6 +40,7 @@ public class AlertsEventHandler: NSObject, FlutterPlugin, FlutterStreamHandler {
                 }
             }
             events(data)
+            VPNManager.shared.clearAlert()
         }
         return nil
     }

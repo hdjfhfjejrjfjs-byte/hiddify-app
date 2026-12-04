@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/core/widget/adaptive_menu.dart';
 import 'package:hiddify/features/chain/model/chain_enum.dart';
 import 'package:hiddify/features/chain/overview/chain_mode_icon.dart';
@@ -60,8 +61,13 @@ class ChainModeMenu extends HookConsumerWidget {
           title: t.common.configuration,
           trailingIcon: const Icon(Icons.chevron_right_rounded, size: 18),
           onTap: () {
+            final isMobile = Breakpoint(context).isMobile();
             context.pop();
-            context.goNamed('chainOptions');
+            if (isMobile) {
+              context.goNamed('chainOptions');
+            } else {
+              context.goNamed('settings', queryParameters: const {'section': 'warp'});
+            }
           },
         ),
     ];

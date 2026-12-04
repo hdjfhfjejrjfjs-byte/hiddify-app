@@ -3,21 +3,33 @@
 //! - Auto-selection per-app GFW list query (`lib/features/app_based_routing/data/auto_selection_repository.dart`)
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+#[cfg(feature = "cli-extras")]
+use std::collections::BTreeMap;
+#[cfg(feature = "cli-extras")]
 use std::io::{self, BufRead, BufReader, Read, Write};
+#[cfg(feature = "cli-extras")]
 use std::sync::Arc;
+#[cfg(feature = "cli-extras")]
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "cli-extras")]
 use flate2::read::GzDecoder;
+#[cfg(feature = "cli-extras")]
 use rustls::pki_types::ServerName;
+#[cfg(feature = "cli-extras")]
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+#[cfg(feature = "cli-extras")]
 use url::Url;
 
 use crate::cancel::is_cancelled;
-use crate::fetch_url::{fetch_url_ext, system_and_bundled_roots, FetchUrlError, FetchUrlRequest};
+#[cfg(feature = "cli-extras")]
+use crate::fetch_url::system_and_bundled_roots;
+use crate::fetch_url::{fetch_url_ext, FetchUrlError, FetchUrlRequest};
 use crate::ip_info::resolve_local_proxy;
+#[cfg(feature = "cli-extras")]
 use crate::proxy_dial::{connect_tcp_with_deadline, dial_socks5_tcp, Socks5Spec};
 
 pub const DEFAULT_AUTO_SELECTION_BASE_URL: &str =
@@ -393,6 +405,7 @@ pub fn fetch_auto_selection(req: &FetchAutoSelectionRequest) -> FetchAutoSelecti
 // Core `v2/hcommon/request/url_request.go` Direct & SOCKS5 GET/HEAD Client
 // ============================================================================
 
+#[cfg(feature = "cli-extras")]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UrlRequestSpec {
@@ -406,6 +419,7 @@ pub struct UrlRequestSpec {
     pub timeout_ms: u64,
 }
 
+#[cfg(feature = "cli-extras")]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UrlRequestResponse {
@@ -415,6 +429,10 @@ pub struct UrlRequestResponse {
     pub header: BTreeMap<String, Vec<String>>,
 }
 
+#[cfg(feature = "cli-extras")]
+type Http1ExchangeOutcome = (u16, String, BTreeMap<String, Vec<String>>, Vec<u8>);
+
+#[cfg(feature = "cli-extras")]
 fn canonical_http_header_key(name: &str) -> String {
     name.split('-')
         .map(|seg| {
@@ -433,6 +451,7 @@ fn canonical_http_header_key(name: &str) -> String {
         .join("-")
 }
 
+#[cfg(feature = "cli-extras")]
 fn read_chunked_body_h1<R: BufRead>(reader: &mut R) -> io::Result<Vec<u8>> {
     let mut out = Vec::new();
     loop {
@@ -471,11 +490,12 @@ fn read_chunked_body_h1<R: BufRead>(reader: &mut R) -> io::Result<Vec<u8>> {
     Ok(out)
 }
 
+#[cfg(feature = "cli-extras")]
 fn send_single_http1_exchange<S: Read + Write>(
     mut stream: S,
     method: &str,
     parsed: &Url,
-) -> Result<(u16, String, BTreeMap<String, Vec<String>>, Vec<u8>), String> {
+) -> Result<Http1ExchangeOutcome, String> {
     let host = parsed
         .host_str()
         .ok_or_else(|| "missing host in url".to_string())?;
@@ -602,6 +622,7 @@ fn send_single_http1_exchange<S: Read + Write>(
 }
 
 /// 100% behavioral equivalent of `hiddify-core/v2/hcommon/request/url_request.go:Send`.
+#[cfg(feature = "cli-extras")]
 pub fn send_url_request(req: &UrlRequestSpec) -> Result<UrlRequestResponse, String> {
     if req.method.is_empty() {
         return Err("empty method".to_string());

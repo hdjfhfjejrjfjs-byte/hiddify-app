@@ -149,7 +149,11 @@ class AppUpdater extends _$AppUpdater with AppLogger {
     // on Android the cache, which the installer may read (res/xml/update_paths.xml)
     final directory = Directory(p.join((await getTemporaryDirectory()).path, 'updates'));
     await directory.create(recursive: true);
-    final file = File(p.join(directory.path, asset.name));
+    final safeFileName = p.basename(asset.name);
+    if (safeFileName.isEmpty || safeFileName == '.' || safeFileName == '..') {
+      throw StateError('${asset.name}: invalid release asset filename.');
+    }
+    final file = File(p.join(directory.path, safeFileName));
     final client = ref.read(httpClientProvider);
     _cancel = NativeCancelToken();
 

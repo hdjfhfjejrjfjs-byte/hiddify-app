@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
@@ -18,8 +19,14 @@ class HomePage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
+    final reduceAnimations = ref.watch(Preferences.reduceAnimations);
     final isConnected = ref.watch(
-      connectionNotifierProvider.select((s) => s.valueOrNull is Connected),
+      connectionNotifierProvider.select(
+        (s) => switch (s.valueOrNull) {
+          Connected() || HotReloading() => true,
+          _ => false,
+        },
+      ),
     );
 
     return Scaffold(
@@ -66,31 +73,36 @@ class HomePage extends HookConsumerWidget {
           // Dynamic world map: subtle backdrop when idle, smooth fly-to exit IP & sonar HUD when connected.
           const RepaintBoundary(child: HomeGeoIpMap()),
 
-          // Center connect button + dual micro-pill (smoothly shrinks & fades out once connected).
+          // Center connect button + dual micro-pill: animates out smoothly on connect, then unmounts completely.
           Center(
-            child: IgnorePointer(
-              ignoring: isConnected,
-              child: AnimatedScale(
-                scale: isConnected ? 0.72 : 1.0,
-                duration: const Duration(milliseconds: 420),
-                curve: Curves.easeOutCubic,
-                child: AnimatedOpacity(
-                  opacity: isConnected ? 0.0 : 1.0,
-                  duration: const Duration(milliseconds: 340),
-                  curve: Curves.easeOutCubic,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 600),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 16),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          ConnectionButton(),
-                          HomeDualMicroPill(),
-                        ],
-                      ),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween<double>(end: isConnected ? 0.0 : 1.0),
+              duration: Duration(milliseconds: reduceAnimations ? 100 : 360),
+              curve: Curves.easeOutCubic,
+              builder: (context, visibility, child) {
+                if (visibility <= 0.001) return const SizedBox.shrink();
+                return IgnorePointer(
+                  ignoring: isConnected,
+                  child: Transform.scale(
+                    scale: 0.72 + 0.28 * visibility,
+                    child: Opacity(
+                      opacity: visibility.clamp(0.0, 1.0),
+                      child: child,
                     ),
+                  ),
+                );
+              },
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      ConnectionButton(),
+                      HomeDualMicroPill(),
+                    ],
                   ),
                 ),
               ),

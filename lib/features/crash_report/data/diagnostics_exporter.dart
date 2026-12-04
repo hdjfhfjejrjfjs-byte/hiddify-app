@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:grpc/grpc.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
@@ -24,7 +25,7 @@ typedef DiagnosticsReport = ({File file, bool encrypted});
 
 /// Builds the zip the user sends after a crash or to report a problem: gathers crash, OOM and power
 /// reports, stderr and core log files, the previous run's goroutine snapshots and the sanitized
-/// config directly via `libhiddify_rust` (surviving even if the foreground Go core is down), while
+/// config directly via `libhiddify_rust` (surviving even if the foreground core is down), while
 /// still querying `bgClient.exportDiagnostics(inline: true)` when the privileged background core
 /// runs in its own `0700` root / system-extension sandbox directory.
 class DiagnosticsExporter {
@@ -44,18 +45,22 @@ class DiagnosticsExporter {
     }
 
     final appLogFile = _ref.read(logPathResolverProvider).appFile();
+    final appLogFilePath = appLogFile.existsSync() ? appLogFile.path : null;
+    final ringLogsText = logRing.records.map(formatRecord).join('\n');
     final dirs = _ref.read(appDirectoriesProvider).requireValue;
     final workingDir = dirs.workingDir.path;
     final tempDir = dirs.tempDir.path;
-    final assembled = hiddifyRust.require(
-      hiddifyRust.assembleDiagnosticsPayload(
-        description: description,
-        appInfo: appInfo,
-        ringLogsText: logRing.records.map(formatRecord).join('\n'),
-        appLogFilePath: appLogFile.existsSync() ? appLogFile.path : null,
-        workingDir: workingDir,
+    final assembled = await Isolate.run(
+      () => hiddifyRust.require(
+        hiddifyRust.assembleDiagnosticsPayload(
+          description: description,
+          appInfo: appInfo,
+          ringLogsText: ringLogsText,
+          appLogFilePath: appLogFilePath,
+          workingDir: workingDir,
+        ),
+        'assembleDiagnosticsPayload',
       ),
-      'assembleDiagnosticsPayload',
     );
 
     final extraFiles = Map<String, List<int>>.of(assembled.extraFiles);
@@ -85,18 +90,22 @@ class DiagnosticsExporter {
       version = info.version;
     } catch (_) {}
 
-    final outcome = hiddifyRust.require(
-      hiddifyRust.exportDiagnosticsReport(
-        workingDir: workingDir,
-        tempDir: tempDir,
-        unencrypted: unencrypted,
-        publicKey: _diagnosticsPublicKey.isEmpty ? null : _diagnosticsPublicKey,
-        extraFiles: extraFiles,
-        genericFiles: genericFiles,
-        coreVersion: version,
-        coreState: coreService.currentState.runtimeType.toString(),
+    final coreStateStr = coreService.currentState.runtimeType.toString();
+    final pubKey = _diagnosticsPublicKey.isEmpty ? null : _diagnosticsPublicKey;
+    final outcome = await Isolate.run(
+      () => hiddifyRust.require(
+        hiddifyRust.exportDiagnosticsReport(
+          workingDir: workingDir,
+          tempDir: tempDir,
+          unencrypted: unencrypted,
+          publicKey: pubKey,
+          extraFiles: extraFiles,
+          genericFiles: genericFiles,
+          coreVersion: version,
+          coreState: coreStateStr,
+        ),
+        'exportDiagnosticsReport',
       ),
-      'exportDiagnosticsReport',
     );
     _log.info('diagnostics written via rust to ${outcome.path}, encrypted: ${outcome.encrypted}');
     return (file: File(outcome.path), encrypted: outcome.encrypted);

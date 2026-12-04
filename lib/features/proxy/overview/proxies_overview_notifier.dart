@@ -458,8 +458,10 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
     if (state case AsyncData()) {
       await ref.read(hapticServiceProvider.notifier).lightImpact();
       await ref.read(proxyRepositoryProvider).urlTestProxies(tags).getOrElse((err) {
-        loggy.error("error testing proxies", err);
-        throw err;
+        loggy.warning("error testing proxies", err);
+        final t = ref.read(translationsProvider).requireValue;
+        ref.read(inAppNotificationControllerProvider).showErrorToast(err.present(t).type);
+        return unit;
       }).run();
     }
   }
@@ -471,8 +473,10 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
     if (state case AsyncData()) {
       await ref.read(hapticServiceProvider.notifier).lightImpact();
       await ref.read(proxyRepositoryProvider).urlTest(groupTag).getOrElse((err) {
-        loggy.error("error testing group", err);
-        throw err;
+        loggy.warning("error testing group", err);
+        final t = ref.read(translationsProvider).requireValue;
+        ref.read(inAppNotificationControllerProvider).showErrorToast(err.present(t).type);
+        return unit;
       }).run();
     }
   }

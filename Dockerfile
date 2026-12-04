@@ -1,7 +1,8 @@
 
 # ==============================================================
 #  ⚠️  USAGE: TRIGGERED BY MAKEFILE
-#  This file is executed via the 'linux-release-docker' command.
+#  This file is executed via the 'make linux-docker-release' command.
+#  Includes the Rust toolchain for building libhiddify_rust.so.
 # ==============================================================
 
 FROM ubuntu:22.04
@@ -26,10 +27,12 @@ RUN wget -O /usr/local/bin/appimagetool "https://github.com/AppImage/appimagetoo
     printf '\0\0\0' | dd of=/usr/local/bin/appimagetool bs=1 seek=8 count=3 conv=notrunc 2>/dev/null && \
     chmod +x /usr/local/bin/appimagetool
 
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+
 RUN mkdir -p /root/develop && \
     git clone https://github.com/flutter/flutter.git -b stable /root/develop/flutter
 
-ENV PATH="/root/develop/flutter/bin:/root/.pub-cache/bin:${PATH}"
+ENV PATH="/root/.cargo/bin:/root/develop/flutter/bin:/root/.pub-cache/bin:${PATH}"
 
 RUN git config --global --add safe.directory /root/develop/flutter && \
     flutter config --no-analytics && \

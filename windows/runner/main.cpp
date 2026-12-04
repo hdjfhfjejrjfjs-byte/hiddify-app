@@ -5,40 +5,43 @@
 #include "flutter_window.h"
 #include "utils.h"
 #include "app_links/app_links_plugin_c_api.h"
-// #include <protocol_handler_windows/protocol_handler_windows_plugin_c_api.h>
 
-bool SendAppLinkToInstance(const std::wstring &title)
-{
-  // Find our exact window
-  HWND hwnd = ::FindWindow(L"FLUTTER_RUNNER_WIN32_WINDOW", title.c_str());
+namespace {
 
-  if (hwnd)
-  {
-    // Dispatch new link to current window
-    SendAppLink(hwnd);
+void ActivateExistingWindow(HWND hwnd) {
+  if (!hwnd) {
+    return;
+  }
+  WINDOWPLACEMENT place = {sizeof(WINDOWPLACEMENT)};
+  ::GetWindowPlacement(hwnd, &place);
 
-    // (Optional) Restore our window to front in same state
-    WINDOWPLACEMENT place = {sizeof(WINDOWPLACEMENT)};
-    GetWindowPlacement(hwnd, &place);
-
-    switch (place.showCmd)
-    {
+  switch (place.showCmd) {
     case SW_SHOWMAXIMIZED:
-      ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+      ::ShowWindow(hwnd, SW_SHOWMAXIMIZED);
       break;
     case SW_SHOWMINIMIZED:
-      ShowWindow(hwnd, SW_RESTORE);
+      ::ShowWindow(hwnd, SW_RESTORE);
       break;
     default:
-      ShowWindow(hwnd, SW_NORMAL);
+      ::ShowWindow(hwnd, SW_NORMAL);
       break;
-    }
+  }
 
-    SetWindowPos(0, HWND_TOP, 0, 0, 0, 0, SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOMOVE);
-    SetForegroundWindow(hwnd);
-    // END (Optional) Restore
+  ::SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
+                 SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOMOVE);
+  ::SetForegroundWindow(hwnd);
+}
 
-    // Window has been found, don't create another one.
+}  // namespace
+
+bool SendAppLinkToInstance(const std::wstring& title) {
+  // Find our exact window
+  HWND hwnd = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", title.c_str());
+
+  if (hwnd) {
+    // Dispatch new link to current window
+    SendAppLink(hwnd);
+    ActivateExistingWindow(hwnd);
     return true;
   }
 
@@ -46,53 +49,37 @@ bool SendAppLinkToInstance(const std::wstring &title)
 }
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
-                      _In_ wchar_t *command_line, _In_ int show_command)
-{
-
+                      _In_ wchar_t* command_line, _In_ int show_command) {
   // A launch at login (the Run key, the Startup folder shortcut or the MSIX startup task) can
   // find a copy that another of those entries already started. Showing that copy's window, as a
   // second launch by hand does, would undo a silent start, so this one just leaves.
   if (wcsstr(command_line, L"--autostart") != nullptr &&
-      ::FindWindow(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Hiddify") != nullptr)
-  {
+      ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Hiddify") != nullptr) {
     return EXIT_SUCCESS;
   }
 
-  // Replace "example" with the generated title found as parameter of `window.Create` in this file.
-  // You may ignore the result if you need to create another window.
-  if (SendAppLinkToInstance(L"Hiddify"))
-  {
+  if (SendAppLinkToInstance(L"Hiddify")) {
     return EXIT_SUCCESS;
   }
 
-  HANDLE hMutexInstance = CreateMutex(NULL, TRUE, L"HiddifyMutex");
-  HWND handle = FindWindowA(NULL, "Hiddify");
+  HANDLE hMutexInstance = ::CreateMutexW(nullptr, TRUE, L"HiddifyMutex");
+  DWORD mutexErr = ::GetLastError();
 
-  if (GetLastError() == ERROR_ALREADY_EXISTS)
-  {
-    // Explicit paths instead of DartProject(L"data"): the ICU table ships as
-  // data\icudtl.bin (not .dat), because antivirus sandboxes feed every *.dat in
-  // an archive to rundll32 and trip "DLL with spoofed extension" rules.
-  flutter::DartProject project(L"data\\flutter_assets", L"data\\icudtl.bin",
-                               L"data\\app.so");
-    std::vector<std::string> command_line_arguments = GetCommandLineArguments();
-    project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
-    FlutterWindow window(project);
-    if (window.SendAppLinkToInstance(L"Hiddify"))
-    {
-      return false;
+  if (mutexErr == ERROR_ALREADY_EXISTS) {
+    HWND hwnd = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Hiddify");
+    if (hwnd) {
+      SendAppLink(hwnd);
+      ActivateExistingWindow(hwnd);
     }
-
-    WINDOWPLACEMENT place = {sizeof(WINDOWPLACEMENT)};
-    GetWindowPlacement(handle, &place);
-    ShowWindow(handle, SW_NORMAL);
-    return 0;
+    if (hMutexInstance) {
+      ::CloseHandle(hMutexInstance);
+    }
+    return EXIT_SUCCESS;
   }
 
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
-  if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent())
-  {
+  if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
     CreateAndAttachConsole();
   }
 
@@ -106,28 +93,34 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   flutter::DartProject project(L"data\\flutter_assets", L"data\\icudtl.bin",
                                L"data\\app.so");
 
-  std::vector<std::string> command_line_arguments =
-      GetCommandLineArguments();
+  std::vector<std::string> command_line_arguments = GetCommandLineArguments();
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(780, 560);
-  if (!window.Create(L"Hiddify", origin, size))
-  {
+  if (!window.Create(L"Hiddify", origin, size)) {
+    ::CoUninitialize();
+    if (hMutexInstance) {
+      ::ReleaseMutex(hMutexInstance);
+      ::CloseHandle(hMutexInstance);
+    }
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
 
   ::MSG msg;
-  while (::GetMessage(&msg, nullptr, 0, 0))
-  {
+  while (::GetMessage(&msg, nullptr, 0, 0)) {
     ::TranslateMessage(&msg);
     ::DispatchMessage(&msg);
   }
 
   ::CoUninitialize();
-  ReleaseMutex(hMutexInstance);
+  if (hMutexInstance) {
+    ::ReleaseMutex(hMutexInstance);
+    ::CloseHandle(hMutexInstance);
+  }
   return EXIT_SUCCESS;
 }
+

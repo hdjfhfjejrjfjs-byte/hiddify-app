@@ -204,9 +204,10 @@ fn list_system_interfaces() -> Result<Vec<LanInterfaceCandidate>, String> {
 
     let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
     let mut size: u32 = 16 * 1024;
-    let mut buf: Vec<u8> = vec![0; size as usize];
+    let mut buf: Vec<u64> = vec![0u64; (size as usize).div_ceil(8)];
 
     for _ in 0..4 {
+        size = (buf.len() * 8) as u32;
         let rc = unsafe {
             GetAdaptersAddresses(
                 AF_INET,
@@ -217,7 +218,7 @@ fn list_system_interfaces() -> Result<Vec<LanInterfaceCandidate>, String> {
             )
         };
         if rc == ERROR_BUFFER_OVERFLOW {
-            buf.resize(size as usize, 0);
+            buf.resize((size as usize).div_ceil(8), 0u64);
             continue;
         }
         if rc != ERROR_SUCCESS {

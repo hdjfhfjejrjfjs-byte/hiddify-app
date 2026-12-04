@@ -52,6 +52,7 @@ class VPNService : VpnService(), PlatformInterfaceWrapper {
 
     override fun onDestroy() {
         service.onDestroy()
+        super.onDestroy()
     }
 
     override fun onRevoke() {

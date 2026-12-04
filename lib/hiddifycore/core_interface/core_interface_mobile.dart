@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:grpc/grpc.dart';
 import 'package:hiddify/core/model/directories.dart';
-import 'package:hiddify/core/utils/laststeam.dart';
+import 'package:hiddify/core/utils/last_stream.dart';
 import 'package:hiddify/hiddifycore/core_interface/core_interface.dart';
 import 'package:hiddify/hiddifycore/core_interface/grpc_client_identity.dart';
 import 'package:hiddify/hiddifycore/core_interface/mtls_channel_cred.dart';
@@ -37,8 +37,9 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
   bool _useMtls = false;
   ChannelCredentials _credentials = const ChannelCredentials.insecure();
 
-  late LastStream<CoreStatus> _status;
+  LastStream<CoreStatus>? _status;
   StreamSubscription<CoreStatus>? _nativeStatusSubscription;
+  StreamSubscription<CoreStatus>? _mergedAutoConnectSub;
   final _managedStatus = BehaviorSubject<CoreStatus>.seeded(const CoreStatus.stopped());
   ClientChannel? _fgChannel;
   ClientChannel? _bgChannel;
@@ -53,6 +54,14 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
   Future<void> dispose() async {
     await _nativeStatusSubscription?.cancel();
     _nativeStatusSubscription = null;
+    await _mergedAutoConnectSub?.cancel();
+    _mergedAutoConnectSub = null;
+    await _status?.close();
+    _status = null;
+    await _fgChannel?.shutdown();
+    _fgChannel = null;
+    await _bgChannel?.shutdown();
+    _bgChannel = null;
   }
 
   @override
@@ -74,9 +83,17 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
     if (_nativeStatusSubscription == null) {
       final status = statusChannel.receiveBroadcastStream().map(CoreStatus.fromEvent);
       final alerts = alertsChannel.receiveBroadcastStream().map(CoreStatus.fromEvent);
-      final merged = ValueConnectableStream(Rx.merge([status, alerts])).autoConnect();
-      _status = LastStream(merged);
-      _nativeStatusSubscription = merged.listen(_managedStatus.add);
+      final merged = ValueConnectableStream(Rx.merge([status, alerts])).autoConnect(
+        connection: (sub) => _mergedAutoConnectSub = sub,
+      );
+      _status = LastStream(
+        merged,
+        onError: (e, st) => loggy.warning('native status/alerts stream error', e, st),
+      );
+      _nativeStatusSubscription = merged.listen(
+        _managedStatus.add,
+        onError: (Object e, StackTrace st) => loggy.warning('managed status listener error', e, st),
+      );
     }
 
     // Start the core first — the server certificate only exists after setup.
@@ -193,7 +210,7 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
     if (!await stop()) {
       loggy.warning('previous background core still closing; starting anyway');
     }
-    _status.clean();
+    _status?.clean();
     await methodChannel.invokeMethod('start', {
       'path': path,
       'name': name,
@@ -209,16 +226,19 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
     // later on the status stream. Wait for the first status that settles it: up, or stopped
     // with a reason. On timeout the port check below decides.
     try {
-      final res = await _status.get(
-        timeout: const Duration(seconds: 20),
-        where: (status) => switch (status) {
-          // the platform service is up: the core's own status takes over from here
-          CoreStarted() || CoreWaiting() || CoreNoAvailableProxies() || CoreHotReloading() => true,
-          CoreStopped(:final alert) => alert != null,
-          _ => false,
-        },
-      );
-      if (res is CoreStopped) return res;
+      final statusStream = _status;
+      if (statusStream != null) {
+        final res = await statusStream.get(
+          timeout: const Duration(seconds: 20),
+          where: (status) => switch (status) {
+            // the platform service is up: the core's own status takes over from here
+            CoreStarted() || CoreWaiting() || CoreNoAvailableProxies() || CoreHotReloading() => true,
+            CoreStopped(:final alert) => alert != null,
+            _ => false,
+          },
+        );
+        if (res is CoreStopped) return res;
+      }
     } on TimeoutException {
       loggy.warning('no start status from the service in 20 s');
     }

@@ -24,8 +24,6 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
 final _logger = infraLogger('HiddifyCoreFFI');
-typedef StopFunc = Pointer<Utf8> Function();
-typedef StopFuncDart = Pointer<Utf8> Function();
 
 class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
   CoreInterfaceDesktop({this.port = 17078});
@@ -66,7 +64,7 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
   /// Opens the library; the same loaded library answers in every isolate.
   static HiddifyCoreNativeLibrary _open(String path) => HiddifyCoreNativeLibrary(DynamicLibrary.open(path));
 
-  /// The Go setup blocks until the core has loaded its data and started its server, so it runs in
+  /// The core setup blocks until the core has loaded its data and started its server, so it runs in
   /// an isolate of its own: the UI isolate must not wait for it.
   static Future<String> _setupNative(
     String libraryPath,
@@ -79,27 +77,37 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
     bool debug,
   ) {
     return Isolate.run(() {
-      final errPtr = _open(libraryPath).setup(
-        baseDir.toNativeUtf8().cast(),
-        workingDir.toNativeUtf8().cast(),
-        tempDir.toNativeUtf8().cast(),
-        mode,
-        listen.toNativeUtf8().cast(),
-        secret.toNativeUtf8().cast(),
-        0,
-        debug ? 1 : 0,
-      );
-      return errPtr.cast<Utf8>().toDartString();
+      final core = _open(libraryPath);
+      final basePtr = baseDir.toNativeUtf8();
+      final workPtr = workingDir.toNativeUtf8();
+      final tempPtr = tempDir.toNativeUtf8();
+      final listenPtr = listen.toNativeUtf8();
+      final secretPtr = secret.toNativeUtf8();
+      try {
+        final errPtr = core.setup(
+          basePtr.cast(),
+          workPtr.cast(),
+          tempPtr.cast(),
+          mode,
+          listenPtr.cast(),
+          secretPtr.cast(),
+          0,
+          debug ? 1 : 0,
+        );
+        if (errPtr == nullptr) return '';
+        try {
+          return errPtr.cast<Utf8>().toDartString();
+        } finally {
+          core.freeString(errPtr);
+        }
+      } finally {
+        malloc.free(basePtr);
+        malloc.free(workPtr);
+        malloc.free(tempPtr);
+        malloc.free(listenPtr);
+        malloc.free(secretPtr);
+      }
     });
-  }
-
-  Future<bool> isMusl() async {
-    try {
-      final result = await Process.run('ldd', ['--version']);
-      return result.stdout.toString().toLowerCase().contains('musl');
-    } catch (_) {
-      return false;
-    }
   }
 
   final int port;

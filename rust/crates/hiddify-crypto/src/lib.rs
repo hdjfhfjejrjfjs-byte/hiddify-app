@@ -9,7 +9,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::engine::general_purpose::{
     STANDARD as BASE64_STANDARD, URL_SAFE as BASE64_URL_SAFE,
-    URL_SAFE_NO_PAD as BASE64_URL_SAFE_NO_PAD,
 };
 use base64::Engine;
 use der::asn1::OctetString;
@@ -219,22 +218,46 @@ impl MtlsIdentity {
 
         let identity = Self::generate()?;
         fs::create_dir_all(directory)?;
-        atomic_write(&key_path, &identity.private_key_pem)?;
-        atomic_write(&cert_path, &identity.certificate_pem)?;
+        atomic_write(&key_path, &identity.private_key_pem, true)?;
+        atomic_write(&cert_path, &identity.certificate_pem, false)?;
         Ok(identity)
     }
 }
 
-fn atomic_write(path: &Path, content: &str) -> std::io::Result<()> {
+fn atomic_write(path: &Path, content: &str, secret: bool) -> std::io::Result<()> {
+    let rand_suffix: u64 = OsRng.gen();
+    let pid = std::process::id();
     let mut tmp_os = path.as_os_str().to_os_string();
-    tmp_os.push(".tmp");
+    tmp_os.push(format!(".tmp.{pid}.{rand_suffix:016x}"));
     let tmp_path = std::path::PathBuf::from(tmp_os);
-    {
-        let mut file = File::create(&tmp_path)?;
+
+    let write_res = (|| -> std::io::Result<()> {
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(if secret { 0o600 } else { 0o644 });
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = secret;
+        }
+        let mut file = opts.open(&tmp_path)?;
         file.write_all(content.as_bytes())?;
         file.sync_all()?;
+        Ok(())
+    })();
+
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
     }
-    fs::rename(&tmp_path, path)
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    Ok(())
 }
 
 /// Validates that `certificate_pem` and `private_key_pem` contain PEM headers and
@@ -442,6 +465,7 @@ pub fn verify_secret_path(path: &str, token: &str) -> bool {
 
 /// VLESS X25519 (`mlkem768x25519plus`) server decryption / client encryption config pair,
 /// matching `hiddify-core/cmd/cmd_vlessenc.go`.
+#[cfg(feature = "cli-extras")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VlessEncryptionPair {
     pub decryption: String,
@@ -449,7 +473,10 @@ pub struct VlessEncryptionPair {
 }
 
 /// Derives a clamped X25519 VLESS encryption/decryption pair from a 32-byte private key seed.
+#[cfg(feature = "cli-extras")]
 pub fn generate_vless_encryption_from_seed(mut private_key: [u8; 32]) -> VlessEncryptionPair {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64_URL_SAFE_NO_PAD;
+
     private_key[0] &= 248;
     private_key[31] &= 127;
     private_key[31] |= 64;
@@ -465,6 +492,7 @@ pub fn generate_vless_encryption_from_seed(mut private_key: [u8; 32]) -> VlessEn
 }
 
 /// Generates a fresh CSPRNG X25519 VLESS encryption/decryption pair.
+#[cfg(feature = "cli-extras")]
 pub fn generate_vless_encryption_pair() -> VlessEncryptionPair {
     let mut seed = [0u8; 32];
     OsRng.fill(&mut seed);
@@ -476,9 +504,11 @@ pub fn generate_vless_encryption_pair() -> VlessEncryptionPair {
 // ============================================================================
 
 /// Plaintext prefix inside AES-256-GCM sealed build secrets (`hiddify-sing-box/hiddify/secret`).
+#[cfg(feature = "cli-extras")]
 pub const HENC_MARKER: &[u8] = b"henc:";
 
 /// Decodes a Base64-encoded 32-byte AES-256 key (`secret.DecodeKey`).
+#[cfg(feature = "cli-extras")]
 pub fn decode_henc_key(encoded_key: &str) -> Result<[u8; 32], String> {
     let decoded = BASE64_STANDARD
         .decode(encoded_key.trim().as_bytes())
@@ -496,6 +526,7 @@ pub fn decode_henc_key(encoded_key: &str) -> Result<[u8; 32], String> {
 
 /// Seals `"henc:" || plaintext` with AES-256-GCM and a fresh 12-byte CSPRNG nonce, returning
 /// `base64(nonce || ciphertext || tag)` (`secret.Encrypt`).
+#[cfg(feature = "cli-extras")]
 pub fn encrypt_henc_bytes(encoded_key: &str, plaintext: &[u8]) -> Result<String, String> {
     use aes_gcm::aead::{Aead, KeyInit};
     use aes_gcm::{Aes256Gcm, Nonce};
@@ -523,6 +554,7 @@ pub fn encrypt_henc_bytes(encoded_key: &str, plaintext: &[u8]) -> Result<String,
 
 /// Validates and encrypts `PSIPHON_CONFIG` (raw JSON or Base64-encoded JSON) with `HIDDIFY_SECRET_KEY`,
 /// matching `hiddify-core/cmd/internal/encryptconfig/main.go:encrypt` verbatim.
+#[cfg(feature = "cli-extras")]
 pub fn encrypt_henc_config(encoded_key: &str, config: &str) -> Result<String, String> {
     let trimmed = config.trim().as_bytes();
     let plaintext: Vec<u8> =
@@ -542,6 +574,7 @@ pub fn encrypt_henc_config(encoded_key: &str, config: &str) -> Result<String, St
 
 /// Decrypts a `henc:` Base64 value with `encoded_key`, returning `None` if not encrypted with this key
 /// (`secret.TryDecryptWithKey`).
+#[cfg(feature = "cli-extras")]
 pub fn try_decrypt_henc_config(encoded_key: &str, value: &str) -> Option<Vec<u8>> {
     use aes_gcm::aead::{Aead, KeyInit};
     use aes_gcm::{Aes256Gcm, Nonce};
@@ -562,6 +595,7 @@ pub fn try_decrypt_henc_config(encoded_key: &str, value: &str) -> Option<Vec<u8>
 
 /// Self-signed loopback certificate (`CERTIFICATE` PEM) and PKCS#1 RSA private key (`RSA PRIVATE KEY` PEM)
 /// matching `v2/hutils/cert.go:CertificatePair`.
+#[cfg(feature = "cli-extras")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoopbackCertPair {
     pub certificate_pem: String,
@@ -571,6 +605,7 @@ pub struct LoopbackCertPair {
 /// Generates a 2048-bit RSA self-signed CA/server/client certificate valid for `127.0.0.1`, `::1`,
 /// and `localhost` (`O=Hiddify, Inc., CN=127.0.0.1`, `NotBefore = now - 1h`, `NotAfter = now + 3650d`),
 /// matching `v2/hutils/cert.go:GenerateCertificatePair`.
+#[cfg(feature = "cli-extras")]
 pub fn generate_loopback_certificate_pair() -> Result<LoopbackCertPair, CryptoError> {
     use rsa::pkcs1::EncodeRsaPrivateKey;
 
@@ -663,6 +698,7 @@ pub fn generate_loopback_certificate_pair() -> Result<LoopbackCertPair, CryptoEr
 
 /// Reports whether `cert_pem` carries a loopback IP SAN (`127.0.0.0/8` or `::1`), `localhost` DNS SAN,
 /// or `CN=127.0.0.1` / `CN=localhost` (`v2/hutils/cert.go:CertificateHasLoopbackSAN`).
+#[cfg(feature = "cli-extras")]
 pub fn certificate_has_loopback_san(cert_pem: &str) -> bool {
     let Ok(der_bytes) = pem_to_der(cert_pem) else {
         return false;
@@ -691,10 +727,8 @@ pub fn certificate_has_loopback_san(cert_pem: &str) -> bool {
                     }
                     _ => {}
                 },
-                x509_parser::extensions::GeneralName::DNSName(dns) => {
-                    if *dns == "localhost" {
-                        return true;
-                    }
+                x509_parser::extensions::GeneralName::DNSName(dns) if *dns == "localhost" => {
+                    return true;
                 }
                 _ => {}
             }
@@ -713,6 +747,7 @@ pub fn certificate_has_loopback_san(cert_pem: &str) -> bool {
 
 /// Writes `cert_path` (`0o644`) and `key_path` (`0o600` on Unix), skipping when `skip_if_exist` is true
 /// and both files already exist (`v2/hutils/cert.go:GenerateCertificateFile`).
+#[cfg(feature = "cli-extras")]
 pub fn generate_certificate_file(
     cert_path: &Path,
     key_path: &Path,
@@ -732,14 +767,8 @@ pub fn generate_certificate_file(
         }
     }
     let pair = generate_loopback_certificate_pair()?;
-    fs::write(cert_path, pair.certificate_pem.as_bytes())?;
-    fs::write(key_path, pair.private_key_pem.as_bytes())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(cert_path, fs::Permissions::from_mode(0o644))?;
-        fs::set_permissions(key_path, fs::Permissions::from_mode(0o600))?;
-    }
+    atomic_write(cert_path, &pair.certificate_pem, false)?;
+    atomic_write(key_path, &pair.private_key_pem, true)?;
     Ok(())
 }
 

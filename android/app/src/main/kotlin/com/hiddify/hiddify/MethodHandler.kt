@@ -101,6 +101,7 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
                         Settings.grpcServiceModePort = args["grpcPort"] as Int
 
                         val mainActivity = MainActivity.instance
+                            ?: error("MainActivity is not attached")
                         // Quick disconnect→connect used to call start while status was still
                         // Stopping; onStartCommand then no-ops and Mobile.setup races close.
                         suspend fun awaitStatus(target: Status, maxTries: Int = 50): Boolean {
@@ -135,6 +136,7 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
                 scope.launch {
                     result.answer(call.method) {
                         val mainActivity = MainActivity.instance
+                            ?: error("MainActivity is not attached")
                         when (mainActivity.serviceStatus.value) {
                             Status.Stopped, null -> Log.w(TAG, "service is not running")
                             Status.Stopping -> {
@@ -158,33 +160,6 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
                     }
                 }
             }
-
-//            Trigger.Restart.method -> {
-//                scope.launch(Dispatchers.IO) {
-//                    result.runCatching {
-//                        val args = call.arguments as Map<*, *>
-//                        Settings.activeConfigPath = args["path"] as String? ?: ""
-//                        Settings.activeProfileName = args["name"] as String? ?: ""
-//                        val mainActivity = MainActivity.instance
-//                        val started = mainActivity.serviceStatus.value == Status.Started
-//                        if (!started) return@launch success(true)
-//                        val restart = Settings.rebuildServiceMode()
-//                        if (restart) {
-//                            mainActivity.reconnect()
-//                            BoxService.stop()
-//                            delay(1000L)
-//                            mainActivity.startService()
-//                            return@launch success(true)
-//                        }
-//                        runCatching {
-//                            Libbox.newStandaloneCommandClient().serviceReload()
-//                            success(true)
-//                        }.onFailure {
-//                            error(it)
-//                        }
-//                    }
-//                }
-//            }
 
             else -> result.notImplemented()
         }

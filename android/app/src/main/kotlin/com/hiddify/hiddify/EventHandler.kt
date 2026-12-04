@@ -1,6 +1,9 @@
 package com.hiddify.hiddify
 
+import android.os.Looper
 import android.util.Log
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.Observer
 import com.hiddify.hiddify.constant.Alert
 import com.hiddify.hiddify.constant.Status
@@ -20,7 +23,22 @@ class EventHandler : FlutterPlugin {
     private var alertsChannel: EventChannel? = null
 
     private var statusObserver: Observer<Status>? = null
+    private var observedStatus: LiveData<Status>? = null
+
     private var alertsObserver: Observer<ServiceEvent?>? = null
+    private var observedAlerts: MutableLiveData<ServiceEvent?>? = null
+
+    private fun removeStatusObserver() {
+        statusObserver?.let { observedStatus?.removeObserver(it) }
+        statusObserver = null
+        observedStatus = null
+    }
+
+    private fun removeAlertsObserver() {
+        alertsObserver?.let { observedAlerts?.removeObserver(it) }
+        alertsObserver = null
+        observedAlerts = null
+    }
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         statusChannel = EventChannel(flutterPluginBinding.binaryMessenger, SERVICE_STATUS, JSONMethodCodec.INSTANCE)
@@ -28,54 +46,59 @@ class EventHandler : FlutterPlugin {
 
         statusChannel!!.setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                statusObserver = Observer {
-                    Log.d(TAG, "new status: $it")
-                    val map = listOf(
-                        Pair("status", it.name)
-                    )
-                        .toMap()
-                    events?.success(map)
+                removeStatusObserver()
+                val liveData = MainActivity.instance?.serviceStatus ?: return
+                val observer = Observer<Status> { status ->
+                    Log.d(TAG, "new status: $status")
+                    events?.success(mapOf("status" to status.name))
                 }
-                MainActivity.instance.serviceStatus.observeForever(statusObserver!!)
+                statusObserver = observer
+                observedStatus = liveData
+                liveData.observeForever(observer)
             }
 
             override fun onCancel(arguments: Any?) {
-                if (statusObserver != null)
-                    MainActivity.instance.serviceStatus.removeObserver(statusObserver!!)
+                removeStatusObserver()
             }
         })
 
         alertsChannel!!.setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                alertsObserver = Observer {
-                    if (it == null) return@Observer
-                    Log.d(TAG, "new alert: $it")
-                    val map = listOf(
-                        Pair("status", it.status.name),
-                        Pair("alert", it.alert?.name),
-                        Pair("message", it.message)
-                    )
-                        .mapNotNull { p -> p.second?.let { Pair(p.first, p.second) } }
-                        .toMap()
+                removeAlertsObserver()
+                val liveData = MainActivity.instance?.serviceAlerts ?: return
+                val observer = Observer<ServiceEvent?> { event ->
+                    if (event == null) return@Observer
+                    Log.d(TAG, "new alert: $event")
+                    val map = buildMap<String, String> {
+                        put("status", event.status.name)
+                        event.alert?.name?.let { put("alert", it) }
+                        event.message?.let { put("message", it) }
+                    }
                     events?.success(map)
+                    if (Looper.myLooper() == Looper.getMainLooper()) {
+                        liveData.value = null
+                    } else {
+                        liveData.postValue(null)
+                    }
                 }
-                MainActivity.instance.serviceAlerts.observeForever(alertsObserver!!)
+                alertsObserver = observer
+                observedAlerts = liveData
+                liveData.observeForever(observer)
             }
 
             override fun onCancel(arguments: Any?) {
-                if (alertsObserver != null)
-                    MainActivity.instance.serviceAlerts.removeObserver(alertsObserver!!)
+                removeAlertsObserver()
             }
         })
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
-        if (statusObserver != null)
-            MainActivity.instance.serviceStatus.removeObserver(statusObserver!!)
+        removeStatusObserver()
         statusChannel?.setStreamHandler(null)
-        if (alertsObserver != null)
-            MainActivity.instance.serviceAlerts.removeObserver(alertsObserver!!)
+        statusChannel = null
+        removeAlertsObserver()
         alertsChannel?.setStreamHandler(null)
+        alertsChannel = null
     }
 }
 

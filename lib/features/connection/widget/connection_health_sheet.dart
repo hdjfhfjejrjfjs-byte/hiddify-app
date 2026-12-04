@@ -4,6 +4,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/chain/model/chain_enum.dart';
 import 'package:hiddify/features/chain/overview/chain_mode_icon.dart';
@@ -128,8 +129,13 @@ class ConnectionHealthSheet extends HookConsumerWidget {
         if (chain != null && hopState == HealthState.failed)
           OutlinedButton(
             onPressed: () {
+              final isMobile = Breakpoint(context).isMobile();
               Navigator.of(context).pop();
-              context.goNamed('chainOptions');
+              if (isMobile) {
+                context.goNamed('chainOptions');
+              } else {
+                context.goNamed('settings', queryParameters: const {'section': 'warp'});
+              }
             },
             child: Text(h.change),
           ),

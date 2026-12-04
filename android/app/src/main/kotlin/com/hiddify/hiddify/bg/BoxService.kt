@@ -28,20 +28,13 @@ import com.hiddify.hiddify.utils.DeviceMemory
 import com.hiddify.hiddify.utils.GrpcClientProvider
 import com.hiddify.core.mobile.SetupOptions
 
-import go.Seq
 import com.hiddify.core.libbox.Libbox
 import com.hiddify.core.mobile.Mobile
 import com.hiddify.core.mobile.CoreStoppedListener
-
-
-import com.hiddify.core.libbox.CommandServer
-import com.hiddify.core.libbox.CommandServerHandler
 import com.hiddify.core.libbox.Notification
 import com.hiddify.core.libbox.PlatformInterface
 import com.hiddify.core.libbox.SystemProxyStatus
-import com.hiddify.hiddify.BuildConfig
 import com.hiddify.hiddify.MainActivity
-import com.hiddify.hiddify.constant.Bugs
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
@@ -74,8 +67,6 @@ class BoxService(
         private var initializeOnce = false
         private lateinit var workingDir: File
         private fun initialize() {
-            System.setProperty("GODEBUG", "efence=1,stacktraceback=2");
-            System.setProperty("GOGC", "off");
             if (initializeOnce) return
             val baseDir = Application.application.filesDir
 
@@ -145,8 +136,6 @@ class BoxService(
     private val status = MutableLiveData(Status.Stopped)
     private val binder = ServiceBinder(status)
     private val notification = ServiceNotification(status, service)
-//    private var boxService: BoxService? = null
-    private var commandServer: CommandServer? = null
     private var receiverRegistered = false
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -214,7 +203,7 @@ class BoxService(
                         it.basePath = Settings.baseDir
                         it.workingDir = Settings.workingDir
                         it.tempDir = Settings.tempDir
-                        it.fixAndroidStack = com.hiddify.hiddify.bg.Bugs.fixAndroidStack
+                        it.fixAndroidStack = Bugs.fixAndroidStack
                         it.mode = grpcSetupMode
                         it.listen = "127.0.0.1:${Settings.grpcServiceModePort}"
                         it.secret = ""
@@ -451,6 +440,7 @@ class BoxService(
     }
 
     fun onDestroy() {
+        notification.destroy()
         if (activePlatformInterface === platformInterface) activePlatformInterface = null
         binder.close()
     }
@@ -506,10 +496,11 @@ class BoxService(
         }
     }
 
-     fun writeDebugMessage(message: String?) {
-        Log.d("BoxService", message!!)
+    fun writeDebugMessage(message: String?) {
+        val msg = message ?: return
+        Log.d("BoxService", msg)
         binder.broadcast {
-            it.onServiceWriteLog(message)
+            it.onServiceWriteLog(msg)
         }
     }
 

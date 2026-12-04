@@ -168,7 +168,7 @@ fn soar_smart_pool_option(value: &str) -> Option<SmartPoolOpt> {
 
 fn split_masterdns_list(value: &str) -> Vec<String> {
     value
-        .split(|c: char| matches!(c, ',' | ';' | '\n' | '\r' | ' ' | '\t'))
+        .split([',', ';', '\n', '\r', ' ', '\t'])
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
@@ -526,7 +526,7 @@ fn validate_ed25519_public_key(value: &str) -> Result<(), String> {
     Err("public_key: not a 32-byte Ed25519 key in base64 or hex".to_string())
 }
 
-fn soar_key_param<'a>(params: &'a BTreeMap<String, String>) -> &'a str {
+fn soar_key_param(params: &BTreeMap<String, String>) -> &str {
     get_one_of_n(
         params,
         "",

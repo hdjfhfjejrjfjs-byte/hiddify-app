@@ -19,7 +19,7 @@ app does:
 | Signal | Status before | Status now |
 |---|---|---|
 | Authenticode signature | **Self-signed certificate** (issuer = subject `CN=8CB43675-…`). Zero reputation for AV and SmartScreen; self-signing is itself a malware trait. | Signed with a publicly trusted certificate once the secrets below are set. The pipeline warns on every run that still uses a self-signed PFX. |
-| Go PE files (`hiddify-core.dll`, `HiddifyCli.exe`) | Fully stripped (`-s -w`), no VERSIONINFO, no manifest: looks like a packed dropper. | Symbol table kept (`-w` only, DWARF still dropped), VERSIONINFO (CompanyName, ProductName, FileDescription, versions) and manifest embedded with go-winres. |
+| Core PE files (`hiddify-core.dll`, `hiddify_rust.dll`, `HiddifyCore.exe`) | Stripped, no VERSIONINFO, no manifest: looks like a packed dropper. | VERSIONINFO (CompanyName, ProductName, FileDescription, versions) and manifest embedded via `.syso` resources. |
 | Inno Setup uninstaller | `unins000.exe` written unsigned into Program Files (the Sigma hit). | Inno compiler signs `Setup.exe` and the uninstaller itself through the registered `hiddifysign` Sign Tool. Setup VERSIONINFO added. |
 | MSIX | Signed with the PFX; published on GitHub and uploaded to the Store, then replaced on GitHub by the Store-signed copy ([microsoft-store.md](microsoft-store.md)). | Same. The certificate Subject must equal the Partner Center publisher, or the build stops. |
 | Provenance | None. | SLSA build provenance attestation for the Windows assets (`gh attestation verify <file> --repo hiddify/hiddify-app`). |
@@ -63,11 +63,7 @@ may be a `signtool verify` that returns non-zero for a self-signed PFX, and the
 Inno compiler as well as the GitHub Actions `pwsh` shell treat a leftover
 non-zero exit code as failure.
 
-The Go side lives in `hiddify-core`: `make windows-winres` (run by
-`make windows-amd64`) generates `rsrc_windows_amd64.syso` for the DLL and the
-CLI from `release/winres/core.json` and `release/winres/cli.json`;
-`WINDOWS_LDFLAGS` keeps the symbol table. The CLI's `.syso` is linked into the
-C launcher by `x86_64-w64-mingw32-gcc`.
+The core side lives in `hiddify-core`: `make windows-amd64` builds the Rust core DLL (`hiddify-core.dll`), the elevation helper (`HiddifyAdmin.exe`), and the CLI/GUI launchers (`HiddifyCore.exe` and `HiddifyCoreEngine.exe` from `cmd/launcher`), linking pre-generated `.syso` VERSIONINFO and manifest resources; `hiddify_rust.dll` is built in `hiddify-app` via `./scripts/build_rust.sh windows`.
 
 ## Option A: Azure Artifact Signing (recommended)
 
@@ -202,11 +198,11 @@ call, same behaviour, same UAC prompt:
 | Where | Before | Now |
 |---|---|---|
 | `lib/hiddifycore/core_interface/core_interface_desktop_tun.dart` (`_isPrivileged`) | `powershell -Command "...WindowsPrincipal...IsInRole(Administrator)"` on Windows, `id -u` on Linux/macOS | gRPC `Core.IsAdmin` answered by the in-process core from its own token (`hutils.IsAdmin`, already used by `NeedAdminBgService`); no child process on any platform |
-| `hiddify-core/v2/hcore/admin_bgservice_elevate_windows.go` | `powershell -Command "Start-Process HiddifyCli.exe -ArgumentList admin_bgservice,install -Verb RunAs -Wait"` | `ShellExecuteExW` with verb `runas`, wait on the process handle, exit code checked |
-| `hiddify-core/v2/hcore/adminbgservice/secret_windows.go` | `icacls <secret> /inheritance:r /grant:r ...` | `go-acl` `Apply` (SetNamedSecurityInfo), same three ACEs |
+| `hiddify-core` (`admin_bgservice` Windows elevation) | `powershell -Command "Start-Process HiddifyCli.exe -ArgumentList admin_bgservice,install -Verb RunAs -Wait"` | `ShellExecuteExW` with verb `runas`, wait on the process handle, exit code checked |
+| `hiddify-core` (`adminbgservice` Windows secret ACLs) | `icacls <secret> /inheritance:r /grant:r ...` | Win32 `SetNamedSecurityInfoW` ACL APIs, same three ACEs |
 
-The elevated process is now `HiddifyAdmin.exe` (`hiddify-core/cmd/adminlauncher`),
-a ~150 KB C program with a `requireAdministrator` manifest, the app icon and a
+The elevated process is `HiddifyAdmin.exe` (`hiddify-core/rust` + `cmd/launcher`),
+a small native binary with a `requireAdministrator` manifest, the app icon and a
 "Hiddify" VERSIONINFO. It forwards its arguments to the same `parseCli()` in the
 DLL that `HiddifyCli.exe` uses, is GUI-subsystem (no console flashes while
 elevated) and returns a non-zero exit code when the command fails, which the core
@@ -286,13 +282,10 @@ Take-aways:
 - `windows/packaging/exe/make_config.yaml` must use `publisher_name` (fastforge
   ignores `publisher`). The empty CompanyName was the Webroot/Elastic trigger
   and also left "Publisher" blank in Add/Remove Programs.
-- Bkav flagged the Go CLI stub regardless of `-trimpath`, `-w`, `-buildid` or
-  DWARF: a generic classifier hit on a small Go PE. The Windows
-  `HiddifyCli.exe` is therefore no longer a Go program. `cmd/clilauncher/main.c`
-  is a ~150 KB C launcher that converts the wide command line to UTF-8 and calls
-  the DLL's exported `parseCli()`, exactly what the Go stub did (identical
-  `--help` output, Unicode arguments verified). The Go stub in `cmd/bydll` stays
-  for Linux. Keep the launcher in C; do not "simplify" it back to Go.
+- Bkav previously flagged small Go CLI stubs regardless of `-trimpath`, `-w`, `-buildid` or
+  DWARF. The Windows `HiddifyCore.exe` / `HiddifyCoreEngine.exe` launchers (`hiddify-core/cmd/launcher`)
+  and `HiddifyAdmin.exe` are native Rust binaries with embedded `.syso` VERSIONINFO and manifests
+  forwarding arguments to `hiddify-core.dll`.
 
 ## Verifying a build locally
 

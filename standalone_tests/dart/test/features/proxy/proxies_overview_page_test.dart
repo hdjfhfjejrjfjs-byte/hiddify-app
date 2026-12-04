@@ -373,4 +373,38 @@ void main() {
     expect(find.text(t!.dialogs.proxyInfo.tapToTest), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('region/search filtering shows clear-filter empty state without corrupting KeepTopFooter count', (
+    tester,
+  ) async {
+    await pumpPage(
+      tester,
+      initialConnection: const Connected(),
+      liveGroup: OutboundGroup(
+        tag: 'select',
+        selected: 'jp-1',
+        items: [
+          for (var i = 1; i <= 10; i++)
+            _liveNode(
+              tag: i <= 2 ? 'jp-$i' : 'us-$i',
+              tagDisplay: i <= 2 ? 'Tokyo $i' : 'Los Angeles $i',
+              countryCode: i <= 2 ? 'JP' : 'US',
+              delay: 50 + i,
+            ),
+        ],
+      ),
+    );
+
+    // Search for a non-existent keyword -> empty state with Clear button appears, tap clears search!
+    await tester.tap(find.byIcon(Icons.search_rounded));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'zz-no-match');
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('proxies_clear_filters_button')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('proxies_clear_filters_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Tokyo 1'), findsOneWidget);
+  });
 }

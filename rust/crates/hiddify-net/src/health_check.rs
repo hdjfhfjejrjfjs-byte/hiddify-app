@@ -108,7 +108,7 @@ pub fn format_health_duration(d: Duration) -> String {
         }
     } else {
         let ms = (nanos + 500_000) / 1_000_000;
-        if ms >= 1_000 && ms % 1_000 == 0 {
+        if ms >= 1_000 && ms.is_multiple_of(1_000) {
             format!("{}s", ms / 1_000)
         } else if ms >= 1_000 {
             let secs = ms / 1_000;
@@ -381,7 +381,7 @@ fn test_health_dns(
         let mut len_buf = [0u8; 2];
         tcp.read_exact(&mut len_buf).map_err(|_| "invalid DNS response".to_string())?;
         let resp_len = u16::from_be_bytes(len_buf) as usize;
-        if resp_len < 12 || resp_len > 4096 {
+        if !(12..=4096).contains(&resp_len) {
             return Err("invalid DNS response".to_string());
         }
         let mut resp = vec![0u8; resp_len];
@@ -589,8 +589,8 @@ impl quic::HeaderProtectionKey for Aes256HpKey {
 }
 
 enum QuicAeadCipher {
-    Aes128(Aes128Gcm),
-    Aes256(Aes256Gcm),
+    Aes128(Box<Aes128Gcm>),
+    Aes256(Box<Aes256Gcm>),
 }
 
 struct PureRustQuicPacketKey {
@@ -666,7 +666,7 @@ impl quic::Algorithm for Aes128QuicAlg {
         let c = Aes128Gcm::new_from_slice(key.as_ref()).expect("16-byte AES-128 key");
         Box::new(PureRustQuicPacketKey {
             iv,
-            cipher: QuicAeadCipher::Aes128(c),
+            cipher: QuicAeadCipher::Aes128(Box::new(c)),
         })
     }
 
@@ -685,7 +685,7 @@ impl quic::Algorithm for Aes256QuicAlg {
         let c = Aes256Gcm::new_from_slice(key.as_ref()).expect("32-byte AES-256 key");
         Box::new(PureRustQuicPacketKey {
             iv,
-            cipher: QuicAeadCipher::Aes256(c),
+            cipher: QuicAeadCipher::Aes256(Box::new(c)),
         })
     }
 
@@ -864,13 +864,16 @@ pub(crate) fn encode_client_transport_params(scid: &[u8], timeout_ms: u64) -> Ve
     Ok(pkt)
 }
 
+#[doc(hidden)]
+pub type OpenedLongHeaderPacket = (usize, u8, Vec<u8>, u64, Vec<u8>);
+
 /// Opens a single QUIC v1 Long Header packet at the front of `datagram`, returning
 /// `(consumed_bytes, packet_type, remote_scid, packet_number, decrypted_frames)`.
 #[doc(hidden)] pub fn open_long_header_packet(
     datagram: &[u8],
     initial_keys: &Keys,
     handshake_keys: Option<&Keys>,
-) -> Result<(usize, u8, Vec<u8>, u64, Vec<u8>), String> {
+) -> Result<OpenedLongHeaderPacket, String> {
     if datagram.len() < 7 || (datagram[0] & 0x80) == 0 {
         return Err("not a long header packet".to_string());
     }

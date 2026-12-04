@@ -41,6 +41,14 @@ object GrpcClientProvider {
     val usesMutualTls: Boolean
         get() = File(identityDirectory(), CERTIFICATE_FILE).exists()
 
+    private val baseClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
+
     private fun identityDirectory() = File(Settings.baseDir, IDENTITY_DIR)
 
     /**
@@ -54,10 +62,7 @@ object GrpcClientProvider {
 
     private fun buildClient(mutualTls: Boolean): GrpcClient {
         val port = Settings.grpcServiceModePort
-        val builder = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .writeTimeout(10, TimeUnit.SECONDS)
+        val builder = baseClient.newBuilder()
 
         if (!mutualTls) {
             val client = builder.protocols(listOf(Protocol.H2_PRIOR_KNOWLEDGE)).build()

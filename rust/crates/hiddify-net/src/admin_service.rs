@@ -716,12 +716,12 @@ fn ensure_admin_bg_service_installed(
     if admin_bg_secret_path().exists() {
         let stamped = fs::read_to_string(admin_bg_build_stamp_path()).unwrap_or_default();
         let have = query_cli_build_id(Some(cli_path), explicit_build_id);
-        if !have.is_empty() && stamped.trim() == have.trim() {
-            if run_cli(cli_path, &["admin_bgservice", "start"]).is_ok()
-                && admin_bg_service_ready(Some(cli_path), explicit_build_id)
-            {
-                return Ok(());
-            }
+        if !have.is_empty()
+            && stamped.trim() == have.trim()
+            && run_cli(cli_path, &["admin_bgservice", "start"]).is_ok()
+            && admin_bg_service_ready(Some(cli_path), explicit_build_id)
+        {
+            return Ok(());
         }
     }
     let mut owner = owner_user.trim().to_string();
@@ -731,9 +731,6 @@ fn ensure_admin_bg_service_installed(
             .filter(|s| !s.is_empty())
             .or_else(|| env::var("USERNAME").ok().filter(|s| !s.is_empty()))
             .unwrap_or_default();
-    }
-    if !owner.is_empty() {
-        env::set_var("HIDDIFY_TUNNEL_OWNER", &owner);
     }
     elevate_admin_bg_install(cli_path, &owner)
 }
@@ -797,7 +794,57 @@ pub fn run_cli(cli_path: &str, args: &[&str]) -> Result<(), String> {
     }
 }
 
+fn create_private_file(path: &Path, content: &[u8], unix_mode: u32) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(unix_mode);
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = unix_mode;
+    }
+    let mut file = opts.open(path)?;
+    if let Err(err) = file.write_all(content).and_then(|_| file.sync_all()) {
+        let _ = fs::remove_file(path);
+        return Err(err);
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn create_private_temp_dir(prefix: &str) -> std::io::Result<PathBuf> {
+    use rand::rngs::OsRng;
+    use rand::Rng;
+
+    let base = env::temp_dir();
+    fs::create_dir_all(&base)?;
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let rand_suffix: u64 = OsRng.gen();
+    let dir = base.join(format!(
+        "{prefix}-{}-{nanos}-{rand_suffix:016x}",
+        std::process::id()
+    ));
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(&dir)?;
+    Ok(dir)
+}
+
 fn write_admin_bg_connect_request(req: &EnsureAdminBgServiceRequest) -> Result<PathBuf, String> {
+    use rand::rngs::OsRng;
+    use rand::Rng;
+
     #[derive(Serialize)]
     struct ConnectBody<'a> {
         #[serde(rename = "configContent")]
@@ -826,13 +873,18 @@ fn write_admin_bg_connect_request(req: &EnsureAdminBgServiceRequest) -> Result<P
     })
     .map_err(|e| e.to_string())?;
 
+    let base = env::temp_dir();
+    let _ = fs::create_dir_all(&base);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let pid = std::process::id();
-    let path = env::temp_dir().join(format!("hiddify-admin-bgservice-{pid}-{nanos}.json"));
-    fs::write(&path, &raw).map_err(|e| e.to_string())?;
+    let rand_suffix: u64 = OsRng.gen();
+    let path = base.join(format!(
+        "hiddify-admin-bgservice-{pid}-{nanos}-{rand_suffix:016x}.json"
+    ));
+    create_private_file(&path, &raw, 0o600).map_err(|e| e.to_string())?;
     Ok(path)
 }
 
@@ -996,16 +1048,17 @@ fn elevate_admin_bg_install(cli_path: &str, owner: &str) -> Result<(), ElevateEr
         "install".to_string(),
         owner.to_string(),
     ];
+    let owner_opt = (!owner.is_empty()).then_some(owner);
     if look_path("pkexec").is_some() {
         let mut cmd_args = vec!["pkexec".to_string()];
         cmd_args.extend(args.iter().cloned());
-        match run_elevated(&cmd_args, owner, None, Some(pkexec_refused)) {
+        match run_elevated(&cmd_args, owner_opt, None, Some(pkexec_refused)) {
             Ok(()) => return Ok(()),
             Err(err) => {
                 if !pkexec_has_no_agent(err.message()) {
                     return Err(err);
                 }
-                match elevate_with_sudo(&args, owner) {
+                match elevate_with_sudo(&args, owner_opt) {
                     Err(ElevateError::NoAdminPrompt(_)) => {
                         return Err(ElevateError::NoAdminAgent(no_admin_agent_error(
                             cli_path, owner,
@@ -1016,7 +1069,7 @@ fn elevate_admin_bg_install(cli_path: &str, owner: &str) -> Result<(), ElevateEr
             }
         }
     }
-    elevate_with_sudo(&args, owner)
+    elevate_with_sudo(&args, owner_opt)
 }
 
 pub fn pkexec_refused(code: i32, _stderr: &str) -> bool {
@@ -1129,7 +1182,7 @@ fn is_executable(path: &Path) -> bool {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn elevate_with_sudo(args: &[String], owner: &str) -> Result<(), ElevateError> {
+fn elevate_with_sudo(args: &[String], owner: Option<&str>) -> Result<(), ElevateError> {
     if look_path("sudo").is_none() {
         return Err(ElevateError::NoAdminPrompt(
             ERR_NO_ADMIN_PROMPT_MSG.to_string(),
@@ -1152,7 +1205,7 @@ fn elevate_with_sudo(args: &[String], owner: &str) -> Result<(), ElevateError> {
         if run_elevated(&non_interactive, owner, None, None).is_ok() {
             return Ok(());
         }
-        return elevate_in_terminal(args);
+        return elevate_in_terminal(args, owner);
     }
 
     let mut cmd_args = vec!["sudo".to_string(), "-A".to_string()];
@@ -1184,12 +1237,7 @@ fn sudo_askpass() -> Result<(String, Option<PathBuf>), ElevateError> {
         let Some(program) = look_path(program_name) else {
             continue;
         };
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let dir = env::temp_dir().join(format!("hiddify-askpass-{}-{nanos}", std::process::id()));
-        fs::create_dir_all(&dir).map_err(|e| {
+        let dir = create_private_temp_dir("hiddify-askpass").map_err(|e| {
             ElevateError::Other(format!("could not ask for the administrator password: {e}"))
         })?;
         let script_path = dir.join("askpass");
@@ -1208,13 +1256,7 @@ fn sudo_askpass() -> Result<(String, Option<PathBuf>), ElevateError> {
 
 #[cfg(not(target_os = "windows"))]
 fn write_executable_script(path: &Path, content: &str) -> std::io::Result<()> {
-    fs::write(path, content.as_bytes())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-    }
-    Ok(())
+    create_private_file(path, content.as_bytes(), 0o700)
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -1257,18 +1299,13 @@ fn find_terminal() -> Option<(PathBuf, Vec<String>)> {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn elevate_in_terminal(args: &[String]) -> Result<(), ElevateError> {
+fn elevate_in_terminal(args: &[String], owner: Option<&str>) -> Result<(), ElevateError> {
     let Some((terminal, terminal_args)) = find_terminal() else {
         return Err(ElevateError::NoAdminPrompt(
             ERR_NO_ADMIN_PROMPT_MSG.to_string(),
         ));
     };
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let dir = env::temp_dir().join(format!("hiddify-sudo-{}-{nanos}", std::process::id()));
-    fs::create_dir_all(&dir).map_err(|e| {
+    let dir = create_private_temp_dir("hiddify-sudo").map_err(|e| {
         ElevateError::Other(format!("could not ask for the administrator password: {e}"))
     })?;
     struct TempDirGuard(PathBuf);
@@ -1291,11 +1328,18 @@ fn elevate_in_terminal(args: &[String]) -> Result<(), ElevateError> {
 
     let quoted: Vec<String> = args.iter().map(|a| shell_quote(a)).collect();
     let err_file = dir.join("error");
+    create_private_file(&err_file, b"", 0o600).map_err(|e| {
+        ElevateError::Other(format!("could not ask for the administrator password: {e}"))
+    })?;
     let status_q = shell_quote(&status_path.to_string_lossy());
     let err_q = shell_quote(&err_file.to_string_lossy());
     let joined_args = quoted.join(" ");
+    let owner_export = match owner.filter(|s| !s.is_empty()) {
+        Some(o) => format!("export HIDDIFY_TUNNEL_OWNER={}\n", shell_quote(o)),
+        None => String::new(),
+    };
     let script = format!(
-        "#!/bin/sh\nexec 3>{status_q}\nprintf '\\033[1m%s\\033[0m\\n\\n' 'Hiddify needs root access for VPN mode'\nif ! sudo -v -p '[sudo] password for %u: '; then\n\techo refused >&3\n\texit 1\nfi\nsudo -n -- {joined_args} 2>{err_q}\ncode=$?\necho \"$code\" >&3\nexec 3>&-\nif [ \"$code\" != 0 ]; then\n\tcat {err_q}\n\tprintf '\\nPress Enter to close.'\n\tread -r _\nfi\n"
+        "#!/bin/sh\n{owner_export}exec 3>{status_q}\nprintf '\\033[1m%s\\033[0m\\n\\n' 'Hiddify needs root access for VPN mode'\nif ! sudo -v -p '[sudo] password for %u: '; then\n\techo refused >&3\n\texit 1\nfi\nsudo -n -- {joined_args} 2>{err_q}\ncode=$?\necho \"$code\" >&3\nexec 3>&-\nif [ \"$code\" != 0 ]; then\n\tcat {err_q}\n\tprintf '\\nPress Enter to close.'\n\tread -r _\nfi\n"
     );
     let script_path = dir.join("run");
     write_executable_script(&script_path, &script).map_err(|e| {
@@ -1314,6 +1358,9 @@ fn elevate_in_terminal(args: &[String]) -> Result<(), ElevateError> {
 
     let mut cmd = Command::new(&terminal);
     cmd.args(&terminal_args).arg(&script_path);
+    if let Some(o) = owner.filter(|s| !s.is_empty()) {
+        cmd.env("HIDDIFY_TUNNEL_OWNER", o);
+    }
     let mut child = cmd
         .spawn()
         .map_err(|_| ElevateError::NoAdminPrompt(ERR_NO_ADMIN_PROMPT_MSG.to_string()))?;
@@ -1396,7 +1443,7 @@ fn unblock_fifo(path: &Path) {
 #[cfg(not(target_os = "windows"))]
 fn run_elevated(
     cmd_and_args: &[String],
-    owner: &str,
+    owner: Option<&str>,
     extra_env: Option<(&str, &str)>,
     refused: Option<fn(i32, &str) -> bool>,
 ) -> Result<(), ElevateError> {
@@ -1404,8 +1451,8 @@ fn run_elevated(
     cmd.args(&cmd_and_args[1..]);
     cmd.stdout(Stdio::inherit());
     cmd.stderr(Stdio::piped());
-    if !owner.is_empty() {
-        cmd.env("HIDDIFY_TUNNEL_OWNER", owner);
+    if let Some(o) = owner.filter(|s| !s.is_empty()) {
+        cmd.env("HIDDIFY_TUNNEL_OWNER", o);
     }
     if let Some((k, v)) = extra_env {
         cmd.env(k, v);

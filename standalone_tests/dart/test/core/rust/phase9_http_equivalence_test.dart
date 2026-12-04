@@ -5,10 +5,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/analytics/analytics_filter.dart' as analytics_filter;
+import 'package:hiddify/core/analytics/analytics_filter.dart' as sentry_utils;
 import 'package:hiddify/core/http_client/native_http_client.dart';
 import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/gen/translations.g.dart';
-import 'package:hiddify/utils/sentry_utils.dart' as sentry_utils;
 
 void main() {
   group('Phase 9A Rust NativeHttpClient equivalence', () {

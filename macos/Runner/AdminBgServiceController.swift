@@ -15,6 +15,10 @@ final class TunnelServiceController {
     private let queue = DispatchQueue(label: "app.hiddify.tunnel-service")
     private let processLock = NSLock()
     private var activeProcess: Process?
+    private let buildIdLock = NSLock()
+    private var cachedBundledBuildId: String?
+    private var bundledBuildIdResolved = false
+    private var resolvingBundledBuildId = false
     private var connected = false
     /// True from the moment stop is requested until the disconnect child finishes.
     /// Keeps status from flipping back to "connected" if Flutter re-subscribes mid-stop.
@@ -22,6 +26,10 @@ final class TunnelServiceController {
     private var lastMessage: String?
     /// Lets MacOSVPNController push EventChannel updates when our flags change.
     var onStateChanged: (() -> Void)?
+
+    init() {
+        warmBundledCoreBuildIdAsync()
+    }
 
     private var installScript: URL? {
         Bundle.main.resourceURL?.appendingPathComponent("TunnelService/install-tunnel-service.sh")
@@ -66,7 +74,12 @@ final class TunnelServiceController {
                 if let error = error { result(Self.flutterError(error)) } else { result(nil) }
             }
         case "initialize", "status":
-            result(state())
+            queue.async {
+                _ = self.bundledCoreBuildId()
+                DispatchQueue.main.async {
+                    result(self.state())
+                }
+            }
         case "start":
             guard available else {
                 result(Self.flutterError("The VPN service is missing from this build. Proxy modes are available."))
@@ -158,6 +171,7 @@ final class TunnelServiceController {
             "settingsJSON": settingsJSON,
             "resources": resources,
             "disableMemoryLimit": arguments["disableMemoryLimit"] as? Bool ?? false,
+            "proxyOnly": arguments["proxyOnly"] as? Bool ?? false,
             "ownerPid": ProcessInfo.processInfo.processIdentifier,
         ]
         let requestURL = FileManager.default.temporaryDirectory
@@ -165,8 +179,13 @@ final class TunnelServiceController {
         defer { try? FileManager.default.removeItem(at: requestURL) }
         do {
             let data = try JSONSerialization.data(withJSONObject: request)
-            try data.write(to: requestURL, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: requestURL.path)
+            guard FileManager.default.createFile(
+                atPath: requestURL.path,
+                contents: data,
+                attributes: [.posixPermissions: 0o600]
+            ) else {
+                return "Couldn't prepare the VPN configuration."
+            }
         } catch {
             return "Couldn't prepare the VPN configuration."
         }
@@ -185,9 +204,10 @@ final class TunnelServiceController {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = ["--tunnel"] + arguments
+        let stdout = Pipe()
         let stderr = Pipe()
+        process.standardOutput = stdout
         process.standardError = stderr
-        process.standardOutput = Pipe()
         processLock.lock()
         activeProcess = process
         processLock.unlock()
@@ -210,13 +230,28 @@ final class TunnelServiceController {
         } catch {
             return "Couldn't talk to the VPN service."
         }
+        // Drain both pipes asynchronously so >64KB output never deadlocks the child before exit.
+        var stderrData = Data()
+        let ioGroup = DispatchGroup()
+        ioGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            _ = stdout.fileHandleForReading.readDataToEndOfFile()
+            ioGroup.leave()
+        }
+        ioGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            stderrData = stderr.fileHandleForReading.readDataToEndOfFile()
+            ioGroup.leave()
+        }
         if done.wait(timeout: .now() + timeoutSeconds) == .timedOut {
             NSLog("hiddify tunnel-service: --tunnel %@ timed out after %.2fs", command, Date().timeIntervalSince(childStarted))
             process.terminate()
             _ = done.wait(timeout: .now() + 2)
+            _ = ioGroup.wait(timeout: .now() + 1)
             if command == "disconnect" { return nil }
             return "The VPN service timed out."
         }
+        _ = ioGroup.wait(timeout: .now() + 2)
         NSLog("hiddify tunnel-service: --tunnel %@ finished in %.2fs status=%d",
               command, Date().timeIntervalSince(childStarted), process.terminationStatus)
         // Interrupted by stop/reset. Disconnect may be cancelled safely; a cancelled connect
@@ -226,7 +261,7 @@ final class TunnelServiceController {
             return "The VPN connection was cancelled."
         }
         if process.terminationStatus == 0 { return nil }
-        let message = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+        let message = String(data: stderrData, encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return message?.isEmpty == false ? message : "The VPN service command failed."
     }
@@ -265,19 +300,87 @@ final class TunnelServiceController {
         return bundled == stamped
     }
 
-    // Prints the build id embedded in this app's hiddify-core (via Hiddify --tunnel build-id).
+    private func warmBundledCoreBuildIdAsync() {
+        buildIdLock.lock()
+        if bundledBuildIdResolved || resolvingBundledBuildId {
+            buildIdLock.unlock()
+            return
+        }
+        resolvingBundledBuildId = true
+        buildIdLock.unlock()
+
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self else { return }
+            let computed = Self.computeBundledCoreBuildId()
+            self.buildIdLock.lock()
+            let wasResolved = self.bundledBuildIdResolved
+            if !wasResolved {
+                self.cachedBundledBuildId = computed
+                self.bundledBuildIdResolved = true
+            }
+            self.resolvingBundledBuildId = false
+            self.buildIdLock.unlock()
+            if !wasResolved, computed != nil {
+                DispatchQueue.main.async { [weak self] in
+                    self?.onStateChanged?()
+                }
+            }
+        }
+    }
+
+    // Returns the cached build id embedded in this app's hiddify-core (via Hiddify --tunnel build-id).
+    // Never blocks the Cocoa main thread with Process.waitUntilExit().
     private func bundledCoreBuildId() -> String? {
+        buildIdLock.lock()
+        if bundledBuildIdResolved {
+            let cached = cachedBundledBuildId
+            buildIdLock.unlock()
+            return cached
+        }
+        buildIdLock.unlock()
+
+        if Thread.isMainThread {
+            warmBundledCoreBuildIdAsync()
+            return nil
+        }
+
+        let computed = Self.computeBundledCoreBuildId()
+        buildIdLock.lock()
+        if !bundledBuildIdResolved {
+            cachedBundledBuildId = computed
+            bundledBuildIdResolved = true
+        }
+        let resolved = cachedBundledBuildId
+        buildIdLock.unlock()
+        return resolved
+    }
+
+    private static func computeBundledCoreBuildId() -> String? {
         guard let executable = Bundle.main.executableURL?.path else { return nil }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = ["--tunnel", "build-id"]
         let stdout = Pipe()
+        let stderr = Pipe()
         process.standardOutput = stdout
-        process.standardError = Pipe()
+        process.standardError = stderr
         do { try process.run() } catch { return nil }
+        var stdoutData = Data()
+        let ioGroup = DispatchGroup()
+        ioGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            stdoutData = stdout.fileHandleForReading.readDataToEndOfFile()
+            ioGroup.leave()
+        }
+        ioGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            _ = stderr.fileHandleForReading.readDataToEndOfFile()
+            ioGroup.leave()
+        }
         process.waitUntilExit()
+        _ = ioGroup.wait(timeout: .now() + 2)
         guard process.terminationStatus == 0 else { return nil }
-        let id = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+        let id = String(data: stdoutData, encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !id.isEmpty, id != "unset" else { return nil }
         return id

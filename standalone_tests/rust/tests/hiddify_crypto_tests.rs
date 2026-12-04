@@ -15,6 +15,22 @@ mod lib_tests {
         assert_eq!(first, second);
         assert!(dir.path().join(CERTIFICATE_FILE).exists());
         assert!(dir.path().join(PRIVATE_KEY_FILE).exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let key_mode = fs::metadata(dir.path().join(PRIVATE_KEY_FILE))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(key_mode, 0o600);
+        }
+        // Verify no leftover temp files remain
+        let entries: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(!entries.iter().any(|n| n.contains(".tmp")));
 
         // Corrupting the private key triggers automatic replacement
         fs::write(dir.path().join(PRIVATE_KEY_FILE), "garbage").expect("write garbage");

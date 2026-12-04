@@ -971,7 +971,7 @@ fn hex_encode(bytes: &[u8]) -> String {
 
 fn hex_decode(hex_str: &str) -> Result<Vec<u8>, &'static str> {
     let b = hex_str.as_bytes();
-    if b.len() % 2 != 0 {
+    if !b.len().is_multiple_of(2) {
         return Err("odd hex length");
     }
     let val = |c: u8| -> Result<u8, &'static str> {
@@ -983,8 +983,8 @@ fn hex_decode(hex_str: &str) -> Result<Vec<u8>, &'static str> {
         }
     };
     let mut out = Vec::with_capacity(b.len() / 2);
-    for pair in b.chunks_exact(2) {
-        out.push((val(pair[0])? << 4) | val(pair[1])?);
+    for &[hi, lo] in b.as_chunks::<2>().0 {
+        out.push((val(hi)? << 4) | val(lo)?);
     }
     Ok(out)
 }
@@ -1023,10 +1023,10 @@ pub fn md5sum(data: &[u8]) -> String {
     }
     msg.extend_from_slice(&bit_len.to_le_bytes());
 
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut m = [0u32; 16];
-        for (i, w) in chunk.chunks_exact(4).enumerate() {
-            m[i] = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+        for (i, &w) in chunk.as_chunks::<4>().0.iter().enumerate() {
+            m[i] = u32::from_le_bytes(w);
         }
         let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
         for i in 0..64 {
@@ -1242,14 +1242,14 @@ pub mod pb {
 
     fn put_i64(out: &mut Vec<u8>, field: u32, val: i64) {
         if val != 0 {
-            put_varint(out, ((field as u64) << 3) | 0);
+            put_varint(out, (field as u64) << 3);
             put_varint(out, val as u64);
         }
     }
 
     fn put_bool(out: &mut Vec<u8>, field: u32, val: bool) {
         if val {
-            put_varint(out, ((field as u64) << 3) | 0);
+            put_varint(out, (field as u64) << 3);
             out.push(1);
         }
     }

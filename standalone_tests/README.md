@@ -4,7 +4,7 @@ All unit, integration, FFI equivalence, and packaging tests are decoupled from t
 
 ## Directory Layout
 - `standalone_tests/rust/` — Independent Cargo package (`hiddify-standalone-tests`) containing all Rust unit, integration, and C-ABI v10 equivalence tests across all 7 workspace crates.
-- `standalone_tests/dart/` — Independent Flutter test package (`hiddify_standalone_tests`) referencing the root `hiddify` package via `path: ../..`, containing all Dart/Flutter unit, widget, drift migration, and Rust FFI equivalence tests plus `test.configs/`.
+- `standalone_tests/dart/` — Independent Flutter test package (`hiddify_standalone_tests`) referencing the root `hiddify` package via `path: ../..`, containing all Dart/Flutter unit, widget, drift migration, and Rust FFI equivalence tests.
 - `standalone_tests/packaging/` — Independent Python `unittest` suites for Linux AppImage packaging and launcher behavior.
 
 ## Running Tests

@@ -1,18 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
+import 'package:hiddify/core/localization/locale_preferences.dart';
 import 'package:hiddify/core/localization/translations.dart';
-import 'package:hiddify/features/home/widget/home_geo_ip_map.dart' show inferRegionCodeFromTag;
+import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/features/proxy/active/ip_widget.dart';
-import 'package:hiddify/features/proxy/keep_top/country_names.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Extracts the two-letter ISO country code of [proxy] from its live IP info or tag/name.
-String resolveProxyRegionCode(OutboundInfo proxy) {
+String resolveProxyRegionCode(OutboundInfo proxy, {bool allowIpInfo = true}) {
   if (proxy.isGroup) return '';
-  final ipCode = proxy.ipinfo.countryCode.trim().toUpperCase();
-  if (ipCode.length == 2) return ipCode == 'UK' ? 'GB' : ipCode;
-  return inferRegionCodeFromTag(proxy.tag);
+  return resolveOutboundCountryCode(proxy, allowIpInfo: allowIpInfo);
 }
 
 class ProxyRegionFilterBar extends ConsumerWidget {
@@ -31,11 +30,12 @@ class ProxyRegionFilterBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (proxies.isEmpty) return const SizedBox.shrink();
 
+    final autoCheckIp = ref.watch(Preferences.autoCheckIp);
     final counts = <String, int>{};
     var realNodeTotal = 0;
     for (final p in proxies) {
       if (!p.isGroup) realNodeTotal++;
-      final code = resolveProxyRegionCode(p);
+      final code = resolveProxyRegionCode(p, allowIpInfo: autoCheckIp);
       if (code.isNotEmpty) {
         counts[code] = (counts[code] ?? 0) + 1;
       }
@@ -49,6 +49,7 @@ class ProxyRegionFilterBar extends ConsumerWidget {
       });
 
     final t = ref.watch(translationsProvider).requireValue;
+    final langCode = ref.watch(localePreferencesProvider).flutterLocale.languageCode;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final totalShown = realNodeTotal > 0 ? realNodeTotal : proxies.length;
@@ -80,7 +81,7 @@ class ProxyRegionFilterBar extends ConsumerWidget {
           final code = entry.key;
           final count = entry.value;
           final active = selectedRegion == code;
-          final label = countryNames[code] ?? code;
+          final label = localizedCountryLabel(code, langCode: langCode);
 
           return _RegionCapsule(
             active: active,

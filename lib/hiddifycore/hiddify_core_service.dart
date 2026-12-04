@@ -986,4 +986,15 @@ class HiddifyCoreService with InfraLogger {
       }
     });
   }
+
+  Future<void> dispose() async {
+    final activeSubs = subscriptions.values.whereType<StreamSubscription>().toList();
+    subscriptions.clear();
+    for (final sub in activeSubs) {
+      await sub.cancel();
+    }
+    await statusController.close();
+    await _stopRequests.close();
+    await core.dispose();
+  }
 }

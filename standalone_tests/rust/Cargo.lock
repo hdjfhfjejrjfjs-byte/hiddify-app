@@ -866,7 +866,6 @@ dependencies = [
 name = "hiddify-crypto"
 version = "0.1.0"
 dependencies = [
- "aes",
  "aes-gcm",
  "base64 0.22.1",
  "der",
@@ -907,8 +906,6 @@ dependencies = [
  "hiddify-diagnostics",
  "hiddify-net",
  "hiddify-profile",
- "hiddify-ray2sing",
- "indexmap",
  "serde",
  "serde_json",
 ]
@@ -920,7 +917,6 @@ dependencies = [
  "aes",
  "aes-gcm",
  "base64 0.22.1",
- "chacha20poly1305",
  "flate2",
  "hiddify-config",
  "hiddify-diagnostics",

@@ -26,12 +26,12 @@ enum LogLevel {
   bool get isVerbose => index <= LogLevel.debug.index;
 
   Color? get color => switch (this) {
-    trace => Colors.lightBlueAccent,
-    debug => Colors.grey,
-    info => Colors.lightGreen,
-    warn => Colors.orange,
-    error => Colors.redAccent,
-    fatal => Colors.red,
-    panic => Colors.red,
+    trace => const Color(0xFF0284C7),
+    debug => const Color(0xFF64748B),
+    info => const Color(0xFF16A34A),
+    warn => const Color(0xFFD97706),
+    error => const Color(0xFFDC2626),
+    fatal => const Color(0xFFB91C1C),
+    panic => const Color(0xFFB91C1C),
   };
 }

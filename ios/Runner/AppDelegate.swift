@@ -49,13 +49,8 @@ import Sentry
         }
         register(MethodHandler.name) { MethodHandler.register(with: $0) }
         register(PlatformMethodHandler.name) { PlatformMethodHandler.register(with: $0) }
-        register(FileMethodHandler.name) { FileMethodHandler.register(with: $0) }
         register(StatusEventHandler.name) { StatusEventHandler.register(with: $0) }
         register(AlertsEventHandler.name) { AlertsEventHandler.register(with: $0) }
-//        LogsEventHandler.register(with: self.registrar(forPlugin: LogsEventHandler.name)!)
-//        GroupsEventHandler.register(with: self.registrar(forPlugin: GroupsEventHandler.name)!)
-//        ActiveGroupsEventHandler.register(with: self.registrar(forPlugin: ActiveGroupsEventHandler.name)!)
-//        StatsEventHandler.register(with: self.registrar(forPlugin: StatsEventHandler.name)!)
     }
 }
 

@@ -1,5 +1,5 @@
-*.crt
-*.p12
+/*.crt
+/*.p12
 # Miscellaneous
 *.class
 *.log
@@ -14,7 +14,6 @@
 .svn/
 .swiftpm/
 migrate_working_dir/
-.github/help
 # IntelliJ related
 *.iml
 *.ipr
@@ -82,9 +81,10 @@ windows/sign.cer
 /sign.pfx
 .ci-secrets-export/
 
-# Local-only legacy non-Rust archive (not tracked in Git)
-archive/
+# Local-only legacy non-Rust & dead-code archive (not tracked in Git)
 /archive/
+/.agents/
+/ui_prototype/
 
 # Standalone test suite build outputs
 /standalone_tests/rust/target/

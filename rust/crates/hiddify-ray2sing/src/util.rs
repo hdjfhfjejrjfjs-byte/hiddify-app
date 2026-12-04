@@ -37,10 +37,7 @@ pub fn decode_base64_if_needed(raw: &str) -> (String, bool) {
 }
 
 pub fn normalize_str(ss: &str) -> String {
-    ss.trim()
-        .to_lowercase()
-        .replace('_', "")
-        .replace('-', "")
+    ss.trim().to_lowercase().replace(['_', '-'], "")
 }
 
 pub fn unescape_html_ampersand(link: &str) -> String {
@@ -258,7 +255,7 @@ pub fn from_hex(b: u8) -> Option<u8> {
 }
 
 pub fn hex_decode(s: &str) -> Result<Vec<u8>, String> {
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return Err("odd hex length".to_string());
     }
     let bytes = s.as_bytes();

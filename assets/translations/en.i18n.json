@@ -798,6 +798,29 @@
         "title": "Chain",
         "subtitle": "Extra security & unblocker",
         "finalIp": "Final IP",
+        "overview": {
+          "topologyTitle": "Live packet route",
+          "appNode": "App",
+          "mainNodeTitle": "Main proxy",
+          "targetWeb": "Internet",
+          "finalExitBadge": "Final exit IP",
+          "hop1Badge": "Hop 1 · Entry",
+          "hop2Badge": "Hop 2 · Exit",
+          "directTitle": "Direct proxy (Chain off)",
+          "directSubtitle": "Single-hop via main proxy for lowest latency",
+          "directExplain": "Traffic travels directly through your active proxy profile to destination websites.",
+          "unblockerTitle": "Proxy unblocker",
+          "unblockerSubtitle": "Bypass local blocking to reach your main proxy",
+          "unblockerExplain": "Connects through an entry relay first to bypass local censorship, then dials your main proxy inside the tunnel; websites still see your main proxy's exit IP.",
+          "extraTitle": "Extra security",
+          "extraSubtitle": "Shield traffic from untrusted proxies and mask exit IP",
+          "extraExplain": "Connects to your main proxy first, then adds an encrypted exit relay; your proxy provider cannot inspect your traffic and websites see the exit relay's IP.",
+          "modeSectionTitle": "Chain mode",
+          "engineSectionTitle": "Relay engine",
+          "paramsSectionTitle": "Parameters",
+          "warpDesc": "Cloudflare WireGuard / MASQUE tunnel",
+          "psiphonDesc": "Censorship-resistant network with region selection"
+        },
         "levels": {
           "app": {
             "title": "App",
@@ -998,6 +1021,9 @@
       "settings": {
         "import": {
           "msg": "This overwrites all configuration options with the imported values. Continue?"
+        },
+        "reset": {
+          "msg": "Reset all configuration options to their default values?"
         }
       },
       "profile": {

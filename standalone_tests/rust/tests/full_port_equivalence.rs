@@ -57,14 +57,13 @@ fn c_abi_profile_and_config_full_workflow() {
         assert_eq!(merged["extra-security"]["mode"], "warp_auto");
         assert_eq!(merged["dns"], "1.1.1.1");
 
-        // 3. Release tag parser
-        let tag = CString::new("v5.9.15.dev+50915").unwrap();
-        let tag_json: Value = serde_json::from_str(
-            &take_str(hiddify_diagnostics_parse_release_tag_json(tag.as_ptr())).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(tag_json["version"], "5.9.15");
-        assert_eq!(tag_json["suffix"], "dev");
-        assert_eq!(tag_json["build_number"], "50915");
+        // 3. Release tag parser (direct Rust crate API) + download problem C-ABI
+        let parsed_tag = hiddify_diagnostics::parse_release_tag("v5.9.15.dev+50915").unwrap();
+        assert_eq!(parsed_tag.version, "5.9.15");
+        assert_eq!(parsed_tag.suffix, "dev");
+        assert_eq!(parsed_tag.build_number, "50915");
+
+        assert!(hiddify_profile_download_problem_of_status(404) >= 0);
+        assert_eq!(hiddify_profile_download_problem_of_core(0, 200), -1);
     }
 }

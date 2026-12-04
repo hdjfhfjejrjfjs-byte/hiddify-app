@@ -78,9 +78,6 @@ class AddProfileNotifier extends _$AddProfileNotifier with AppLogger {
           }
       }
     });
-    ref.onDispose(() {
-      if (!(_cancelToken?.isCancelled ?? true)) _cancelToken?.cancel();
-    });
     return const AsyncData(null);
   }
 
@@ -154,7 +151,13 @@ class AddProfileNotifier extends _$AddProfileNotifier with AppLogger {
     if (state.isLoading) return;
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
-      final task = _profilesRepo.upsertRemote(url, userOverride: userOverride, activate: true, onRetry: _onRetry);
+      final task = _profilesRepo.upsertRemote(
+        url,
+        userOverride: userOverride,
+        cancelToken: _cancelToken = NativeCancelToken(),
+        activate: true,
+        onRetry: _onRetry,
+      );
       return await task
           .match(
             (err) {
@@ -202,7 +205,7 @@ class UpdateProfileNotifier extends _$UpdateProfileNotifier with AppLogger {
 
               await ref.read(activeProfileProvider.future).then((active) async {
                 if (active != null && active.id == profile.id) {
-                  await ref.read(connectionNotifierProvider.notifier).reconnect(profile);
+                  await ref.read(connectionNotifierProvider.notifier).reconnect(active);
                 }
               });
               return unit;

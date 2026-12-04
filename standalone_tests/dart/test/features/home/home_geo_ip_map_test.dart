@@ -332,4 +332,76 @@ void main() {
       expect(sonarGlobalCenter.dx, closeTo(expectedCenterX, 0.05));
     }
   });
+
+  testWidgets('autoCheckIp = false hides real exit IP on HUD and locates strictly by node tag centroid', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 620);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    SharedPreferences.setMockInitialValues({'auto_check_ip': false});
+    final prefsOff = await SharedPreferences.getInstance();
+    final streamCtrl = StreamController<OutboundGroupList>.broadcast();
+    addTearDown(streamCtrl.close);
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => Future.value(prefsOff)),
+        translationsProvider.overrideWith((_) => AppLocale.en.build()),
+        connectionNotifierProvider.overrideWith(_StubConnectionNotifier.new),
+        mainOutboundsNotifierProvider.overrideWith(() => _ControllableMainOutbounds(streamCtrl)),
+        proxiesOverviewNotifierProvider.overrideWith(_StubProxiesOverviewNotifier.new),
+        activeProfileProxiesProvider.overrideWith((_) => Future.value(const [])),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(sharedPreferencesProvider.future);
+    await container.read(translationsProvider.future);
+    final appTheme = AppTheme(AppThemeMode.system, 'en');
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: appTheme.lightTheme(null),
+          darkTheme: appTheme.darkTheme(null),
+          themeMode: ThemeMode.dark,
+          home: const Scaffold(body: HomeGeoIpMap()),
+        ),
+      ),
+    );
+
+    // Node tag says Singapore, even if cached ipinfo carries a US IP/coords:
+    // with autoCheckIp = false, IP/org/coords from ipinfo MUST be ignored and hidden!
+    streamCtrl.add(
+      _singleActiveNode(
+        tag: '🇸🇬 Singapore 01 § 0',
+        tagDisplay: '🇸🇬 Singapore 01',
+        ip: '198.51.100.77',
+        countryCode: 'US',
+        city: 'Los Angeles',
+        org: 'Cloudflare',
+        lat: 34.05,
+        lon: -118.24,
+        delay: 38,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 950));
+
+    expect(find.textContaining('198.51.100.77'), findsNothing);
+    expect(find.textContaining('Los Angeles'), findsNothing);
+
+    final sgCentroid = countryRepresentativeCoords['SG']!;
+    final sgUV = latLonToWorldMapUV(sgCentroid.$1, sgCentroid.$2);
+    final stageRender = tester.renderObject<RenderBox>(find.byKey(const ValueKey('home_geo_map_stage_box')));
+    final sgScreen = stageRender.localToGlobal(
+      Offset(sgUV.dx * stageRender.size.width, sgUV.dy * stageRender.size.height),
+    );
+    final sonarCenter = tester.getCenter(find.byKey(const ValueKey('home_exit_sonar_ring')));
+    expect(sgScreen.dx, closeTo(sonarCenter.dx, 0.2));
+    expect(sgScreen.dy, closeTo(sonarCenter.dy, 0.2));
+  });
 }

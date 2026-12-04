@@ -1,0 +1,416 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
+
+class VectorWorldStagePainter extends CustomPainter {
+  VectorWorldStagePainter({
+    required this.mapData,
+    required this.scale,
+    required this.isDark,
+    required this.trueBlack,
+    required this.isConnected,
+    required this.activeCountryCode,
+    required this.subscriptionCodes,
+    required this.targetWorld,
+    required this.routePhase,
+    required this.routeAlpha,
+    required this.primaryColor,
+    required this.successColor,
+    this.originWorld,
+    this.relayWorld,
+    this.chainColor,
+  });
+
+  final WorldVectorMapData? mapData;
+  final double scale;
+  final bool isDark;
+  final bool trueBlack;
+  final bool isConnected;
+  final String activeCountryCode;
+  final Set<String> subscriptionCodes;
+  final Offset? originWorld;
+  final Offset? relayWorld;
+  final Offset targetWorld;
+  final double routePhase;
+  final double routeAlpha;
+  final Color primaryColor;
+  final Color successColor;
+  final Color? chainColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final data = mapData;
+    final inv = 1.0 / math.max(0.2, scale);
+
+    if (data != null) {
+      // 1. Graticule lat/lon grid
+      canvas.drawPath(
+        data.graticuleMinorPath,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.65 * inv
+          ..color = (isDark ? Colors.white : Colors.blueGrey.shade700).withValues(alpha: isDark ? 0.055 : 0.07),
+      );
+      canvas.drawPath(
+        data.graticuleMajorPath,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.85 * inv
+          ..color = primaryColor.withValues(alpha: isDark ? 0.12 : 0.14),
+      );
+
+      // 2. All 238 countries & islands landmass fill + crisp hairline borders
+      final landFill = trueBlack
+          ? const Color(0xFF1A222E)
+          : (isDark ? const Color(0xFF1E293B) : const Color(0xFFD5E1EF));
+      final borderColor = isDark
+          ? const Color(0xFF475569).withValues(alpha: 0.78)
+          : const Color(0xFF94A3B8).withValues(alpha: 0.85);
+
+      canvas.drawPath(data.allLandPath, Paint()..color = landFill);
+      canvas.drawPath(
+        data.allLandPath,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.85 * inv
+          ..strokeJoin = StrokeJoin.round
+          ..color = borderColor,
+      );
+
+      // 3. Subtle tint on all countries available in the user's subscription
+      for (final code in subscriptionCodes) {
+        if (code == activeCountryCode) continue;
+        final cPath = data.countryPaths[code];
+        if (cPath == null) continue;
+        canvas.drawPath(
+          cPath,
+          Paint()..color = primaryColor.withValues(alpha: isDark ? 0.15 : 0.13),
+        );
+        canvas.drawPath(
+          cPath,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.05 * inv
+            ..color = primaryColor.withValues(alpha: isDark ? 0.45 : 0.42),
+        );
+      }
+
+      // 4. Luminous highlight on the currently connected country's territory
+      if (isConnected && activeCountryCode.isNotEmpty) {
+        final activePath = data.countryPaths[activeCountryCode];
+        if (activePath != null) {
+          canvas.drawPath(
+            activePath,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 4.5 * inv
+              ..maskFilter = MaskFilter.blur(BlurStyle.normal, 3.0 * inv)
+              ..color = successColor.withValues(alpha: 0.36),
+          );
+          canvas.drawPath(
+            activePath,
+            Paint()..color = successColor.withValues(alpha: isDark ? 0.28 : 0.24),
+          );
+          canvas.drawPath(
+            activePath,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.45 * inv
+              ..strokeJoin = StrokeJoin.round
+              ..color = successColor.withValues(alpha: 0.95),
+          );
+        }
+      }
+    }
+
+    // 5. Flowing curved route arc(s)
+    if (routeAlpha > 0.05) {
+      final p1 = originWorld;
+      final p2 = targetWorld;
+      if (p1 != null) {
+        final dist = (p2 - p1).distance;
+        if (dist >= 4) {
+          canvas.drawCircle(
+            p1,
+            3.2 * inv,
+            Paint()..color = primaryColor.withValues(alpha: 0.80 * routeAlpha),
+          );
+          if (chainColor != null) {
+            final mid = relayWorld != null && (relayWorld! - p2).distance > 12.0
+                ? relayWorld!
+                : Offset(
+                    (p1.dx + p2.dx) * 0.5 + (p2.dy - p1.dy) * 0.12,
+                    math.min(p1.dy, p2.dy) - math.max(22.0, dist * 0.15),
+                  );
+            _drawFlowingQuad(canvas, p1, mid, chainColor!, routePhase, routeAlpha, inv);
+            _drawFlowingQuad(canvas, mid, p2, successColor, routePhase, routeAlpha, inv);
+            canvas.drawCircle(mid, 3.8 * inv, Paint()..color = chainColor!.withValues(alpha: routeAlpha));
+          } else {
+            _drawFlowingQuad(
+              canvas,
+              p1,
+              p2,
+              successColor,
+              routePhase,
+              routeAlpha,
+              inv,
+              baseStartColor: primaryColor,
+            );
+          }
+        }
+      } else if (chainColor != null && relayWorld != null && (p2 - relayWorld!).distance >= 4) {
+        _drawFlowingQuad(canvas, relayWorld!, p2, successColor, routePhase, routeAlpha, inv, baseStartColor: chainColor);
+        canvas.drawCircle(relayWorld!, 3.8 * inv, Paint()..color = chainColor!.withValues(alpha: routeAlpha));
+      }
+    }
+  }
+
+  void _drawFlowingQuad(
+    Canvas canvas,
+    Offset a,
+    Offset b,
+    Color activeColor,
+    double t,
+    double alpha,
+    double inv, {
+    Color? baseStartColor,
+  }) {
+    final segDist = (b - a).distance;
+    if (segDist < 2) return;
+    final ctrl = Offset(
+      (a.dx + b.dx) * 0.5,
+      math.min(a.dy, b.dy) - math.max(18.0 * inv, segDist * 0.21),
+    );
+    final path = Path()
+      ..moveTo(a.dx, a.dy)
+      ..quadraticBezierTo(ctrl.dx, ctrl.dy, b.dx, b.dy);
+
+    final basePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6 * inv
+      ..strokeCap = StrokeCap.round
+      ..shader = LinearGradient(
+        colors: [
+          (baseStartColor ?? activeColor).withValues(alpha: 0.22 * alpha),
+          activeColor.withValues(alpha: 0.78 * alpha),
+        ],
+      ).createShader(Rect.fromPoints(a, b));
+    canvas.drawPath(path, basePaint);
+
+    final dashPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0 * inv
+      ..strokeCap = StrokeCap.round
+      ..color = activeColor.withValues(alpha: 0.92 * alpha);
+
+    final dashLen = 7.0 * inv;
+    final gapLen = 6.0 * inv;
+    final step = dashLen + gapLen;
+    for (final metric in path.computeMetrics()) {
+      var start = -(t * step);
+      while (start < metric.length) {
+        final s0 = math.max(0.0, start);
+        final e0 = math.min(metric.length, start + dashLen);
+        if (e0 > s0) {
+          canvas.drawPath(metric.extractPath(s0, e0), dashPaint);
+        }
+        start += step;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant VectorWorldStagePainter old) =>
+      old.mapData != mapData ||
+      old.scale != scale ||
+      old.isDark != isDark ||
+      old.trueBlack != trueBlack ||
+      old.isConnected != isConnected ||
+      old.activeCountryCode != activeCountryCode ||
+      old.subscriptionCodes != subscriptionCodes ||
+      old.originWorld != originWorld ||
+      old.targetWorld != targetWorld ||
+      old.relayWorld != relayWorld ||
+      old.routePhase != routePhase ||
+      old.routeAlpha != routeAlpha ||
+      old.chainColor != chainColor;
+}
+
+class VectorMapLabelsPainter extends CustomPainter {
+  VectorMapLabelsPainter({
+    required this.mapData,
+    required this.langCode,
+    required this.zoom,
+    required this.scale,
+    required this.tx,
+    required this.ty,
+    required this.isDark,
+    required this.activeCountryCode,
+    this.avoidPinCenter,
+  });
+
+  final WorldVectorMapData mapData;
+  final String langCode;
+  final double zoom;
+  final double scale;
+  final double tx;
+  final double ty;
+  final bool isDark;
+  final String activeCountryCode;
+  final Offset? avoidPinCenter;
+
+  static const Set<String> _rtlLangs = {'ar', 'fa', 'he', 'ur'};
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final textDir = _rtlLangs.contains(langCode) ? TextDirection.rtl : TextDirection.ltr;
+    final placed = <Rect>[
+      if (avoidPinCenter != null)
+        Rect.fromCenter(center: avoidPinCenter! + const Offset(0, 26), width: 220, height: 84),
+    ];
+
+    final maxCountryRank = zoom < 1.5
+        ? 2
+        : zoom < 2.4
+        ? 3
+        : zoom < 3.8
+        ? 5
+        : 7;
+
+    final countryColor = isDark
+        ? const Color(0xFFCBD5E1).withValues(alpha: 0.72)
+        : const Color(0xFF334155).withValues(alpha: 0.76);
+    final haloColor = isDark
+        ? const Color(0xFF0E131B).withValues(alpha: 0.82)
+        : const Color(0xFFF1F5F9).withValues(alpha: 0.88);
+
+    // 1. Country names
+    for (final c in mapData.countries) {
+      if (c.rank > maxCountryRank && c.iso2 != activeCountryCode) continue;
+      final sx = tx + scale * c.worldPos.dx;
+      final sy = ty + scale * c.worldPos.dy;
+      if (sx < 24 || sx > size.width - 24 || sy < 18 || sy > size.height - 18) continue;
+
+      final label = c.localizedName(langCode);
+      if (label.isEmpty) continue;
+      final isMajor = c.rank <= 2;
+      final fontSize = isMajor ? 11.5 : 10.5;
+
+      final tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: TextStyle(
+            fontSize: fontSize,
+            fontWeight: c.iso2 == activeCountryCode ? FontWeight.w700 : FontWeight.w600,
+            letterSpacing: 0.4,
+            color: countryColor,
+            shadows: [Shadow(color: haloColor, blurRadius: 4)],
+          ),
+        ),
+        textDirection: textDir,
+      )..layout();
+
+      final rect = Rect.fromCenter(center: Offset(sx, sy), width: tp.width + 14, height: tp.height + 8);
+      if (placed.any((r) => r.overlaps(rect))) {
+        tp.dispose();
+        continue;
+      }
+      placed.add(rect);
+      tp.paint(canvas, Offset(sx - tp.width * 0.5, sy - tp.height * 0.5));
+      tp.dispose();
+    }
+
+    // 2. City dots & names (progressive LOD as user zooms in)
+    if (zoom >= 1.75) {
+      final maxCityTier = zoom < 2.8
+          ? 1
+          : zoom < 4.8
+          ? 2
+          : 3;
+      final cityColor = isDark
+          ? const Color(0xFFE2E8F0).withValues(alpha: 0.88)
+          : const Color(0xFF1E293B).withValues(alpha: 0.88);
+      final dotPaint = Paint()
+        ..color = isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569);
+
+      for (final city in mapData.cities) {
+        final effectiveTier = city.iso2 == activeCountryCode ? city.tier - 1 : city.tier;
+        if (effectiveTier > maxCityTier) continue;
+
+        final sx = tx + scale * city.worldPos.dx;
+        final sy = ty + scale * city.worldPos.dy;
+        if (sx < 20 || sx > size.width - 20 || sy < 16 || sy > size.height - 16) continue;
+
+        final label = city.localizedName(langCode);
+        if (label.isEmpty) continue;
+
+        final tp = TextPainter(
+          text: TextSpan(
+            text: label,
+            style: TextStyle(
+              fontSize: city.tier == 1 ? 10.5 : 9.8,
+              fontWeight: city.tier == 1 ? FontWeight.w600 : FontWeight.w500,
+              color: cityColor,
+              shadows: [Shadow(color: haloColor, blurRadius: 3.5)],
+            ),
+          ),
+          textDirection: textDir,
+        )..layout();
+
+        final box = Rect.fromLTWH(sx - 4, sy - tp.height * 0.5 - 2, tp.width + 14, tp.height + 4);
+        if (placed.any((r) => r.overlaps(box))) {
+          tp.dispose();
+          continue;
+        }
+        placed.add(box);
+
+        canvas.drawCircle(Offset(sx, sy), city.tier == 1 ? 2.4 : 1.8, dotPaint);
+        tp.paint(canvas, Offset(sx + 5, sy - tp.height * 0.5));
+        tp.dispose();
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant VectorMapLabelsPainter old) =>
+      old.mapData != mapData ||
+      old.langCode != langCode ||
+      old.zoom != zoom ||
+      old.scale != scale ||
+      old.tx != tx ||
+      old.ty != ty ||
+      old.isDark != isDark ||
+      old.activeCountryCode != activeCountryCode ||
+      old.avoidPinCenter != avoidPinCenter;
+}
+
+class SonarRingsPainter extends CustomPainter {
+  const SonarRingsPainter({required this.phase, required this.color});
+
+  final double phase;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    for (final shift in [0.0, 0.5]) {
+      final p = (phase + shift) % 1.0;
+      final radius = 6.0 + 18.0 * Curves.easeOut.transform(p);
+      final alpha = (1.0 - p) * 0.78;
+      canvas.drawCircle(
+        c,
+        radius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..color = color.withValues(alpha: alpha),
+      );
+    }
+    canvas.drawCircle(c, 7.5, Paint()..color = Colors.white.withValues(alpha: 0.94));
+    canvas.drawCircle(c, 5.5, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(covariant SonarRingsPainter old) => old.phase != phase || old.color != color;
+}

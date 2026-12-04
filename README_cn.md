@@ -179,7 +179,7 @@ Hiddify 应用是一款免费、开源、无广告的代理和 VPN 客户端，�
 
 ## 👩‍🏫 合作与联系
 
-Hiddify 是一个社区驱动的项目。如果您想参与贡献，请阅读[贡献指南](./CONTRIBUTING.md)。我们特别欢迎以下方面的帮助：**Flutter、Go、iOS 开发（Swift）和 Android 开发（Kotlin）**。
+Hiddify 是一个社区驱动的项目。如果您想参与贡献，请阅读[贡献指南](./CONTRIBUTING.md)。我们特别欢迎以下方面的帮助：**Flutter、Rust、iOS 开发（Swift）和 Android 开发（Kotlin）**。
 
 <div align=center>
 <br>

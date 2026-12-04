@@ -185,7 +185,7 @@ pub fn parse_config_offline(req: &ParseOfflineRequest) -> Result<Value, String> 
     };
 
     match parse_singbox_content(&structured, req.full_config) {
-        Ok(val) => return Ok(val),
+        Ok(val) => Ok(val),
         Err(singbox_err) => {
             match parse_clash_content(content) {
                 ClashParseOutcome::Parsed(mut clash_val) => {

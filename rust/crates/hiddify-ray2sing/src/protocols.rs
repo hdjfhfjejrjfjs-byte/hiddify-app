@@ -722,7 +722,7 @@ pub fn mieru_singbox(uri: &str) -> Result<Value, String> {
         return Err("the number of protocols must be the same as the number of ports".to_string());
     }
     let mut bindings = Vec::with_capacity(protocols.len());
-    for (proto, port_s) in protocols.into_iter().zip(ports.into_iter()) {
+    for (proto, port_s) in protocols.into_iter().zip(ports) {
         let mut bm = Map::new();
         if !proto.is_empty() {
             bm.insert("protocol".to_string(), Value::String(proto));

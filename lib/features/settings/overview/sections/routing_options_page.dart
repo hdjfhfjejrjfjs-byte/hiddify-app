@@ -36,13 +36,16 @@ class RoutingOptionsPage extends HookConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final rules = ref.watch(rulesNotifierProvider);
 
-    useMemoized(() {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (routeRule != null && context.mounted) {
-          await ref.read(rulesNotifierProvider.notifier).importRulesFromDeepLink(routeRule!);
-        }
-      });
-    });
+    useEffect(() {
+      if (routeRule != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (context.mounted) {
+            await ref.read(rulesNotifierProvider.notifier).importRulesFromDeepLink(routeRule!);
+          }
+        });
+      }
+      return null;
+    }, [routeRule]);
 
     final actionsRow = <Widget>[
       const _RegionChip(),
@@ -74,7 +77,7 @@ class RoutingOptionsPage extends HookConsumerWidget {
               onTap: () async {
                 final ok = await dialogs.showConfirmation(
                   title: options.reset,
-                  message: t.dialogs.confirmation.settings.import.msg,
+                  message: t.dialogs.confirmation.settings.reset.msg,
                   icon: Icons.restart_alt_rounded,
                   positiveBtnTxt: t.common.reset,
                   isDestructive: true,
@@ -405,7 +408,11 @@ class _LogoStack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ring = Theme.of(context).scaffoldBackgroundColor;
+    final theme = Theme.of(context);
+    final scaffoldBg = Scaffold.maybeOf(context)?.widget.backgroundColor;
+    final ring = scaffoldBg == Colors.transparent
+        ? theme.colorScheme.surfaceContainerLow
+        : theme.scaffoldBackgroundColor;
     return SizedBox(
       width: _size + (children.length - 1) * _step,
       height: _size,

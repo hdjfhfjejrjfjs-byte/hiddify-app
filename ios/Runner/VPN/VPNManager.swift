@@ -1,10 +1,3 @@
-//
-//  VPNManager.swift
-//  Runner
-//
-//  Created by GFWFighter on 7/25/1402 AP.
-//
-
 import Foundation
 import Combine
 import NetworkExtension
@@ -25,110 +18,87 @@ struct VPNManagerAlert {
 
 class VPNManager: ObservableObject {
     private var cancelBag: Set<AnyCancellable> = []
-    
+
     private var observer: NSObjectProtocol?
     private var manager = NEVPNManager.shared()
     private var loaded: Bool = false
-    private var timer: Timer?
-            
+
     static let shared: VPNManager = VPNManager()
-        
+
     @Published private(set) var state: NEVPNStatus = .invalid
     @Published private(set) var alert: VPNManagerAlert = .init(alert: nil, message: nil)
-    
-    @Published private(set) var upload: Int64 = 0
-    @Published private(set) var download: Int64 = 0
-    @Published private(set) var elapsedTime: TimeInterval = 0
-    
-    private var _connectTime: Date?
-    private var connectTime: Date? {
-        set {
-            UserDefaults(suiteName: FilePath.groupName)?.set(newValue?.timeIntervalSince1970, forKey: "SingBoxConnectTime")
-            _connectTime = newValue
-        }
-        get {
-            if let _connectTime {
-                return _connectTime
-            }
-            guard let interval = UserDefaults(suiteName: FilePath.groupName)?.value(forKey: "SingBoxConnectTime") as? TimeInterval else {
-                return nil
-            }
-            return Date(timeIntervalSince1970: interval)
-        }
-    }
-    private var readingWS: Bool = false
-    
-    @Published var isConnectedToAnyVPN: Bool = false
-    
+
     init() {
-        observer = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: nil, queue: nil) { [weak self] notification in
+        observer = NotificationCenter.default.addObserver(
+            forName: .NEVPNStatusDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
             guard let self else { return }
             guard let connection = notification.object as? NEVPNConnection else { return }
             // Ignore other apps' VPN sessions; only mirror our loaded manager.
             guard connection === self.manager.connection else { return }
             self.state = connection.status
         }
-        
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            updateStats()
-            elapsedTime = -1 * (connectTime?.timeIntervalSinceNow ?? 0)
-        }
     }
-                
+
     deinit {
         if let observer {
             NotificationCenter.default.removeObserver(observer)
         }
-        timer?.invalidate()
     }
-    
-    func setup() async throws {
-        // guard !loaded else { return }
-        loaded = true
-        do {
-            try await loadVPNPreference()
-        } catch {
-            print(error.localizedDescription)
+
+    func clearAlert() {
+        if Thread.isMainThread {
+            alert = .init(alert: nil, message: nil)
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.alert = .init(alert: nil, message: nil)
+            }
         }
     }
-    
-    private func loadVPNPreference() async throws {
+
+    func setup() async throws {
         do {
-            let managers = try await NETunnelProviderManager.loadAllFromPreferences()
-            if let manager = managers.first {
+            try await loadVPNPreference()
+            loaded = true
+        } catch {
+            loaded = false
+            throw error
+        }
+    }
+
+    private func loadVPNPreference() async throws {
+        let managers = try await NETunnelProviderManager.loadAllFromPreferences()
+        if let manager = managers.first {
+            await MainActor.run {
                 self.manager = manager
                 // After relaunch NEVPNStatusDidChange may not fire; read the live tunnel status.
                 self.state = manager.connection.status
-                return
             }
-            let newManager = NETunnelProviderManager()
-            let `protocol` = NETunnelProviderProtocol()
-            `protocol`.providerBundleIdentifier = Bundle.main.baseBundleIdentifier + ".HiddifyPacketTunnel"
-            `protocol`.serverAddress = "localhost"
-            newManager.protocolConfiguration = `protocol`
-            newManager.localizedDescription = "Hiddify"
-            try await newManager.saveToPreferences()
-            try await newManager.loadFromPreferences()
+            return
+        }
+        let newManager = NETunnelProviderManager()
+        let proto = NETunnelProviderProtocol()
+        proto.providerBundleIdentifier = Bundle.main.baseBundleIdentifier + ".HiddifyPacketTunnel"
+        proto.serverAddress = "localhost"
+        newManager.protocolConfiguration = proto
+        newManager.localizedDescription = "Hiddify"
+        try await newManager.saveToPreferences()
+        try await newManager.loadFromPreferences()
+        await MainActor.run {
             self.manager = newManager
             self.state = newManager.connection.status
-        } catch {
-            print(error.localizedDescription)	
         }
     }
-    
+
     private func enableVPNManager() async throws {
         manager.isEnabled = true
         applyOnDemand(VPNConfig.shared.alwaysOn)
-
-        do {
-            try await manager.saveToPreferences()
-            try await manager.loadFromPreferences()
-        } catch {
-            print(error.localizedDescription)
-        }
+        try await manager.saveToPreferences()
+        try await manager.loadFromPreferences()
     }
-    
+
     /// Always-on is iOS On-Demand with a rule that connects on any network. It is turned on
     /// only by connect, and disconnect() turns it off, so the system never brings the tunnel
     /// back after the user stopped it.
@@ -154,31 +124,24 @@ class VPNManager: ObservableObject {
         do {
             try await manager.saveToPreferences()
         } catch {
-            print(error.localizedDescription)
+            NSLog("hiddify: failed to save Always-On VPN preference: \(error.localizedDescription)")
         }
     }
 
-    @MainActor private func set(upload: Int64, download: Int64) {
-        self.upload = upload
-        self.download = download
-    }
-    
     var isAnyVPNConnected: Bool {
         guard let cfDict = CFNetworkCopySystemProxySettings() else { return false }
         let nsDict = cfDict.takeRetainedValue() as NSDictionary
         guard let keys = nsDict["__SCOPED__"] as? NSDictionary else {
             return false
         }
-        for key: String in keys.allKeys as! [String] {
-            if key == "tap" || key == "tun" || key == "ppp" || key == "ipsec" || key == "ipsec0" {
-                return true
-            } else if key.starts(with: "utun") {
+        for case let key as String in keys.allKeys {
+            if key == "tap" || key == "tun" || key == "ppp" || key == "ipsec" || key == "ipsec0" || key.hasPrefix("utun") {
                 return true
             }
         }
         return false
     }
-    
+
     func reset() {
         loaded = false
         if state != .disconnected && state != .invalid {
@@ -189,80 +152,39 @@ class VPNManager: ObservableObject {
                 self?.manager = .shared()
                 do {
                     let managers = try await NETunnelProviderManager.loadAllFromPreferences()
-                    for manager in managers ?? [] {
+                    for manager in managers {
                         try await manager.removeFromPreferences()
                     }
                     try await self?.loadVPNPreference()
                 } catch {
-                    print(error.localizedDescription)
+                    NSLog("hiddify: failed to reset VPN preferences: \(error.localizedDescription)")
                 }
             }
         }.store(in: &cancelBag)
-        
     }
-    
-    
-    private func updateStats() {
-        let isAnyVPNConnected = self.isAnyVPNConnected
-        if isConnectedToAnyVPN != isAnyVPNConnected {
-            isConnectedToAnyVPN = isAnyVPNConnected
-        }
-        guard state == .connected else { return }
-        guard let connection = manager.connection as? NETunnelProviderSession else { return }
-        do {
-            try connection.sendProviderMessage("stats".data(using: .utf8)!) { [weak self] response in
-                guard
-                    let response,
-                    let response = String(data: response, encoding: .utf8)
-                else { return }
-                let responseComponents = response.components(separatedBy: ",")
-                guard
-                    responseComponents.count == 2,
-                    let upload = Int64(responseComponents[0]),
-                    let download = Int64(responseComponents[1])
-                else { return }
-                Task { [upload, download, weak self] () in
-                    await self?.set(upload: upload, download: download)
-                }
-            }
-        } catch {
-            print(error.localizedDescription)
-        }
-    }
-    
+
     func connect(with config: String, grpcServiceModePort: Int, disableMemoryLimit: Bool = false) async throws {
-        
-        await set(upload: 0, download: 0)
-//        guard state == .disconnected else { return }
-        do {
-            try await enableVPNManager()
-            let options: [String: NSObject] = [
-                "Config": config as NSString,
-                "GrpcServiceModePort": NSNumber(value: grpcServiceModePort),
-                "DisableMemoryLimit": (disableMemoryLimit ? "YES" : "NO") as NSString,
-            ]
-            try manager.connection.startVPNTunnel(options: options)
-            
-        } catch {
-            print(error.localizedDescription)
-        }
-        connectTime = .now
+        try await enableVPNManager()
+        let options: [String: NSObject] = [
+            "Config": config as NSString,
+            "GrpcServiceModePort": NSNumber(value: grpcServiceModePort),
+            "DisableMemoryLimit": (disableMemoryLimit ? "YES" : "NO") as NSString,
+        ]
+        try manager.connection.startVPNTunnel(options: options)
     }
-    
+
     func disconnect() {
         if manager.isOnDemandEnabled {
             manager.isOnDemandEnabled = false
             manager.onDemandRules = []
-            
+
             manager.saveToPreferences { error in
-                if let error = error {
-                    print("save error:", error)
-                    return
+                if let error {
+                    NSLog("hiddify: failed to disable On-Demand on disconnect: \(error.localizedDescription)")
                 }
             }
         }
 
-//        guard state == .connected else { return }
         manager.connection.stopVPNTunnel()
     }
 
@@ -281,5 +203,5 @@ class VPNManager: ObservableObject {
             return ["status": "Stopped"]
         }
     }
-
 }
+

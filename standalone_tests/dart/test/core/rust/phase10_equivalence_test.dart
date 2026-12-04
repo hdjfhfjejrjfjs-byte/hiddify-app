@@ -15,10 +15,10 @@ void main() {
     expect(InternetAddress.tryParse(ip!)?.type, InternetAddressType.IPv4);
   });
 
-  test('Phase 10 ray2singConvert handles share links, chains, WireGuard, OpenVPN, DNS tunnels', () {
-    final vless = hiddifyRust.ray2singConvert(
-      'vless://11111111-1111-1111-1111-111111111111@example.com:443'
-      '?security=tls&sni=cdn.example.com&type=ws&path=%2Fws&host=cdn.example.com&ipv6=1#MyNode',
+  test('Phase 10 parseConfigOffline handles share links, chains, WireGuard, OpenVPN, DNS tunnels', () {
+    final vless = hiddifyRust.parseConfigOffline(
+      content: 'vless://11111111-1111-1111-1111-111111111111@example.com:443'
+          '?security=tls&sni=cdn.example.com&type=ws&path=%2Fws&host=cdn.example.com&ipv6=1#MyNode',
     )!;
     expect(vless['ok'], isTrue);
     final vlessJson = _asMap(jsonDecode(vless['content'] as String));
@@ -32,9 +32,9 @@ void main() {
     final mon = _asMap(exp['monitoring']);
     expect(_asMap(mon['ipv6_declared'])['MyNode § 0'], isTrue);
 
-    final chain = hiddifyRust.ray2singConvert(
-      'vless://11111111-1111-1111-1111-111111111111@exit.example.com:443?security=tls#Exit'
-      ' -> socks://entry.example.com:1080#Entry',
+    final chain = hiddifyRust.parseConfigOffline(
+      content: 'vless://11111111-1111-1111-1111-111111111111@exit.example.com:443?security=tls#Exit'
+          ' -> socks://entry.example.com:1080#Entry',
     )!;
     expect(chain['ok'], isTrue);
     final chainJson = _asMap(jsonDecode(chain['content'] as String));
@@ -44,9 +44,9 @@ void main() {
     expect(_asMap(chainOuts[1])['tag'], 'Exit § 1');
     expect(_asMap(chainOuts[1])['detour'], 'Entry § 0');
 
-    final wg = hiddifyRust.ray2singConvert(
-      'wg://1.2.3.4:51820?pk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA%3D'
-      '&pub=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB%3D&ip=10.0.0.2/32&reserved=1,2,3#WG',
+    final wg = hiddifyRust.parseConfigOffline(
+      content: 'wg://1.2.3.4:51820?pk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA%3D'
+          '&pub=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB%3D&ip=10.0.0.2/32&reserved=1,2,3#WG',
     )!;
     expect(wg['ok'], isTrue);
     final wgJson = _asMap(jsonDecode(wg['content'] as String));

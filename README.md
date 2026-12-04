@@ -179,7 +179,7 @@ We also need financial support for our services. All our work is voluntary, and 
 
 ## 👩‍🏫 Collaboration and contact
 
-Hiddify is a community-driven project. If you'd like to contribute, please read the [contribution guidelines](./CONTRIBUTING.md). We especially welcome help with **Flutter, Go, iOS development (Swift) and Android development (Kotlin)**.
+Hiddify is a community-driven project. If you'd like to contribute, please read the [contribution guidelines](./CONTRIBUTING.md). We especially welcome help with **Flutter, Rust, iOS development (Swift) and Android development (Kotlin)**.
 
 <div align=center>
 <br>

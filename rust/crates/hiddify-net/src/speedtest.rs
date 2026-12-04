@@ -423,7 +423,7 @@ impl SpeedtestTransport {
             let sni = ServerName::try_from(clean_host.to_string())
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
             let conn = ClientConnection::new(self.tls_cfg.clone(), sni)
-                .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+                .map_err(|e| io::Error::other(e.to_string()))?;
             Ok((Box::new(StreamOwned::new(conn, tcp)), authority, path_and_query))
         } else {
             Ok((Box::new(tcp), authority, path_and_query))

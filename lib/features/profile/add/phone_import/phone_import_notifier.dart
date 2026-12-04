@@ -57,11 +57,15 @@ class PhoneImport extends _$PhoneImport {
 
   @override
   Future<PhoneImportState> build() async {
+    var disposed = false;
+    ref.onDispose(() => disposed = true);
+
     final lanIp = await ref
         .read(hiddifyCoreServiceProvider)
         .getLANIP()
         .run()
         .timeout(const Duration(seconds: 10), onTimeout: () => throw const PhoneImportNoNetwork());
+    if (disposed) throw const PhoneImportNoNetwork();
     final address = lanIp.fold((_) => null, (r) => InternetAddress.tryParse(r.ip));
     // the core answers 127.0.0.1 when this device has no local network
     if (address == null || address.isLoopback || !isLocalNetwork(address)) throw const PhoneImportNoNetwork();
@@ -87,13 +91,19 @@ class PhoneImport extends _$PhoneImport {
       empty: page.empty,
       footer: page.footer,
     ));
+    if (disposed) {
+      await server.close();
+      throw const PhoneImportNoNetwork();
+    }
     _server = server;
     final entries = server.entries.listen((entry) {
+      if (disposed) return;
       final current = state.valueOrNull;
       if (current != null) state = AsyncData(current.copyWith(entries: [...current.entries, entry]));
     });
     unawaited(
       server.whenLocked.then((_) {
+        if (disposed) return;
         final current = state.valueOrNull;
         if (current != null) state = AsyncData(current.copyWith(locked: true));
       }),

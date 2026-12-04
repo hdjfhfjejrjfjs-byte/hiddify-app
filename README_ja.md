@@ -179,7 +179,7 @@ Hiddify アプリは、**Android、iOS、Windows、macOS、Linux** に対応し�
 
 ## 👩‍🏫 コラボレーションと連絡先
 
-Hiddify はコミュニティ主導のプロジェクトです。貢献していただける方は、[コントリビューションガイドライン](./CONTRIBUTING.md)をお読みください。特に **Flutter、Go、iOS 開発（Swift）、Android 開発（Kotlin）** での協力を歓迎しています。
+Hiddify はコミュニティ主導のプロジェクトです。貢献していただける方は、[コントリビューションガイドライン](./CONTRIBUTING.md)をお読みください。特に **Flutter、Rust、iOS 開発（Swift）、Android 開発（Kotlin）** での協力を歓迎しています。
 
 <div align=center>
 <br>

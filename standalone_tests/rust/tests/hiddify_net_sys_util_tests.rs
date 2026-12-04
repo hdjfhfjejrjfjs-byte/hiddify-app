@@ -24,14 +24,22 @@ fn protocol_helpers_match_windows_handler_semantics() {
     assert_eq!(sanitize_protocol_arg("a\"b"), "\"a\\\"b\"");
     assert_eq!(
         build_protocol_command(r"C:\App\Hiddify.exe", None),
-        r#"C:\App\Hiddify.exe "%1""#
+        r#""C:\App\Hiddify.exe" "%1""#
+    );
+    assert_eq!(
+        build_protocol_command(r"C:\Program Files\Hiddify\Hiddify.exe", None),
+        r#""C:\Program Files\Hiddify\Hiddify.exe" "%1""#
+    );
+    assert_eq!(
+        build_protocol_command(r#""C:\Program Files\Hiddify\Hiddify.exe""#, None),
+        r#""C:\Program Files\Hiddify\Hiddify.exe" "%1""#
     );
     assert_eq!(
         build_protocol_command(
             r"C:\App\Hiddify.exe",
             Some(&["--url".to_string(), "%s".to_string()])
         ),
-        r#"C:\App\Hiddify.exe "--url" "%1""#
+        r#""C:\App\Hiddify.exe" "--url" "%1""#
     );
 
     assert!(is_in_temp_dir(

@@ -13,6 +13,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
@@ -34,7 +36,11 @@ import java.io.ByteArrayOutputStream
 class PlatformSettingsHandler : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware,
     PluginRegistry.ActivityResultListener {
     private var channel: MethodChannel? = null
+    @Volatile
     private var activity: Activity? = null
+    private var activityBinding: ActivityPluginBinding? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val ignoreResultLock = Any()
     // the call that opened the battery optimization dialog, answered by onActivityResult
     private var ignoreRequestResult: MethodChannel.Result? = null
 
@@ -74,26 +80,36 @@ class PlatformSettingsHandler : FlutterPlugin, MethodChannel.MethodCallHandler, 
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         activity = binding.activity
+        activityBinding = binding
         binding.addActivityResultListener(this)
     }
 
     override fun onDetachedFromActivityForConfigChanges() {
+        activityBinding?.removeActivityResultListener(this)
+        activityBinding = null
         activity = null
     }
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
         activity = binding.activity
+        activityBinding = binding
         binding.addActivityResultListener(this)
     }
 
     override fun onDetachedFromActivity() {
+        activityBinding?.removeActivityResultListener(this)
+        activityBinding = null
         activity = null
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
         if (requestCode == REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) {
-            ignoreRequestResult?.success(resultCode == Activity.RESULT_OK)
-            ignoreRequestResult = null
+            val pending = synchronized(ignoreResultLock) {
+                val res = ignoreRequestResult
+                ignoreRequestResult = null
+                res
+            }
+            pending?.success(resultCode == Activity.RESULT_OK)
             return true
         }
         return false
@@ -120,22 +136,39 @@ class PlatformSettingsHandler : FlutterPlugin, MethodChannel.MethodCallHandler, 
 
             Trigger.RequestIgnoreBatteryOptimizations.method -> {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-                    return result.success(true)
+                    result.success(true)
+                    return
                 }
-                val intent = Intent(
-                    android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:${Application.application.packageName}")
-                )
-                val activity = activity
-                    ?: return result.error(call.method, "no activity to show the dialog", null)
-                // a request still open (its dialog never answered) is answered now, not dropped
-                ignoreRequestResult?.success(false)
-                ignoreRequestResult = result
-                try {
-                    activity.startActivityForResult(intent, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
-                } catch (e: Exception) { // no activity on this ROM handles the request
-                    ignoreRequestResult = null
-                    result.error(call.method, e.message ?: e.toString(), null)
+                mainHandler.post {
+                    val currentActivity = activity
+                    if (currentActivity == null) {
+                        result.error(call.method, "no activity to show the dialog", null)
+                        return@post
+                    }
+                    val intent = Intent(
+                        android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:${Application.application.packageName}")
+                    )
+                    // a request still open (its dialog never answered) is answered now, not dropped
+                    val previous = synchronized(ignoreResultLock) {
+                        val prev = ignoreRequestResult
+                        ignoreRequestResult = result
+                        prev
+                    }
+                    previous?.success(false)
+                    try {
+                        currentActivity.startActivityForResult(intent, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    } catch (e: Exception) { // no activity on this ROM handles the request
+                        val failed = synchronized(ignoreResultLock) {
+                            if (ignoreRequestResult === result) {
+                                ignoreRequestResult = null
+                                result
+                            } else {
+                                null
+                            }
+                        }
+                        failed?.error(call.method, e.message ?: e.toString(), null)
+                    }
                 }
             }
 
@@ -183,20 +216,21 @@ class PlatformSettingsHandler : FlutterPlugin, MethodChannel.MethodCallHandler, 
             Trigger.GetPackagesIcon.method -> {
                 result.answerNow(call.method) {
                     val args = call.arguments as Map<*, *>
-                    val packageName =
-                        args["packageName"] as String
+                    val packageName = args["packageName"] as String
                     val drawable = packageManager.getApplicationIcon(packageName)
-                    val bitmap = Bitmap.createBitmap(
-                        drawable.intrinsicWidth,
-                        drawable.intrinsicHeight,
-                        Bitmap.Config.ARGB_8888
-                    )
-                    val canvas = Canvas(bitmap)
-                    drawable.setBounds(0, 0, canvas.width, canvas.height)
-                    drawable.draw(canvas)
-                    val byteArrayOutputStream = ByteArrayOutputStream()
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, byteArrayOutputStream)
-                    Base64.encodeToString(byteArrayOutputStream.toByteArray(), Base64.NO_WRAP)
+                    val width = drawable.intrinsicWidth.coerceAtLeast(1)
+                    val height = drawable.intrinsicHeight.coerceAtLeast(1)
+                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    try {
+                        val canvas = Canvas(bitmap)
+                        drawable.setBounds(0, 0, canvas.width, canvas.height)
+                        drawable.draw(canvas)
+                        val byteArrayOutputStream = ByteArrayOutputStream()
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, byteArrayOutputStream)
+                        Base64.encodeToString(byteArrayOutputStream.toByteArray(), Base64.NO_WRAP)
+                    } finally {
+                        bitmap.recycle()
+                    }
                 }
             }
 

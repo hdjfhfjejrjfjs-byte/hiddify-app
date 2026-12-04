@@ -14,7 +14,30 @@ struct _MyApplication
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
-#define ICON_PATH "./hiddify.png"
+
+static gchar *resolve_window_icon_path()
+{
+  g_autofree gchar *exe_path = g_file_read_link("/proc/self/exe", nullptr);
+  if (exe_path != nullptr)
+  {
+    g_autofree gchar *exe_dir = g_path_get_dirname(exe_path);
+    const gchar *rel_candidates[] = {
+        "hiddify.png",
+        "data/flutter_assets/assets/images/source/ic_launcher_border.png",
+        "../share/icons/hicolor/256x256/apps/hiddify.png",
+        "../share/pixmaps/hiddify.png",
+    };
+    for (const gchar *rel : rel_candidates)
+    {
+      g_autofree gchar *candidate = g_build_filename(exe_dir, rel, nullptr);
+      if (g_file_test(candidate, G_FILE_TEST_IS_REGULAR))
+      {
+        return g_steal_pointer(&candidate);
+      }
+    }
+  }
+  return g_strdup("./hiddify.png");
+}
 
 // Implements GApplication::activate.
 static void my_application_activate(GApplication *application)
@@ -30,7 +53,8 @@ static void my_application_activate(GApplication *application)
 
   GtkWindow *window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
-  gtk_window_set_icon_from_file(window, ICON_PATH, NULL);
+  g_autofree gchar *icon_path = resolve_window_icon_path();
+  gtk_window_set_icon_from_file(window, icon_path, nullptr);
 
   // Use a header bar when running in GNOME as this is the common style used
   // by applications and is the setup most users will be using (e.g. Ubuntu
@@ -81,11 +105,35 @@ static void my_application_activate(GApplication *application)
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
+// Implements GApplication::command_line so G_APPLICATION_HANDLES_COMMAND_LINE
+// never falls through to GLib's unhandled default warning handler.
+static int my_application_command_line(GApplication *application,
+                                       GApplicationCommandLine *command_line)
+{
+  (void)command_line;
+  g_application_activate(application);
+  return 0;
+}
+
+// Implements GApplication::open so G_APPLICATION_HANDLES_OPEN never falls
+// through to GLib's unhandled default warning handler.
+static void my_application_open(GApplication *application,
+                                GFile **files,
+                                gint n_files,
+                                const gchar *hint)
+{
+  (void)files;
+  (void)n_files;
+  (void)hint;
+  g_application_activate(application);
+}
+
 // Implements GApplication::local_command_line.
 static gboolean my_application_local_command_line(GApplication *application, gchar ***arguments, int *exit_status)
 {
   MyApplication *self = MY_APPLICATION(application);
   // Strip out the first argument as it is the binary name.
+  g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
 
   g_autoptr(GError) error = nullptr;
@@ -93,6 +141,15 @@ static gboolean my_application_local_command_line(GApplication *application, gch
   {
     g_warning("Failed to register: %s", error->message);
     *exit_status = 1;
+    return TRUE;
+  }
+
+  const gboolean has_extra_args =
+      (*arguments != nullptr && (*arguments)[0] != nullptr && (*arguments)[1] != nullptr);
+  if (!g_application_get_is_remote(application) && !has_extra_args)
+  {
+    g_application_activate(application);
+    *exit_status = 0;
     return TRUE;
   }
 
@@ -105,20 +162,12 @@ static gboolean my_application_local_command_line(GApplication *application, gch
 // Implements GApplication::startup.
 static void my_application_startup(GApplication *application)
 {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application startup.
-
   G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
 }
 
 // Implements GApplication::shutdown.
 static void my_application_shutdown(GApplication *application)
 {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application shutdown.
-
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
 }
 
@@ -133,6 +182,8 @@ static void my_application_dispose(GObject *object)
 static void my_application_class_init(MyApplicationClass *klass)
 {
   G_APPLICATION_CLASS(klass)->activate = my_application_activate;
+  G_APPLICATION_CLASS(klass)->command_line = my_application_command_line;
+  G_APPLICATION_CLASS(klass)->open = my_application_open;
   G_APPLICATION_CLASS(klass)->local_command_line = my_application_local_command_line;
   G_APPLICATION_CLASS(klass)->startup = my_application_startup;
   G_APPLICATION_CLASS(klass)->shutdown = my_application_shutdown;
@@ -150,3 +201,4 @@ MyApplication *my_application_new()
                                      "flags", G_APPLICATION_HANDLES_COMMAND_LINE | G_APPLICATION_HANDLES_OPEN,
                                      nullptr));
 }
+

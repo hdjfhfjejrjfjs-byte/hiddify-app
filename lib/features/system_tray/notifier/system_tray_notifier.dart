@@ -27,6 +27,10 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     if (!listenerAdded) {
       trayManager.addListener(this);
       listenerAdded = true;
+      ref.onDispose(() {
+        trayManager.removeListener(this);
+        listenerAdded = false;
+      });
     }
     await _initializeTray();
   }
@@ -47,6 +51,7 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     // provider used to error while still holding a previous delay, and awaiting
     // .future could leave the tray on the old green/error mark.
     final connection = ref.watch(connectionNotifierProvider).valueOrNull ?? const ConnectionStatus.disconnected();
+    final serviceMode = ref.watch(ConfigOptions.serviceMode);
     // the ping alone, which the tooltip shows: the rest of the active proxy is not the tray's
     final urlTestDelay = connection is Connected
         ? ref.watch(activeProxyNotifierProvider.select((proxy) => proxy.valueOrNull?.urlTestDelay ?? 0))
@@ -66,7 +71,6 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     }
 
     final t = await ref.watch(translationsProvider.future);
-    final serviceMode = ref.watch(ConfigOptions.serviceMode);
 
     final icon = (
       _trayIconPath(connection, badge: badge),
@@ -202,9 +206,6 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
 
   @override
   Future<void> onTrayMenuItemClick(MenuItem menuItem) async {
-    // if (menuItem.key == 'dashboard') {
-    //   await ref.read(windowNotifierProvider.notifier).open();
-    // }
     if (menuItem.key == 'dashboard') {
       await ref.read(windowNotifierProvider.notifier).show();
     } else if (menuItem.key == 'connection') {
@@ -220,11 +221,6 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
 
   @override
   Future<void> onTrayIconMouseDown() async {
-    // if (Platform.isMacOS) {
-    //   await trayManager.popUpContextMenu();
-    // } else {
-    //   await ref.read(windowNotifierProvider.notifier).hideOrShow();
-    // }
     await ref.read(windowNotifierProvider.notifier).showOrHide();
   }
 
@@ -239,176 +235,3 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     await trayManager.popUpContextMenu(bringAppToFront: PlatformUtils.isWindows);
   }
 }
-
-// @Riverpod(keepAlive: true)
-// class SystemTrayNotifier extends _$SystemTrayNotifier with AppLogger {
-//   @override
-//   Future<void> build() async {
-//     if (!PlatformUtils.isDesktop) return;
-
-//     final activeProxy = await ref.watch(activeProxyNotifierProvider.future);
-//     final delay = activeProxy.urlTestDelay;
-//     final newConnectionStatus = delay > 0 && delay < 65000;
-//     ConnectionStatus connection;
-//     try {
-//       connection = await ref.watch(connectionNotifierProvider.future);
-//     } catch (e) {
-//       loggy.warning("error getting connection status", e);
-//       connection = const ConnectionStatus.disconnected();
-//     }
-
-//     final t = await ref.watch(translationsProvider.future);
-
-//     var tooltip = Constants.appName;
-//     final serviceMode = ref.watch(ConfigOptions.serviceMode);
-//     if (connection is Disconnected) {
-//       setIcon(connection);
-//     } else if (newConnectionStatus) {
-//       setIcon(const Connected());
-//       tooltip = "$tooltip - ${connection.present(t)}";
-//       if (newConnectionStatus) {
-//         tooltip = "$tooltip : ${delay}ms";
-//       } else {
-//         tooltip = "$tooltip : -";
-//       }
-//       // else if (delay>1000)
-//       //   SystemTrayNotifier.setIcon(timeout ? Disconnecting() : Connecting());
-//     } else {
-//       setIcon(const Disconnecting());
-//       tooltip = "$tooltip - ${connection.present(t)}";
-//     }
-//     if (Platform.isMacOS) {
-//       windowManager.setBadgeLabel("${delay}ms");
-//     }
-//     if (!Platform.isLinux) await trayManager.setToolTip(tooltip);
-
-//     // final destinations = <(String label, String location)>[
-//     //   (t.home.pageTitle, const HomeRoute().location),
-//     //   (t.proxies.pageTitle, const ProfilesOverviewRoute().location),
-//     //   (t.logs.title, const LogsOverviewRoute().location),
-//     //   // (t.settings.pageTitle, const SettingsRoute().location),
-//     //   (t.about.pageTitle, const AboutRoute().location),
-//     // ];
-
-//     // loggy.debug('updating system tray');
-
-//     final menu = Menu(
-//       items: [
-//         MenuItem(
-//           label: t.tray.dashboard,
-//           onClick: (_) async {
-//             await ref.read(windowNotifierProvider.notifier).open();
-//           },
-//         ),
-//         MenuItem.separator(),
-//         MenuItem.checkbox(
-//           label: switch (connection) {
-//             Disconnected() => t.tray.status.connect,
-//             Connecting() => t.tray.status.connecting,
-//             Connected() => t.tray.status.disconnect,
-//             Disconnecting() => t.tray.status.disconnecting,
-//           },
-//           // checked: connection.isConnected,
-//           checked: false,
-//           disabled: connection.isSwitching,
-//           onClick: (_) async {
-//            await ref.read(connectionNotifierProvider.notifier).toggleConnection();
-//          },
-//        ),
-//         MenuItem.separator(),
-//         MenuItem(
-//           label: t.config.serviceMode,
-//           icon: Assets.images.trayIconIco,
-//           disabled: true,
-//         ),
-
-//         ...ServiceMode.values.map(
-//           (e) => MenuItem.checkbox(
-//             checked: e == serviceMode,
-//             key: e.name,
-//             label: e.present(t),
-//             onClick: (menuItem) async {
-//               final newMode = ServiceMode.values.byName(menuItem.key!);
-//               loggy.debug("switching service mode: [$newMode]");
-//               await ref.read(ConfigOptions.serviceMode.notifier).update(newMode);
-//             },
-//           ),
-//         ),
-
-//         // MenuItem.submenu(
-//         //   label: t.tray.open,
-//         //   submenu: Menu(
-//         //     items: [
-//         //       ...destinations.map(
-//         //         (e) => MenuItem(
-//         //           label: e.$1,
-//         //           onClick: (_) async {
-//         //             await ref.read(windowNotifierProvider.notifier).open();
-//         //             ref.read(routerProvider).go(e.$2);
-//         //           },
-//         //         ),
-//         //       ),
-//         //     ],
-//         //   ),
-//         // ),
-//         MenuItem.separator(),
-//         MenuItem(
-//           label: t.tray.quit,
-//           onClick: (_) async {
-//             return ref.read(windowNotifierProvider.notifier).quit();
-//           },
-//         ),
-//       ],
-//     );
-
-//     await trayManager.setContextMenu(menu);
-//   }
-
-//   static void setIcon(ConnectionStatus status) {
-//     if (!PlatformUtils.isDesktop) return;
-//     trayManager
-//         .setIcon(
-//           _trayIconPath(status),
-//           isTemplate: Platform.isMacOS,
-//         )
-//         .asStream();
-//   }
-
-//   static String _trayIconPath(ConnectionStatus status) {
-//     if (Platform.isWindows) {
-//       final Brightness brightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
-//       final isDarkMode = brightness == Brightness.dark;
-//       switch (status) {
-//         case Connected():
-//           return Assets.images.trayIconConnectedIco;
-//         case Connecting():
-//           return Assets.images.trayIconDisconnectedIco;
-//         case Disconnecting():
-//           return Assets.images.trayIconDisconnectedIco;
-//         case Disconnected():
-//           if (isDarkMode) {
-//             return Assets.images.trayIconIco;
-//           } else {
-//             return Assets.images.trayIconDarkIco;
-//           }
-//       }
-//     }
-//     // const isDarkMode = false;
-//     switch (status) {
-//       case Connected():
-//         return Assets.images.trayIconConnectedPng.path;
-//       case Connecting():
-//         return Assets.images.trayIconDisconnectedPng.path;
-//       case Disconnecting():
-//         return Assets.images.trayIconDisconnectedPng.path;
-//       case Disconnected():
-//         // if (isDarkMode) {
-//         //   return Assets.images.trayIconDarkPng.path;
-//         // } else {
-//         //   return Assets.images.trayIconPng.path;
-//         // }
-//         return Assets.images.trayIconPng.path;
-//     }
-//     // return Assets.images.trayIconPng.path;
-//   }
-// }

@@ -14,12 +14,15 @@ export COPYFILE_DISABLE=1
 #   prebuild-targets - Compile multiple Rust target triples in a single multi-core Cargo pass
 #   android          - Build Android JNI shared libs (`android/app/src/main/jniLibs/<abi>/libhiddify_rust.so`)
 #   linux            - Build Linux shared lib (`rust/dist/linux/libhiddify_rust.so`)
+#   windows          - Build Windows DLL (`rust/dist/windows/hiddify_rust.dll`)
 #   test             - Run standalone Rust test suite (`standalone_tests/rust/Cargo.toml`)
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUST_DIR="${ROOT_DIR}/rust"
 HEADER_FILE="${RUST_DIR}/include/hiddify_rust.h"
 export PATH="${HOME}/.cargo/bin:${PATH}"
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-12.0}"
+export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-15.0}"
 
 JOBS="${BUILD_JOBS:-${JOBS:-$(sysctl -n hw.logicalcpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 8)}}"
 export CARGO_BUILD_JOBS="${JOBS}"
@@ -54,9 +57,9 @@ prebuild_targets() {
         target_flags+=(--target "${t}")
     done
     echo "==> Parallel Cargo build (-j ${JOBS}) of hiddify-ffi for targets: ${targets[*]}..."
-    MACOSX_DEPLOYMENT_TARGET=12.0 \
-    IPHONEOS_DEPLOYMENT_TARGET=15.0 \
-        cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi "${target_flags[@]}"
+    MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET}" \
+    IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET}" \
+        cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi ${target_flags[@]+"${target_flags[@]}"}
 }
 
 create_ios_framework_bundle() {
@@ -133,6 +136,14 @@ build_host() {
         cp "${RUST_DIR}/target/release/libhiddify_rust.so" "${RUST_DIR}/dist/linux/libhiddify_rust.so"
         chmod 0755 "${RUST_DIR}/dist/linux/libhiddify_rust.so"
         echo "==> Installed rust/dist/linux/libhiddify_rust.so"
+    elif [[ "${uname_s}" == MINGW* || "${uname_s}" == MSYS* || "${uname_s}" == CYGWIN* ]]; then
+        mkdir -p "${RUST_DIR}/dist/windows"
+        local built_dll="${RUST_DIR}/target/release/hiddify_rust.dll"
+        if [[ ! -f "${built_dll}" && -f "${RUST_DIR}/target/release/libhiddify_rust.dll" ]]; then
+            built_dll="${RUST_DIR}/target/release/libhiddify_rust.dll"
+        fi
+        cp -f "${built_dll}" "${RUST_DIR}/dist/windows/hiddify_rust.dll"
+        echo "==> Installed rust/dist/windows/hiddify_rust.dll"
     fi
 }
 
@@ -273,12 +284,42 @@ build_android() {
     else
         local ndk_root="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
         if [[ -z "${ndk_root}" || ! -d "${ndk_root}" ]]; then
+            local sdk_dir
+            for sdk_dir in "${ANDROID_SDK_ROOT:-}" "${ANDROID_HOME:-}" "${HOME}/Library/Android/sdk" "${HOME}/Android/Sdk" "/usr/local/lib/android/sdk"; do
+                if [[ -n "${sdk_dir}" && -d "${sdk_dir}/ndk" ]]; then
+                    local latest_ndk
+                    latest_ndk="$(ls -1 "${sdk_dir}/ndk" 2>/dev/null | sort -V | tail -n 1 || true)"
+                    if [[ -n "${latest_ndk}" && -d "${sdk_dir}/ndk/${latest_ndk}" ]]; then
+                        ndk_root="${sdk_dir}/ndk/${latest_ndk}"
+                        break
+                    fi
+                fi
+            done
+        fi
+        if [[ -z "${ndk_root}" || ! -d "${ndk_root}" ]]; then
             echo "ERROR: Set ANDROID_NDK_HOME or install cargo-ndk ('cargo install cargo-ndk') to cross-compile Android targets." >&2
             exit 1
         fi
-        local host_tag
-        host_tag="$(ls "${ndk_root}/toolchains/llvm/prebuilt" | head -n 1)"
-        local tc_bin="${ndk_root}/toolchains/llvm/prebuilt/${host_tag}/bin"
+        local prebuilt_dir="${ndk_root}/toolchains/llvm/prebuilt"
+        local host_os host_arch host_tag=""
+        case "$(uname -s)" in
+            Darwin) host_os="darwin" ;;
+            Linux)  host_os="linux" ;;
+            MINGW*|MSYS*|CYGWIN*) host_os="windows" ;;
+            *)      host_os="$(uname -s | tr '[:upper:]' '[:lower:]')" ;;
+        esac
+        host_arch="$(uname -m)"
+        local candidate
+        for candidate in "${host_os}-${host_arch}" "${host_os}-x86_64" "${host_os}-arm64" "${host_os}-aarch64"; do
+            if [[ -d "${prebuilt_dir}/${candidate}" ]]; then
+                host_tag="${candidate}"
+                break
+            fi
+        done
+        if [[ -z "${host_tag}" ]]; then
+            host_tag="$(ls "${prebuilt_dir}" 2>/dev/null | grep -E "^${host_os}-" | head -n 1 || ls "${prebuilt_dir}" | head -n 1)"
+        fi
+        local tc_bin="${prebuilt_dir}/${host_tag}/bin"
         local api=21
 
         CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${tc_bin}/aarch64-linux-android${api}-clang" \
@@ -297,7 +338,7 @@ build_android() {
 
 build_linux() {
     echo "==> Building libhiddify_rust.so (-j ${JOBS}) for Linux..."
-    local target="${LINUX_RUST_TARGET:-}"
+    local target="${1:-${LINUX_RUST_TARGET:-}}"
     if [[ -z "${target}" ]]; then
         case "$(uname -m)" in
             aarch64|arm64) target="aarch64-unknown-linux-gnu" ;;
@@ -312,6 +353,20 @@ build_linux() {
     echo "==> Created ${RUST_DIR}/dist/linux/libhiddify_rust.so"
 }
 
+build_windows() {
+    local target="${1:-${RUST_WINDOWS_TARGET:-x86_64-pc-windows-msvc}}"
+    echo "==> Building hiddify_rust.dll (-j ${JOBS}) for Windows (${target})..."
+    ensure_target "${target}"
+    cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target "${target}"
+    mkdir -p "${RUST_DIR}/dist/windows"
+    local built_dll="${RUST_DIR}/target/${target}/release/hiddify_rust.dll"
+    if [[ ! -f "${built_dll}" && -f "${RUST_DIR}/target/${target}/release/libhiddify_rust.dll" ]]; then
+        built_dll="${RUST_DIR}/target/${target}/release/libhiddify_rust.dll"
+    fi
+    cp -f "${built_dll}" "${RUST_DIR}/dist/windows/hiddify_rust.dll"
+    echo "==> Created ${RUST_DIR}/dist/windows/hiddify_rust.dll"
+}
+
 run_tests() {
     echo "==> Running standalone Rust tests (-j ${JOBS})..."
     cargo test -j "${JOBS}" --manifest-path "${ROOT_DIR}/standalone_tests/rust/Cargo.toml"
@@ -323,10 +378,11 @@ case "${1:-host}" in
     macos)   build_macos "${2:-${MACOS_ARCH:-universal}}" ;;
     prebuild-targets) shift; prebuild_targets "$@" ;;
     android) build_android ;;
-    linux)   build_linux ;;
+    linux)   build_linux "${2:-}" ;;
+    windows) build_windows "${2:-}" ;;
     test)    run_tests ;;
     *)
-        echo "Usage: $0 {host|ios [arm64|all]|macos [arm64|x86_64|universal]|prebuild-targets <triples...>|android|linux|test}" >&2
+        echo "Usage: $0 {host|ios [arm64|all]|macos [arm64|x86_64|universal]|prebuild-targets <triples...>|android|linux [target]|windows [target]|test}" >&2
         exit 1
         ;;
 esac

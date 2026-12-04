@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.MutableLiveData
 import com.hiddify.core.api.v2.hcommon.Empty
 import com.hiddify.core.api.v2.hcore.CoreClient
@@ -32,6 +33,7 @@ import kotlinx.coroutines.isActive
 
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
@@ -150,10 +152,16 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
     }
 
     private fun registerReceiver() {
-        service.registerReceiver(this, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_SCREEN_OFF)
-        })
+        if (receiverRegistered) return
+        ContextCompat.registerReceiver(
+            service,
+            this,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         receiverRegistered = true
     }
 
@@ -174,9 +182,14 @@ class ServiceNotification(private val status: MutableLiveData<Status>, private v
             Application.notification.cancel(notificationId)
         }
         if (receiverRegistered) {
-            service.unregisterReceiver(this)
+            runCatching { service.unregisterReceiver(this) }
             receiverRegistered = false
         }
+    }
+
+    fun destroy() {
+        close()
+        scope.cancel()
     }
 
     private fun startPolling() {

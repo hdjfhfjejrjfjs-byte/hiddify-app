@@ -34,6 +34,7 @@ class FlutterWindow : public Win32Window {
 
   // Tells Dart the session ends ("endSession"), so the app exits as from the tray's Exit.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> session_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> desktop_status_channel_;
   bool ending_session_ = false;
 
   // The project to run.

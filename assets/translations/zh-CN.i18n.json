@@ -772,6 +772,29 @@
         "title": "链",
         "subtitle": "额外安全与解锁器",
         "finalIp": "最终 IP",
+        "overview": {
+          "topologyTitle": "实时流量拓扑路径",
+          "appNode": "本机应用",
+          "mainNodeTitle": "主代理节点",
+          "targetWeb": "目标网站",
+          "finalExitBadge": "最终出口 IP",
+          "hop1Badge": "第 1 跳 · 前置穿墙",
+          "hop2Badge": "第 2 跳 · 安全落地",
+          "directTitle": "标准直连（关闭链式）",
+          "directSubtitle": "仅走当前主节点，延迟最低、速度最快",
+          "directExplain": "流量直接经由当前订阅节点访问目标网站，不经过额外中转跳板。",
+          "unblockerTitle": "前置破封锁（解锁器）",
+          "unblockerSubtitle": "主节点被封连不上时，借前置跳板突破封锁",
+          "unblockerExplain": "先连前置跳板绕过本地网络封锁，再在隧道内拨通你的主节点；目标网站看到的仍是「主节点」的出口 IP（适合自建或独享节点被墙时救活）。",
+          "extraTitle": "后置隐私落地（额外安全）",
+          "extraSubtitle": "防不可信节点窥探流量，并更换最终出口 IP",
+          "extraExplain": "先连主节点过墙，再套一层加密安全落地；主节点无法看到你访问的内容，目标网站看到的是「安全落地」的新出口 IP（适合公共/机场节点隐私保护）。",
+          "modeSectionTitle": "工作模式",
+          "engineSectionTitle": "选择链式跳板服务",
+          "paramsSectionTitle": "跳板参数配置",
+          "warpDesc": "Cloudflare 高速 WireGuard / MASQUE 隧道",
+          "psiphonDesc": "强抗封锁混淆网络，支持指定多国区域"
+        },
         "levels": {
           "app": {
             "title": "应用",
@@ -972,6 +995,9 @@
       "settings": {
         "import": {
           "msg": "这会用导入的值覆盖所有配置选项。要继续吗？"
+        },
+        "reset": {
+          "msg": "将所有配置选项恢复为默认值吗？"
         }
       },
       "profile": {

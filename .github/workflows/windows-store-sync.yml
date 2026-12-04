@@ -43,7 +43,10 @@ jobs:
         id: target
         shell: pwsh
         run: |
-          if (-not $env:MSSTORE_PRODUCT_ID) { throw 'The MSSTORE_PRODUCT_ID secret is not set' }
+          if (-not $env:MSSTORE_PRODUCT_ID) {
+            "::notice::MSSTORE_PRODUCT_ID secret is not set; skipping Microsoft Store MSIX sync."
+            exit 0
+          }
           $tag = $env:INPUT_TAG
           if (-not $tag) {
             # Newest prod (non-dev) release whose MSIX is not the Store-signed one yet.

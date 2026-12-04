@@ -22,8 +22,9 @@ class MainFlutterWindow: NSWindow {
       case "launchAtStartupIsEnabled":
         result(LaunchAtLogin.isEnabled)
       case "launchAtStartupSetEnabled":
-        if let arguments = call.arguments as? [String: Any] {
-          LaunchAtLogin.isEnabled = arguments["setEnabledValue"] as! Bool
+        if let arguments = call.arguments as? [String: Any],
+           let val = arguments["setEnabledValue"] as? Bool {
+          LaunchAtLogin.isEnabled = val
         }
         result(nil)
       default:

@@ -92,7 +92,7 @@ pub fn decode_base64_title(value: &str) -> String {
         return String::new();
     }
     let mut normalized = trimmed.to_string();
-    while normalized.len() % 4 != 0 {
+    while !normalized.len().is_multiple_of(4) {
         normalized.push('=');
     }
     let Ok(bytes) = BASE64_STANDARD.decode(normalized.as_bytes()) else {
@@ -383,10 +383,7 @@ fn parse_line_scheme_and_fragment(line: &str) -> Option<(String, Option<String>)
     let caps = re.captures(line)?;
     let scheme = caps.get(1)?.as_str().to_ascii_lowercase();
     let rest = caps.get(2)?.as_str();
-    let fragment = match rest.find('#') {
-        Some(idx) => Some(rest[idx + 1..].to_string()),
-        None => None,
-    };
+    let fragment = rest.find('#').map(|idx| rest[idx + 1..].to_string());
     Some((scheme, fragment))
 }
 
@@ -494,7 +491,7 @@ pub fn resolve_profile_name(
             }
         }
         if is_blank(&name) {
-            if let Some(last_seg) = url_str.split('/').last() {
+            if let Some(last_seg) = url_str.split('/').next_back() {
                 static EXT_PATTERN: OnceLock<Regex> = OnceLock::new();
                 let re = EXT_PATTERN.get_or_init(|| {
                     Regex::new(r"(?s)\.(json|yaml|yml|txt).*$").expect("ext pattern")

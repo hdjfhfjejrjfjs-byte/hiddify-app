@@ -1,12 +1,16 @@
 //! Thread-safe task cancellation and streaming progress registry for asynchronous
 //! Rust downloads and network operations (`fetch_url`, `update_download`, `pipeline`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+
+const PRE_CANCELLED_CAPACITY: usize = 256;
+const REMOVED_RECENT_CAPACITY: usize = 512;
+const ACTIVE_TASK_EVICT_THRESHOLD: usize = 4096;
 
 #[derive(Debug)]
 struct TaskEntry {
@@ -19,14 +23,57 @@ struct TaskEntry {
 }
 
 impl TaskEntry {
-    fn new() -> Self {
+    fn new(cancelled: bool) -> Self {
         Self {
-            cancelled: AtomicBool::new(false),
+            cancelled: AtomicBool::new(cancelled),
             received_bytes: AtomicU64::new(0),
             total_bytes: AtomicU64::new(0),
             finished: AtomicBool::new(false),
             wake_lock: Mutex::new(false),
             wake_cv: Condvar::new(),
+        }
+    }
+}
+
+struct TaskRegistry {
+    tasks: HashMap<u64, Arc<TaskEntry>>,
+    pre_cancelled: VecDeque<u64>,
+    removed: VecDeque<u64>,
+}
+
+impl TaskRegistry {
+    fn new() -> Self {
+        Self {
+            tasks: HashMap::new(),
+            pre_cancelled: VecDeque::with_capacity(PRE_CANCELLED_CAPACITY),
+            removed: VecDeque::with_capacity(REMOVED_RECENT_CAPACITY),
+        }
+    }
+
+    fn record_removed(&mut self, task_id: u64) {
+        if !self.removed.contains(&task_id) {
+            if self.removed.len() >= REMOVED_RECENT_CAPACITY {
+                self.removed.pop_front();
+            }
+            self.removed.push_back(task_id);
+        }
+    }
+
+    fn record_pre_cancelled(&mut self, task_id: u64) {
+        if !self.pre_cancelled.contains(&task_id) {
+            if self.pre_cancelled.len() >= PRE_CANCELLED_CAPACITY {
+                self.pre_cancelled.pop_front();
+            }
+            self.pre_cancelled.push_back(task_id);
+        }
+    }
+
+    fn take_pre_cancelled(&mut self, task_id: u64) -> bool {
+        if let Some(pos) = self.pre_cancelled.iter().position(|&id| id == task_id) {
+            self.pre_cancelled.remove(pos);
+            true
+        } else {
+            false
         }
     }
 }
@@ -41,9 +88,9 @@ pub struct TaskProgressSnapshot {
     pub finished: bool,
 }
 
-fn registry() -> &'static Mutex<HashMap<u64, Arc<TaskEntry>>> {
-    static REGISTRY: OnceLock<Mutex<HashMap<u64, Arc<TaskEntry>>>> = OnceLock::new();
-    REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
+fn registry() -> &'static Mutex<TaskRegistry> {
+    static REGISTRY: OnceLock<Mutex<TaskRegistry>> = OnceLock::new();
+    REGISTRY.get_or_init(|| Mutex::new(TaskRegistry::new()))
 }
 
 /// Allocates a fresh non-zero task ID and registers it in the task table.
@@ -59,8 +106,13 @@ pub fn ensure_task(task_id: u64) {
     if task_id == 0 {
         return;
     }
-    if let Ok(mut map) = registry().lock() {
-        map.entry(task_id).or_insert_with(|| Arc::new(TaskEntry::new()));
+    if let Ok(mut reg) = registry().lock() {
+        if reg.tasks.contains_key(&task_id) {
+            return;
+        }
+        let was_pre_cancelled = reg.take_pre_cancelled(task_id);
+        reg.tasks
+            .insert(task_id, Arc::new(TaskEntry::new(was_pre_cancelled)));
     }
 }
 
@@ -68,21 +120,32 @@ fn get_entry(task_id: u64) -> Option<Arc<TaskEntry>> {
     if task_id == 0 {
         return None;
     }
-    registry().lock().ok().and_then(|map| map.get(&task_id).cloned())
+    registry()
+        .lock()
+        .ok()
+        .and_then(|reg| reg.tasks.get(&task_id).cloned())
 }
 
 /// Marks `task_id` as cancelled and immediately wakes any thread sleeping on `wait_or_cancelled`.
+///
+/// Never re-inserts a `TaskEntry` into `tasks` if `task_id` was already removed (preventing
+/// zombie entry leaks when late `CancelToken` callbacks fire after `remove_task`).
 pub fn cancel_task(task_id: u64) -> bool {
     if task_id == 0 {
         return false;
     }
     let entry = {
-        let Ok(mut map) = registry().lock() else {
+        let Ok(mut reg) = registry().lock() else {
             return false;
         };
-        map.entry(task_id)
-            .or_insert_with(|| Arc::new(TaskEntry::new()))
-            .clone()
+        if let Some(existing) = reg.tasks.get(&task_id).cloned() {
+            existing
+        } else if reg.removed.contains(&task_id) {
+            return false;
+        } else {
+            reg.record_pre_cancelled(task_id);
+            return true;
+        }
     };
     entry.cancelled.store(true, Ordering::SeqCst);
     if let Ok(mut guard) = entry.wake_lock.lock() {
@@ -94,9 +157,22 @@ pub fn cancel_task(task_id: u64) -> bool {
 
 /// Reports whether `task_id` has been cancelled (`false` when `task_id == 0`).
 pub fn is_cancelled(task_id: u64) -> bool {
-    get_entry(task_id)
-        .map(|e| e.cancelled.load(Ordering::SeqCst))
-        .unwrap_or(false)
+    if task_id == 0 {
+        return false;
+    }
+    let Ok(reg) = registry().lock() else {
+        return false;
+    };
+    if let Some(entry) = reg.tasks.get(&task_id) {
+        entry.cancelled.load(Ordering::SeqCst)
+    } else {
+        reg.pre_cancelled.contains(&task_id)
+    }
+}
+
+#[doc(hidden)]
+pub fn active_task_count() -> usize {
+    registry().lock().map(|reg| reg.tasks.len()).unwrap_or(0)
 }
 
 /// Sleeps for `duration`, waking early and returning `true` if `task_id` is cancelled.
@@ -163,11 +239,13 @@ pub fn remove_task(task_id: u64) {
     if task_id == 0 {
         return;
     }
-    if let Ok(mut map) = registry().lock() {
+    if let Ok(mut reg) = registry().lock() {
+        reg.tasks.remove(&task_id);
+        reg.take_pre_cancelled(task_id);
+        reg.record_removed(task_id);
         // Bound registry size defensively against leaked IDs (> 4096 finished entries)
-        map.remove(&task_id);
-        if map.len() > 4096 {
-            map.retain(|_, v| !v.finished.load(Ordering::Relaxed));
+        if reg.tasks.len() > ACTIVE_TASK_EVICT_THRESHOLD {
+            reg.tasks.retain(|_, v| !v.finished.load(Ordering::Relaxed));
         }
     }
 }
