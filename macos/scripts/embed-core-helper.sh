@@ -15,6 +15,8 @@ task_root="$(cd "$(dirname "$0")/../.." && pwd)"
 task_core_dir="${HIDDIFY_CORE_DIR:-$task_root/hiddify-core}"
 task_launcher_dir="$task_core_dir/cmd/launcher"
 task_helper="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/Hiddify Core.app"
+task_fw_src="$task_root/macos/Frameworks/hiddify-firewall-ctl"
+task_fw_dst="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/hiddify-firewall-ctl"
 
 # Built again only when what it is made from changed. Xcode does not know this phase writes into the
 # app, so an incremental build does not sign the app again: a helper replaced on every build would
@@ -27,6 +29,7 @@ task_inputs="$(
     "$task_launcher_dir/src/main.rs" \
     "$task_root/macos/CoreHelper/CoreIcon.icon/icon.json" \
     "$task_root"/macos/CoreHelper/CoreIcon.icon/Assets/*
+  shasum -a 256 "$task_fw_src" 2>/dev/null || true
   echo "${ARCHS:-} ${EXPANDED_CODE_SIGN_IDENTITY:-} ${ENABLE_HARDENED_RUNTIME:-} ${PRODUCT_BUNDLE_IDENTIFIER:-}"
   echo "${CODE_SIGN_ENTITLEMENTS:-}"
   cat "$PROJECT_DIR/${CODE_SIGN_ENTITLEMENTS:-none}" 2>/dev/null
@@ -34,7 +37,8 @@ task_inputs="$(
 )"
 task_digest="$(printf '%s' "$task_inputs" | shasum -a 256 | cut -d' ' -f1)"
 if [[ -x "$task_helper/Contents/MacOS/Hiddify" && -f "$task_stamp" && "$(cat "$task_stamp")" == "$task_digest" ]] &&
-  codesign --verify --strict "$task_helper" 2>/dev/null; then
+  codesign --verify --strict "$task_helper" 2>/dev/null &&
+  { [[ ! -f "$task_fw_src" || -x "$task_fw_dst" ]]; }; then
   exit 0
 fi
 
@@ -139,6 +143,13 @@ else
   task_sign_flags+=(--timestamp=none)
 fi
 codesign "${task_sign_flags[@]}" "$task_helper"
+if [[ "$task_app_sandboxed" != true && -f "$task_fw_src" ]]; then
+  cp -f "$task_fw_src" "$task_fw_dst"
+  chmod 0755 "$task_fw_dst"
+  codesign "${task_sign_flags[@]}" "$task_fw_dst"
+else
+  rm -f "$task_fw_dst"
+fi
 printf '%s' "$task_digest" > "$task_stamp"
 
 # An incremental build does not sign the app again (see above). When the app already has a signature,

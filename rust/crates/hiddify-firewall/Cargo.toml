@@ -1,0 +1,22 @@
+[package]
+name = "hiddify-firewall"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Cross-platform modular VPN KillSwitch and leak-protection firewall engine (macOS PF, Linux nftables/iptables, Windows WFP, and Apple/Android tunnel lockdown policies)."
+
+[[bin]]
+name = "hiddify-firewall-ctl"
+path = "src/bin/hiddify_firewall_ctl.rs"
+
+[dependencies]
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

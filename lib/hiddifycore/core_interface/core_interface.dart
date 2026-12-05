@@ -149,6 +149,18 @@ class CoreInterface {
   /// Whether the system keeps a VPN profile for the app that [resetTunnel] can remove.
   bool get hasVpnProfile => false;
 
+  /// Updates OS tunnel-level KillSwitch / leak-protection flags (Apple NetworkExtension / mobile VPN).
+  /// Returns true when an active tunnel must be restarted to apply the updated flags.
+  Future<bool> setTunnelKillSwitchFlags({
+    required bool includeAllNetworks,
+    required bool excludeLocalNetworks,
+    required bool enforceRoutes,
+    bool strictAlwaysOn = false,
+  }) async => false;
+
+  /// Consumes a pending tunnel-restart flag when OS VPN protocol settings changed while connected.
+  bool consumePendingTunnelRestart() => false;
+
   Future<bool> resetTunnel() async {
     return false;
   }

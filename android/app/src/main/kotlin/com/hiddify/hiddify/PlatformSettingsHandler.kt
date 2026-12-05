@@ -60,6 +60,8 @@ class PlatformSettingsHandler : FlutterPlugin, MethodChannel.MethodCallHandler, 
             OsVersion("os_version"),
             InstallApk("install_apk"),
             CanInstallApks("can_install_apks"),
+            OpenVpnSettings("open_vpn_settings"),
+            GetVpnLockdownStatus("get_vpn_lockdown_status"),
         }
     }
 
@@ -298,6 +300,37 @@ class PlatformSettingsHandler : FlutterPlugin, MethodChannel.MethodCallHandler, 
                     // a failure is answered too: unanswered, the update stayed on "Starting the
                     // installer..." for good (no installer on the ROM, a file it could not share)
                 }.onFailure { result.error("install_apk", it.message ?: it.toString(), null) }
+            }
+
+            Trigger.OpenVpnSettings.method -> {
+                result.runCatching {
+                    val context = activity ?: Application.application
+                    val intent = Intent(android.provider.Settings.ACTION_VPN_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intent)
+                    success(true)
+                }.onFailure { result.error("open_vpn_settings", it.message ?: it.toString(), null) }
+            }
+
+            Trigger.GetVpnLockdownStatus.method -> {
+                result.answerNow(call.method) {
+                    val svc = com.hiddify.hiddify.bg.VPNService.activeInstance
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        mapOf(
+                            "apiSupported" to true,
+                            "vpnActive" to (svc != null),
+                            "isAlwaysOn" to (svc?.isAlwaysOn ?: false),
+                            "isLockdownEnabled" to (svc?.isLockdownEnabled ?: false),
+                        )
+                    } else {
+                        mapOf(
+                            "apiSupported" to false,
+                            "vpnActive" to (svc != null),
+                            "isAlwaysOn" to false,
+                            "isLockdownEnabled" to false,
+                        )
+                    }
+                }
             }
 
             else -> result.notImplemented()

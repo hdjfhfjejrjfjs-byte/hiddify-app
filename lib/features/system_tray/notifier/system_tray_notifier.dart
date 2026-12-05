@@ -3,8 +3,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
+import 'package:hiddify/core/router/go_router/go_router_notifier.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
+import 'package:hiddify/features/firewall/model/firewall_models.dart';
+import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
+import 'package:hiddify/features/firewall/widget/firewall_options_page.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/system_tray/desktop_status_badge.dart';
@@ -53,6 +58,7 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     // .future could leave the tray on the old green/error mark.
     final connection = ref.watch(connectionNotifierProvider).value ?? const ConnectionStatus.disconnected();
     final serviceMode = ref.watch(ConfigOptions.serviceMode);
+    final killSwitchMode = ref.watch(FirewallPreferences.mode);
     // the ping alone, which the tooltip shows: the rest of the active proxy is not the tray's
     final urlTestDelay = connection is Connected
         ? ref.watch(activeProxyNotifierProvider.select((proxy) => proxy.value?.urlTestDelay ?? 0))
@@ -104,7 +110,7 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
         }
       }
     }
-    final menu = _trayMenu(connection, serviceMode, t);
+    final menu = _trayMenu(connection, serviceMode, killSwitchMode, t);
     // what the menu says, which is all that tells two menus apart
     final menuText = _menuText(menu);
     if (menuText != _shownMenu) {
@@ -126,7 +132,12 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
       })
       .join(';');
 
-  Menu _trayMenu(ConnectionStatus connection, ServiceMode serviceMode, Translations t) => Menu(
+  Menu _trayMenu(
+    ConnectionStatus connection,
+    ServiceMode serviceMode,
+    KillSwitchMode killSwitchMode,
+    Translations t,
+  ) => Menu(
     items: [
       if (PlatformUtils.isLinux) ...[MenuItem(key: 'dashboard', label: t.common.dashboard), MenuItem.separator()],
       MenuItem(
@@ -148,6 +159,27 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
             ...ServiceMode.choices.map(
               (e) => MenuItem.checkbox(checked: e == serviceMode, key: e.name, label: e.present(t)),
             ),
+          ],
+        ),
+      ),
+      MenuItem.submenu(
+        label: t.pages.settings.firewall.title,
+        submenu: Menu(
+          items: [
+            ...KillSwitchMode.values.map(
+              (m) => MenuItem.checkbox(
+                checked: m == killSwitchMode,
+                key: 'firewall:${m.key}',
+                label: m.presentTitle(t),
+              ),
+            ),
+            if (killSwitchMode.isEnabled) ...[
+              MenuItem.separator(),
+              MenuItem(
+                key: 'firewall:emergency_reset',
+                label: t.pages.settings.firewall.emergencyReset,
+              ),
+            ],
           ],
         ),
       ),
@@ -213,6 +245,30 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
       await ref.read(connectionNotifierProvider.notifier).toggleConnection();
     } else if (menuItem.key == 'quit') {
       await ref.read(windowNotifierProvider.notifier).exit();
+    } else if (menuItem.key == 'firewall:emergency_reset') {
+      await ref.read(firewallNotifierProvider.notifier).emergencyReset();
+    } else if (menuItem.key != null && menuItem.key!.startsWith('firewall:')) {
+      final target = KillSwitchMode.fromKey(menuItem.key!.substring('firewall:'.length));
+      final current = ref.read(FirewallPreferences.mode);
+      if (target == current) return;
+      if (target == KillSwitchMode.strict) {
+        await ref.read(windowNotifierProvider.notifier).show();
+        final ctx = rootNavKey.currentContext;
+        if (ctx == null || !ctx.mounted) return;
+        final t = await ref.read(translationsProvider.future);
+        if (!ctx.mounted) return;
+        final ok = await confirmStrictKillSwitchDialog(ctx, t);
+        if (!ok) return;
+      }
+      final fwStatus = ref.read(firewallNotifierProvider);
+      final isConnected = ref.read(connectionNotifierProvider).value?.isRunning == true;
+      final needsElevate =
+          target == KillSwitchMode.strict ||
+          (target == KillSwitchMode.soft && isConnected) ||
+          (target == KillSwitchMode.off && (fwStatus.active || fwStatus.installedInKernel));
+      await ref
+          .read(firewallNotifierProvider.notifier)
+          .setMode(target, elevateIfNeeded: needsElevate);
     } else {
       final newMode = ServiceMode.values.byName(menuItem.key!);
       loggy.debug("switching service mode: [$newMode]");

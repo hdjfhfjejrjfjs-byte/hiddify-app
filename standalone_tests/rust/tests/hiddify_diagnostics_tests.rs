@@ -129,6 +129,36 @@ mod lib_tests {
             Some("HTTP/2 error: Connection is being forcefully terminated.")
         ));
         assert!(!is_core_gone_grpc_error(2, Some("other")));
+
+        // AUDIT-14: Firewall custom CIDR / DNS lists must be scrubbed from diagnostics reports
+        let mut prefs = serde_json::Map::new();
+        prefs.insert("kill_switch_mode".to_string(), serde_json::json!("soft"));
+        prefs.insert(
+            "kill_switch_allowed_cidrs".to_string(),
+            serde_json::json!(["203.0.113.10", "198.51.100.0/24"]),
+        );
+        prefs.insert(
+            "kill_switch_blocked_cidrs".to_string(),
+            serde_json::json!(["192.0.2.0/24"]),
+        );
+        prefs.insert(
+            "kill_switch_allowed_dns".to_string(),
+            serde_json::json!(["9.9.9.9", "1.1.1.1", "8.8.8.8"]),
+        );
+        let scrubbed = scrub_preferences_map(&prefs);
+        assert_eq!(scrubbed["kill_switch_mode"], serde_json::json!("soft"));
+        assert_eq!(
+            scrubbed["kill_switch_allowed_cidrs"],
+            serde_json::json!("<2 entries>")
+        );
+        assert_eq!(
+            scrubbed["kill_switch_blocked_cidrs"],
+            serde_json::json!("<1 entries>")
+        );
+        assert_eq!(
+            scrubbed["kill_switch_allowed_dns"],
+            serde_json::json!("<3 entries>")
+        );
     }
 }
 
@@ -295,7 +325,9 @@ mod report_export_tests {
             r#"{"outbounds":[{"type":"vless","tag":"p","server":"my.server.example","server_port":443,"uuid":"0a1b2c3d-1111-2222-3333-444455556666"}]}"#,
         );
 
+        #[allow(deprecated)]
         let identity = age::x25519::Identity::generate();
+        #[allow(deprecated)]
         let pub_key = identity.to_public().to_string();
 
         let mut extra = BTreeMap::new();

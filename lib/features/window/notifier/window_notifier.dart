@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/widget/ambient_motion.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
 import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -207,12 +208,14 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
   Future<void> _cleanupBeforeExit() => _exitCleanupFuture ??= _performCleanupBeforeExit();
 
   Future<void> _performCleanupBeforeExit() async {
+    ref.read(firewallNotifierProvider.notifier).markAppExiting();
     await windowManager.setPreventClose(false).catchError((Object e) {
       loggy.debug("error clearing preventClose on quit: $e");
     });
+    final persistsAfterExit = ref.read(hiddifyCoreServiceProvider).core.persistsAfterAppExit;
     // A system VPN belongs to macOS and remains connected after the UI quits.
     // The Disconnect action still explicitly stops it and disables on demand.
-    if (!ref.read(hiddifyCoreServiceProvider).core.persistsAfterAppExit) {
+    if (!persistsAfterExit) {
       await ref
           .read(connectionNotifierProvider.notifier)
           .abortConnection()
@@ -230,6 +233,13 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
         .timeout(const Duration(seconds: 3))
         .catchError((Object e) {
           loggy.warning("error stopping the core on quit", e);
+        });
+    await ref
+        .read(firewallNotifierProvider.notifier)
+        .prepareForAppExit(persistsTunnelAfterExit: persistsAfterExit)
+        .timeout(const Duration(seconds: 3))
+        .catchError((Object e) {
+          loggy.warning("error cleaning up firewall on quit", e);
         });
     await trayManager.destroy().catchError((Object e) {
       loggy.debug("error destroying tray on quit: $e");

@@ -94,6 +94,21 @@ class VPNManager: ObservableObject {
 
     private func enableVPNManager() async throws {
         manager.isEnabled = true
+        if let proto = manager.protocolConfiguration as? NETunnelProviderProtocol {
+            let includeAll = VPNConfig.shared.includeAllNetworks
+            proto.includeAllNetworks = includeAll
+            if includeAll {
+                proto.excludeLocalNetworks = VPNConfig.shared.excludeLocalNetworks
+                if #available(iOS 14.2, *) {
+                    proto.enforceRoutes = VPNConfig.shared.enforceRoutes
+                }
+            } else {
+                proto.excludeLocalNetworks = false
+                if #available(iOS 14.2, *) {
+                    proto.enforceRoutes = false
+                }
+            }
+        }
         applyOnDemand(VPNConfig.shared.alwaysOn)
         try await manager.saveToPreferences()
         try await manager.loadFromPreferences()
@@ -169,6 +184,7 @@ class VPNManager: ObservableObject {
             "Config": config as NSString,
             "GrpcServiceModePort": NSNumber(value: grpcServiceModePort),
             "DisableMemoryLimit": (disableMemoryLimit ? "YES" : "NO") as NSString,
+            "includeAllNetworks": NSNumber(value: VPNConfig.shared.includeAllNetworks),
         ]
         try manager.connection.startVPNTunnel(options: options)
     }

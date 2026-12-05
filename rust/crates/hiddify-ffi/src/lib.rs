@@ -18,16 +18,18 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 mod config;
 mod crypto;
 mod diagnostics;
+mod firewall;
 mod net;
 mod profile;
 
 pub use config::*;
 pub use crypto::*;
 pub use diagnostics::*;
+pub use firewall::*;
 pub use net::*;
 pub use profile::*;
 
-const ABI_VERSION: u32 = 10;
+const ABI_VERSION: u32 = 11;
 
 pub(crate) unsafe fn cstr_to_str<'a>(ptr: *const c_char) -> Option<&'a str> {
     if ptr.is_null() {
@@ -63,7 +65,7 @@ pub(crate) fn ffi_string<F: FnOnce() -> Option<String>>(f: F) -> *mut c_char {
     }
 }
 
-/// Returns the C-ABI contract version (`10`).
+/// Returns the C-ABI contract version (`11`).
 #[no_mangle]
 pub extern "C" fn hiddify_rust_abi_version() -> u32 {
     ABI_VERSION

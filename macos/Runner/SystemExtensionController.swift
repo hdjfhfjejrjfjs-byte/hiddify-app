@@ -302,6 +302,17 @@ final class MacOSVPNController: NSObject, FlutterStreamHandler {
             proto.providerBundleIdentifier = activation.extensionIdentifier
             proto.serverAddress = "Hiddify"
             proto.disconnectOnSleep = false
+            if #available(macOS 11.0, *) {
+                let includeAll = arguments["includeAllNetworks"] as? Bool ?? false
+                proto.includeAllNetworks = includeAll
+                if includeAll {
+                    proto.excludeLocalNetworks = arguments["excludeLocalNetworks"] as? Bool ?? true
+                    proto.enforceRoutes = arguments["enforceRoutes"] as? Bool ?? false
+                } else {
+                    proto.excludeLocalNetworks = false
+                    proto.enforceRoutes = false
+                }
+            }
             let secret = try old?["secret"] as? String ?? randomSecret()
             proto.providerConfiguration = [
                 "configContent": arguments["configContent"]!,

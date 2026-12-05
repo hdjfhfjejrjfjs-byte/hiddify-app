@@ -45,9 +45,15 @@ final class ExtensionPlatformInterface: NSObject, LibboxPlatformInterfaceProtoco
                 ipv4.includedRoutes = routes.isEmpty ? [NEIPv4Route.default()] : routes.map {
                     NEIPv4Route(destinationAddress: $0.address(), subnetMask: $0.mask())
                 }
-                ipv4.excludedRoutes = prefixes(options.getInet4RouteExcludeAddress()).map {
+                var excluded = prefixes(options.getInet4RouteExcludeAddress()).map {
                     NEIPv4Route(destinationAddress: $0.address(), subnetMask: $0.mask())
                 }
+                if includeAllNetworks(), !excluded.contains(where: {
+                    $0.destinationAddress == "127.0.0.0" && $0.destinationSubnetMask == "255.0.0.0"
+                }) {
+                    excluded.append(NEIPv4Route(destinationAddress: "127.0.0.0", subnetMask: "255.0.0.0"))
+                }
+                ipv4.excludedRoutes = excluded
             }
             settings.ipv4Settings = ipv4
         }
@@ -60,9 +66,15 @@ final class ExtensionPlatformInterface: NSObject, LibboxPlatformInterfaceProtoco
                 ipv6.includedRoutes = routes.isEmpty ? [NEIPv6Route.default()] : routes.map {
                     NEIPv6Route(destinationAddress: $0.address(), networkPrefixLength: NSNumber(value: $0.prefix()))
                 }
-                ipv6.excludedRoutes = prefixes(options.getInet6RouteExcludeAddress()).map {
+                var excluded = prefixes(options.getInet6RouteExcludeAddress()).map {
                     NEIPv6Route(destinationAddress: $0.address(), networkPrefixLength: NSNumber(value: $0.prefix()))
                 }
+                if includeAllNetworks(), !excluded.contains(where: {
+                    $0.destinationAddress == "::1" && $0.destinationNetworkPrefixLength == 128
+                }) {
+                    excluded.append(NEIPv6Route(destinationAddress: "::1", networkPrefixLength: 128))
+                }
+                ipv6.excludedRoutes = excluded
             }
             settings.ipv6Settings = ipv6
         } else if options.getAutoRoute() {
@@ -70,6 +82,9 @@ final class ExtensionPlatformInterface: NSObject, LibboxPlatformInterfaceProtoco
             // tunnel anyway, as on iOS, or it would leave outside the VPN.
             let ipv6 = NEIPv6Settings(addresses: [], networkPrefixLengths: [])
             ipv6.includedRoutes = [NEIPv6Route.default()]
+            if includeAllNetworks() {
+                ipv6.excludedRoutes = [NEIPv6Route(destinationAddress: "::1", networkPrefixLength: 128)]
+            }
             settings.ipv6Settings = ipv6
         }
         // The TUN's DNS servers; none when its DNS mode is disabled.
@@ -119,7 +134,9 @@ final class ExtensionPlatformInterface: NSObject, LibboxPlatformInterfaceProtoco
     func usePlatformAutoDetectControl() -> Bool { false }
     func autoDetectControl(_ fd: Int32) throws {}
     func underNetworkExtension() -> Bool { true }
-    func includeAllNetworks() -> Bool { false }
+    func includeAllNetworks() -> Bool {
+        (tunnel.protocolConfiguration as? NETunnelProviderProtocol)?.includeAllNetworks ?? false
+    }
     func readWIFIState() -> LibboxWIFIState? { nil }
     func systemCertificates() -> LibboxStringIteratorProtocol? { nil }
 

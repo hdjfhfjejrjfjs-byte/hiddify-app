@@ -262,4 +262,26 @@ class HiddifyRustNative {
     String? coreCommit,
     String? coreState,
   }) => null;
+
+  // --- 6. Firewall / KillSwitch ---
+  Map<String, dynamic>? firewallStatus({
+    required String workingDir,
+    bool useAppleNetworkExtension = false,
+  }) => null;
+  Map<String, dynamic>? firewallApplyPolicy(Map<String, dynamic> policy) => null;
+  Map<String, dynamic>? firewallDisable({
+    required String workingDir,
+    bool elevateIfNeeded = false,
+    String? helperBinaryPath,
+  }) => null;
+  Map<String, dynamic>? firewallEmergencyReset({
+    required String workingDir,
+    bool elevateIfNeeded = false,
+    String? helperBinaryPath,
+  }) => null;
+  Map<String, dynamic>? firewallReconcileStartup(Map<String, dynamic> request) => null;
+  Map<String, dynamic>? firewallPreviewRules(Map<String, dynamic> policy) => null;
+  List<String>? firewallExtractEndpoints(String configJson) => null;
+  List<String>? firewallResolveEndpoints(String configJson, {int timeoutMs = 2500}) => null;
+  bool firewallStopDaemon(String workingDir) => false;
 }

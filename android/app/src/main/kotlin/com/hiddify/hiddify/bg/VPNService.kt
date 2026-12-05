@@ -23,11 +23,14 @@ class VPNService : VpnService(), PlatformInterfaceWrapper {
 
     companion object {
         private const val TAG = "A/VPNService"
+        @Volatile
+        var activeInstance: VPNService? = null
     }
 
     private val service = BoxService(this, this)
 
     override fun onCreate() {
+        activeInstance = this
         Application.initialize(this)
         super.onCreate()
     }
@@ -51,6 +54,9 @@ class VPNService : VpnService(), PlatformInterfaceWrapper {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         service.onDestroy()
         super.onDestroy()
     }

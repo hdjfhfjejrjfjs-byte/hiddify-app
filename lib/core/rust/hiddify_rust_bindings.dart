@@ -81,6 +81,9 @@ typedef _Str3ToStrDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Point
 typedef _DupRuleNative = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Int64);
 typedef _DupRuleDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, int);
 
+typedef _StrU64ToStrNative = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Uint64);
+typedef _StrU64ToStrDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, int);
+
 typedef _I32ToI32Native = ffi.Int32 Function(ffi.Int32);
 typedef _I32ToI32Dart = int Function(int);
 
@@ -444,6 +447,33 @@ class _Bindings {
       ),
       exportDiagnosticsReportJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
         'hiddify_diagnostics_export_report_json',
+      ),
+      firewallStatusJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
+        'hiddify_firewall_status_json',
+      ),
+      firewallApplyPolicyJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
+        'hiddify_firewall_apply_policy_json',
+      ),
+      firewallDisableJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
+        'hiddify_firewall_disable_json',
+      ),
+      firewallEmergencyResetJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
+        'hiddify_firewall_emergency_reset_json',
+      ),
+      firewallReconcileStartupJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
+        'hiddify_firewall_reconcile_startup_json',
+      ),
+      firewallPreviewRulesJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
+        'hiddify_firewall_preview_rules_json',
+      ),
+      firewallExtractEndpointsJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
+        'hiddify_firewall_extract_endpoints_json',
+      ),
+      firewallResolveEndpointsJson = lib.lookupFunction<_StrU64ToStrNative, _StrU64ToStrDart>(
+        'hiddify_firewall_resolve_endpoints_json',
+      ),
+      firewallStopDaemonJson = lib.lookupFunction<_StrToStrNative, _StrToStrDart>(
+        'hiddify_firewall_stop_daemon_json',
       );
 
   final _AbiVersionDart abiVersion;
@@ -583,4 +613,14 @@ class _Bindings {
   final _StrToStrDart classifyCoreStartFailure;
   final _StrToStrDart listCoreCrashReportsJson;
   final _StrToStrDart exportDiagnosticsReportJson;
+
+  final _StrToStrDart firewallStatusJson;
+  final _StrToStrDart firewallApplyPolicyJson;
+  final _StrToStrDart firewallDisableJson;
+  final _StrToStrDart firewallEmergencyResetJson;
+  final _StrToStrDart firewallReconcileStartupJson;
+  final _StrToStrDart firewallPreviewRulesJson;
+  final _StrToStrDart firewallExtractEndpointsJson;
+  final _StrU64ToStrDart firewallResolveEndpointsJson;
+  final _StrToStrDart firewallStopDaemonJson;
 }

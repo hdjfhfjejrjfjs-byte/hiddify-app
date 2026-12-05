@@ -106,7 +106,14 @@ public class ExtensionPlatformInterface: NSObject, LibboxPlatformInterfaceProtoc
                 }) {
                     ipv4ExcludeRoutes.append(NEIPv4Route(destinationAddress: "17.0.0.0", subnetMask: "255.0.0.0"))
                 }
-           }
+            }
+            if prefs.includeAllNetworks, !ipv4Routes.isEmpty {
+                if !ipv4ExcludeRoutes.contains(where: { it in
+                    it.destinationAddress == "127.0.0.0" && it.destinationSubnetMask == "255.0.0.0"
+                }) {
+                    ipv4ExcludeRoutes.append(NEIPv4Route(destinationAddress: "127.0.0.0", subnetMask: "255.0.0.0"))
+                }
+            }
             ipv4Settings.includedRoutes = ipv4Routes
             ipv4Settings.excludedRoutes = ipv4ExcludeRoutes
             settings.ipv4Settings = ipv4Settings
@@ -153,6 +160,13 @@ public class ExtensionPlatformInterface: NSObject, LibboxPlatformInterfaceProtoc
                     it.destinationAddress == "::" && it.destinationNetworkPrefixLength == 127
                 }) {
                     ipv6ExcludeRoutes.append(NEIPv6Route(destinationAddress: "::", networkPrefixLength: 127))
+                }
+            }
+            if prefs.includeAllNetworks, !ipv6Routes.isEmpty {
+                if !ipv6ExcludeRoutes.contains(where: { it in
+                    it.destinationAddress == "::1" && it.destinationNetworkPrefixLength == 128
+                }) {
+                    ipv6ExcludeRoutes.append(NEIPv6Route(destinationAddress: "::1", networkPrefixLength: 128))
                 }
             }
             ipv6Settings.includedRoutes = ipv6Routes

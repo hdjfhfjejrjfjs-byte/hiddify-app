@@ -14,6 +14,7 @@ base64.workspace = true
 hiddify-config = { path = "../hiddify-config" }
 hiddify-crypto = { path = "../hiddify-crypto" }
 hiddify-diagnostics = { path = "../hiddify-diagnostics" }
+hiddify-firewall = { path = "../hiddify-firewall" }
 hiddify-net = { path = "../hiddify-net" }
 hiddify-profile = { path = "../hiddify-profile" }
 serde.workspace = true

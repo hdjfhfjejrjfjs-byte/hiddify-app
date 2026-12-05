@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/features/chain/overview/chain_quick_toggles.dart';
+import 'package:hiddify/features/firewall/widget/firewall_quick_widgets.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/settings/widget/lan_sharing_tile.dart';
@@ -42,6 +43,8 @@ class QuickSettingsModal extends HookConsumerWidget {
             ),
             const Divider(),
             const LanSharingPreferenceWidget(showLeading: false),
+            const Divider(),
+            const FirewallQuickSection(),
             const Divider(),
             const ChainQuickToggles(),
             if (hasAnyProfile)

@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-/* C-ABI contract v10 */
+/* C-ABI contract v11 */
 uint32_t hiddify_rust_abi_version(void);
 void hiddify_rust_free_string(char *ptr);
 
@@ -232,6 +232,17 @@ int32_t hiddify_diagnostics_is_core_gone_grpc_error(int32_t grpc_code, const cha
 char *hiddify_diagnostics_classify_core_start_failure(const char *message);
 char *hiddify_diagnostics_list_core_crash_reports_json(const char *working_dir);
 char *hiddify_diagnostics_export_report_json(const char *request_json);
+
+/* hiddify-firewall */
+char *hiddify_firewall_status_json(const char *request_json);
+char *hiddify_firewall_apply_policy_json(const char *policy_json);
+char *hiddify_firewall_disable_json(const char *request_json);
+char *hiddify_firewall_emergency_reset_json(const char *request_json);
+char *hiddify_firewall_reconcile_startup_json(const char *request_json);
+char *hiddify_firewall_preview_rules_json(const char *policy_json);
+char *hiddify_firewall_extract_endpoints_json(const char *config_json);
+char *hiddify_firewall_resolve_endpoints_json(const char *config_json, uint64_t timeout_ms);
+char *hiddify_firewall_stop_daemon_json(const char *working_dir);
 
 #ifdef __cplusplus
 }

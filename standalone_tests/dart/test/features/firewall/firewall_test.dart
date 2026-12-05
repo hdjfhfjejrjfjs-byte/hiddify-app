@@ -1,0 +1,496 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hiddify/core/directories/directories_provider.dart';
+import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/directories.dart';
+import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/core/theme/app_theme.dart';
+import 'package:hiddify/core/theme/app_theme_mode.dart';
+import 'package:hiddify/features/connection/model/connection_failure.dart';
+import 'package:hiddify/features/connection/model/connection_status.dart';
+import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/firewall/data/firewall_repository.dart';
+import 'package:hiddify/features/firewall/model/firewall_models.dart';
+import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
+import 'package:hiddify/features/firewall/widget/firewall_options_page.dart';
+import 'package:hiddify/features/firewall/widget/firewall_quick_widgets.dart';
+import 'package:hiddify/features/profile/data/profile_data_providers.dart';
+import 'package:hiddify/features/profile/data/profile_path_resolver.dart';
+import 'package:hiddify/features/profile/model/profile_entity.dart';
+import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
+import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
+import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _ControllableConnectionNotifier extends ConnectionNotifier {
+  _ControllableConnectionNotifier(this.controller);
+  final StreamController<ConnectionStatus> controller;
+
+  @override
+  Stream<ConnectionStatus> build() => controller.stream;
+}
+
+class _EmptyMainOutbounds extends MainOutboundsNotifier {
+  @override
+  Stream<OutboundGroupList> build() => Stream.value(OutboundGroupList());
+}
+
+class _StubAppDirectories extends AppDirectories {
+  _StubAppDirectories(this.dir);
+  final Directory dir;
+
+  @override
+  Future<Directories> build() async => (baseDir: dir, workingDir: dir, tempDir: dir);
+}
+
+class _StubActiveProfile extends ActiveProfile {
+  _StubActiveProfile([this.profile]);
+  final ProfileEntity? profile;
+
+  @override
+  Stream<ProfileEntity?> build() => Stream.value(profile);
+}
+
+class _FakeFirewallRepository implements FirewallRepository {
+  _FakeFirewallRepository({
+    this.simulatedBackend = FirewallBackendKind.macosPf,
+    this.simulatedLastError,
+  });
+
+  final FirewallBackendKind simulatedBackend;
+  String? simulatedLastError;
+
+  final List<FirewallPolicyInput> appliedPolicies = [];
+  int disableCalls = 0;
+  int stopDaemonCalls = 0;
+  int resolveEndpointCalls = 0;
+  int resetCalls = 0;
+
+  @override
+  Future<FirewallStatus> status({
+    required String workingDir,
+    bool useAppleNetworkExtension = false,
+  }) async {
+    return FirewallStatus(
+      ok: simulatedLastError == null,
+      backend: simulatedBackend,
+      hasPrivilege: true,
+      lastError: simulatedLastError,
+    );
+  }
+
+  @override
+  Future<FirewallStatus> applyPolicy(FirewallPolicyInput policy) async {
+    appliedPolicies.add(policy);
+    final shouldActivate = switch (policy.mode) {
+      KillSwitchMode.off => false,
+      KillSwitchMode.strict => true,
+      KillSwitchMode.soft =>
+        policy.phase != FirewallConnectionPhase.disconnected || !policy.userInitiatedDisconnect,
+    };
+    final enforcedStrictLockdown =
+        policy.mode == KillSwitchMode.strict &&
+        policy.phase == FirewallConnectionPhase.disconnected &&
+        simulatedBackend.isDesktopHostFirewall;
+    return FirewallStatus(
+      ok: simulatedLastError == null,
+      active: shouldActivate &&
+          (simulatedBackend.isDesktopHostFirewall || policy.phase != FirewallConnectionPhase.disconnected),
+      installedInKernel: shouldActivate && simulatedBackend.isDesktopHostFirewall,
+      hasPrivilege: true,
+      backend: simulatedBackend,
+      mode: policy.mode,
+      phase: policy.phase,
+      strictLockdown: enforcedStrictLockdown,
+      activeRuleCount: shouldActivate ? 14 : 0,
+      allowedEndpoints: policy.allowedEndpoints,
+      mobilePolicy: MobileTunnelPolicy(
+        includeAllNetworks: policy.mode.isEnabled,
+        excludeLocalNetworks: policy.allowLan,
+        enforceRoutes: policy.dnsLeakProtection,
+      ),
+      lastError: simulatedLastError,
+    );
+  }
+
+  @override
+  Future<FirewallStatus> disable({
+    required String workingDir,
+    bool elevateIfNeeded = false,
+    String? helperBinaryPath,
+  }) async {
+    disableCalls++;
+    return FirewallStatus(backend: simulatedBackend, hasPrivilege: true);
+  }
+
+  @override
+  Future<FirewallStatus> emergencyReset({
+    required String workingDir,
+    bool elevateIfNeeded = false,
+    String? helperBinaryPath,
+  }) async {
+    resetCalls++;
+    return FirewallStatus(backend: simulatedBackend, hasPrivilege: true);
+  }
+
+  @override
+  Future<FirewallStatus> reconcileStartup(Map<String, dynamic> request) async {
+    final mode = KillSwitchMode.fromKey(request['configuredMode'] as String?);
+    return FirewallStatus(
+      active: mode == KillSwitchMode.strict && simulatedBackend.isDesktopHostFirewall,
+      strictLockdown: mode == KillSwitchMode.strict && simulatedBackend.isDesktopHostFirewall,
+      mode: mode,
+      backend: simulatedBackend,
+      hasPrivilege: true,
+    );
+  }
+
+  @override
+  Future<FirewallRulePreview> previewRules(
+    FirewallPolicyInput policy, {
+    String? overrideBackend,
+  }) async {
+    return FirewallRulePreview(
+      ok: true,
+      backend: simulatedBackend,
+      shouldActivate: policy.mode.isEnabled,
+      anchors: const [
+        RuleAnchorPreview(
+          name: '000.allowLoopback',
+          description: 'Allow lo0',
+          enabled: true,
+          content: 'pass quick on lo0 all',
+        ),
+        RuleAnchorPreview(
+          name: '310.blockDNS',
+          description: 'Block DNS leaks',
+          enabled: true,
+          content: 'block return out quick proto { tcp, udp } to any port { 53, 853 }',
+        ),
+      ],
+      renderedScript: 'pass quick on lo0 all\nblock return out quick all\n',
+      mobilePolicy: const MobileTunnelPolicy(),
+    );
+  }
+
+  @override
+  Future<List<String>> extractEndpointsFromConfigFile(String configFilePath) async =>
+      const <String>['203.0.113.88'];
+
+  @override
+  Future<List<String>> resolveEndpointsFromConfigFile(
+    String configFilePath, {
+    int timeoutMs = 2500,
+  }) async {
+    resolveEndpointCalls++;
+    return const <String>['198.51.100.77', '203.0.113.88'];
+  }
+
+  @override
+  Future<bool> stopDaemon(String workingDir) async {
+    stopDaemonCalls++;
+    return true;
+  }
+
+  @override
+  bool validateIpOrCidr(String input, {bool singleIpOnly = false}) {
+    return const RustFirewallRepository().validateIpOrCidr(input, singleIpOnly: singleIpOnly);
+  }
+}
+
+void main() {
+  late Directory tempDir;
+
+  setUp(() async {
+    tempDir = await Directory.systemTemp.createTemp('hiddify_fw_dart_test_');
+  });
+
+  tearDown(() async {
+    if (tempDir.existsSync()) {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  test('RustFirewallRepository FFI v11 roundtrip & broad CIDR rejection (< /4)', () async {
+    const repo = RustFirewallRepository();
+    expect(repo.validateIpOrCidr('192.168.1.0/24'), isTrue);
+    expect(repo.validateIpOrCidr('10.0.0.0/8'), isTrue);
+    expect(repo.validateIpOrCidr('2001:db8::1'), isTrue);
+    expect(repo.validateIpOrCidr('0.0.0.0/0'), isFalse);
+    expect(repo.validateIpOrCidr('128.0.0.0/1'), isFalse);
+    expect(repo.validateIpOrCidr('64.0.0.0/2'), isFalse);
+    expect(repo.validateIpOrCidr('8000::/1'), isFalse);
+    expect(repo.validateIpOrCidr('2000::/3'), isFalse);
+    expect(repo.validateIpOrCidr('0.0.0.5/8'), isFalse);
+    expect(repo.validateIpOrCidr('::/0'), isFalse);
+    expect(repo.validateIpOrCidr('not-an-ip'), isFalse);
+    expect(repo.validateIpOrCidr('1.1.1.1/24', singleIpOnly: true), isFalse);
+
+    final preview = await repo.previewRules(
+      FirewallPolicyInput(
+        workingDir: tempDir.path,
+        mode: KillSwitchMode.soft,
+        phase: FirewallConnectionPhase.connected,
+        allowedEndpoints: const ['185.220.101.9'],
+      ),
+      overrideBackend: 'macos_pf',
+    );
+    expect(preview.ok, isTrue);
+    expect(preview.backend, FirewallBackendKind.macosPf);
+    expect(preview.renderedScript, contains('185.220.101.9/32'));
+    expect(preview.renderedScript, contains('utun0, utun1'));
+  });
+
+  test('Single-flight coalescing, initial-failure unlock, mid-session drop lock, and app exit cleanup', () async {
+    SharedPreferences.setMockInitialValues({'started_by_user': true});
+    final prefs = await SharedPreferences.getInstance();
+    final connCtrl = StreamController<ConnectionStatus>.broadcast();
+    final fakeRepo = _FakeFirewallRepository();
+    final sampleProfile = LocalProfileEntity(
+      id: 'prof-1',
+      active: true,
+      name: 'Test Node',
+      lastUpdate: DateTime.utc(2026),
+    );
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+        appDirectoriesProvider.overrideWith(() => _StubAppDirectories(tempDir)),
+        profilePathResolverProvider.overrideWithValue(ProfilePathResolver(tempDir)),
+        connectionNotifierProvider.overrideWith(() => _ControllableConnectionNotifier(connCtrl)),
+        mainOutboundsNotifierProvider.overrideWith(_EmptyMainOutbounds.new),
+        activeProfileProvider.overrideWith(() => _StubActiveProfile(sampleProfile)),
+        firewallRepositoryProvider.overrideWithValue(fakeRepo),
+      ],
+    );
+    addTearDown(() async {
+      await connCtrl.close();
+      container.dispose();
+    });
+
+    await container.read(sharedPreferencesProvider.future);
+    await container.read(appDirectoriesProvider.future);
+    container.listen(connectionNotifierProvider, (_, _) {});
+    container.listen(firewallNotifierProvider, (_, _) {});
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    // 1. Enabling Soft mode while already connected resolves domain endpoints automatically
+    fakeRepo.appliedPolicies.clear();
+    fakeRepo.resolveEndpointCalls = 0;
+    await container.read(firewallNotifierProvider.notifier).setMode(KillSwitchMode.soft);
+    expect(fakeRepo.appliedPolicies.length, 1);
+    expect(fakeRepo.resolveEndpointCalls, 1);
+    expect(fakeRepo.appliedPolicies.single.allowedEndpoints, containsAll(['1.1.1.1', '8.8.8.8', '198.51.100.77']));
+
+    // Synchronous preference burst coalesces into a single applyPolicy pass
+    fakeRepo.appliedPolicies.clear();
+    unawaited(container.read(firewallNotifierProvider.notifier).setAllowLan(false));
+    await container.read(firewallNotifierProvider.notifier).setBlockIpv6(false);
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    expect(fakeRepo.appliedPolicies.length, 1);
+    expect(fakeRepo.appliedPolicies.single.allowLan, isFalse);
+    expect(fakeRepo.appliedPolicies.single.blockIpv6, isFalse);
+
+    // 2. AUDIT-04: prepareForConnect resolves domain endpoints before singbox.start
+    final preConn = await container.read(firewallNotifierProvider.notifier).prepareForConnect(sampleProfile);
+    expect(fakeRepo.resolveEndpointCalls, 2);
+    expect(preConn.active, isTrue);
+    expect(preConn.allowedEndpoints, containsAll(['198.51.100.77', '203.0.113.88']));
+
+    // 3. AUDIT-07: Initial connection attempt fails BEFORE ever reaching Connected -> Soft MUST disarm!
+    connCtrl.add(const Disconnected(ConnectionFailure.unexpected()));
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(container.read(firewallNotifierProvider).active, isFalse);
+
+    // 4. Now connect successfully -> Connected sets _wasConnectedInSession = true
+    connCtrl.add(const Connecting());
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(container.read(firewallNotifierProvider).active, isTrue);
+
+    connCtrl.add(const Connected());
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    expect(container.read(firewallNotifierProvider).active, isTrue);
+    expect(container.read(firewallNotifierProvider).phase, FirewallConnectionPhase.connected);
+
+    // Mid-session unexpected drop -> Soft KillSwitch MUST stay active to prevent leaks!
+    connCtrl.add(const Disconnected(ConnectionFailure.unexpected()));
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    expect(container.read(firewallNotifierProvider).active, isTrue);
+
+    // 5. AUDIT-08: Desktop graceful exit cleans up Soft rules + daemon WITHOUT clearing startedByUser
+    container.read(firewallNotifierProvider.notifier).markAppExiting();
+    await container.read(firewallNotifierProvider.notifier).prepareForAppExit(persistsTunnelAfterExit: false);
+    expect(fakeRepo.disableCalls, 1);
+    expect(fakeRepo.stopDaemonCalls, 1);
+    expect(container.read(Preferences.startedByUser), isTrue);
+  });
+
+  testWidgets('FirewallOptionsPage, Strict dialog, lastError banner & HomeStrictLockdownBanner work end-to-end', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final connCtrl = StreamController<ConnectionStatus>.broadcast();
+    final fakeRepo = _FakeFirewallRepository(simulatedLastError: 'pfctl simulated warning');
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+        translationsProvider.overrideWith((_) => AppLocale.en.build()),
+        appDirectoriesProvider.overrideWith(() => _StubAppDirectories(tempDir)),
+        connectionNotifierProvider.overrideWith(() => _ControllableConnectionNotifier(connCtrl)),
+        mainOutboundsNotifierProvider.overrideWith(_EmptyMainOutbounds.new),
+        activeProfileProvider.overrideWith(_StubActiveProfile.new),
+        firewallRepositoryProvider.overrideWithValue(fakeRepo),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(sharedPreferencesProvider.future);
+    await container.read(translationsProvider.future);
+    await container.read(appDirectoriesProvider.future);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme(AppThemeMode.light, 'en').lightTheme(null),
+          home: const Scaffold(
+            body: Column(
+              children: [
+                HomeStrictLockdownBanner(),
+                Expanded(child: FirewallOptionsPage(embedded: true)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    connCtrl.add(const Disconnected());
+    await tester.pumpAndSettle();
+
+    // AUDIT-19: lastError must be clearly visible on FirewallOptionsPage
+    expect(find.byKey(const ValueKey('firewall_last_error_banner')), findsOneWidget);
+    expect(find.text('pfctl simulated warning'), findsOneWidget);
+    fakeRepo.simulatedLastError = null;
+
+    expect(find.byKey(const ValueKey('home_strict_lockdown_banner')), findsNothing);
+
+    // Tap Strict mode -> confirmation dialog appears
+    await tester.tap(find.byKey(const ValueKey('firewall_mode_card_strict')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('firewall_strict_confirm_dialog')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('firewall_strict_confirm_btn')));
+    await tester.pumpAndSettle();
+
+    // Strict lockdown banner now appears because backend is desktop host firewall
+    expect(find.byKey(const ValueKey('home_strict_lockdown_banner')), findsOneWidget);
+
+    // Scroll to Bypass IP/CIDR section and test broad prefix rejection (`128.0.0.0/1`) + valid CIDR
+    final listFinder = find.byKey(const ValueKey('firewall_options_list'));
+    final cidrSection = find.byKey(const ValueKey('firewall_allowed_cidrs_section'));
+    await tester.scrollUntilVisible(
+      cidrSection,
+      250,
+      scrollable: find.descendant(of: listFinder, matching: find.byType(Scrollable)).first,
+    );
+    await tester.pumpAndSettle();
+
+    final addBtn = find.descendant(of: cidrSection, matching: find.byType(TextButton));
+    await tester.tap(addBtn);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const ValueKey('firewall_exception_input')), '128.0.0.0/1');
+    await tester.tap(find.byKey(const ValueKey('firewall_exception_save_btn')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('0.0.0.0/0'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const ValueKey('firewall_exception_input')), '192.168.88.0/24');
+    await tester.tap(find.byKey(const ValueKey('firewall_exception_save_btn')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('192.168.88.0/24'),
+      120,
+      scrollable: find.descendant(of: listFinder, matching: find.byType(Scrollable)).first,
+    );
+    expect(find.text('192.168.88.0/24'), findsOneWidget);
+
+    // Tap Disable on the Strict Lockdown banner -> passes elevateIfNeeded: true and unlocks
+    await tester.tap(find.byKey(const ValueKey('home_strict_unlock_btn')));
+    await tester.pumpAndSettle();
+    expect(fakeRepo.appliedPolicies.last.elevateIfNeeded, isTrue);
+    expect(find.byKey(const ValueKey('home_strict_lockdown_banner')), findsNothing);
+
+    await connCtrl.close();
+  });
+
+  for (final (localeName, locale, expectedSoft, expectedStrict) in [
+    ('Chinese (zh-CN)', AppLocale.zhCn, '智能', '严格'),
+    ('Persian (fa)', AppLocale.fa, 'هوشمند', 'سخت‌گیرانه'),
+  ]) {
+    testWidgets('FirewallQuickSection localizes short mode labels in $localeName & hides NE false banner', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'kill_switch_mode': 'strict'});
+      final prefs = await SharedPreferences.getInstance();
+      final connCtrl = StreamController<ConnectionStatus>.broadcast();
+      final fakeRepo = _FakeFirewallRepository(
+        simulatedBackend: FirewallBackendKind.iosNetworkExtension,
+      );
+      final builtTranslations = (await tester.runAsync(locale.build))!;
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+          translationsProvider.overrideWith((_) => Future.value(builtTranslations)),
+          appDirectoriesProvider.overrideWith(() => _StubAppDirectories(tempDir)),
+          connectionNotifierProvider.overrideWith(() => _ControllableConnectionNotifier(connCtrl)),
+          mainOutboundsNotifierProvider.overrideWith(_EmptyMainOutbounds.new),
+          activeProfileProvider.overrideWith(_StubActiveProfile.new),
+          firewallRepositoryProvider.overrideWithValue(fakeRepo),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(sharedPreferencesProvider.future);
+      await container.read(translationsProvider.future);
+      await container.read(appDirectoriesProvider.future);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme(AppThemeMode.light, locale.languageCode).lightTheme(null),
+            home: const Scaffold(
+              body: Column(
+                children: [
+                  HomeStrictLockdownBanner(),
+                  FirewallQuickSection(),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      connCtrl.add(const Disconnected());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.text(expectedSoft), findsOneWidget);
+      expect(find.text(expectedStrict), findsOneWidget);
+      expect(find.text('Soft'), findsNothing);
+      expect(find.text('Strict'), findsNothing);
+
+      // AUDIT-13: On iOS NE backend while disconnected, Strict mode does NOT show false lockdown banner
+      expect(find.byKey(const ValueKey('home_strict_lockdown_banner')), findsNothing);
+      await connCtrl.close();
+    });
+  }
+}

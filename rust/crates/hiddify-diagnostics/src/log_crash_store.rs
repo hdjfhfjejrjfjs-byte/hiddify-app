@@ -346,7 +346,7 @@ pub fn list_fatal_app_crash_reports(working_dir: &str) -> Vec<AppCrashReportMeta
 pub fn scrub_preferences_map(prefs: &Map<String, Value>) -> Map<String, Value> {
     static HIDDEN_RE: OnceLock<Regex> = OnceLock::new();
     let re = HIDDEN_RE.get_or_init(|| {
-        Regex::new(r"password|secret|license|token|pairing|clean-ip|per_app_proxy_(include|exclude)_list")
+        Regex::new(r"password|secret|license|token|pairing|clean-ip|per_app_proxy_(include|exclude)_list|kill_switch_(allowed_cidrs|blocked_cidrs|allowed_dns)")
             .expect("regex")
     });
 
@@ -360,7 +360,11 @@ pub fn scrub_preferences_map(prefs: &Map<String, Value>) -> Map<String, Value> {
             match val {
                 Value::Null => Value::Null,
                 Value::Array(arr) => Value::String(format!("<{} entries>", arr.len())),
-                Value::String(text) if key.ends_with("_list") => {
+                Value::String(text)
+                    if key.ends_with("_list")
+                        || key.ends_with("_cidrs")
+                        || key.ends_with("_dns") =>
+                {
                     let count = text.split(';').filter(|e| !e.is_empty()).count();
                     Value::String(format!("<{count} entries>"))
                 }

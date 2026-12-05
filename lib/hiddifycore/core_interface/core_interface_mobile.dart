@@ -35,6 +35,10 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
   bool _isBgClientAvailable = false;
   bool _debug = false;
   bool _useMtls = false;
+  bool _includeAllNetworks = false;
+  bool _excludeLocalNetworks = true;
+  bool _enforceRoutes = false;
+  bool _pendingTunnelRestart = false;
   ChannelCredentials _credentials = const ChannelCredentials.insecure();
 
   LastStream<CoreStatus>? _status;
@@ -170,6 +174,7 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
     // Tunnel can outlive the Flutter process; treat a live bg port as available.
     if (await isPortOpen('127.0.0.1', portBack)) {
       _isBgClientAvailable = true;
+    _pendingTunnelRestart = false;
     }
     return '';
   }
@@ -217,9 +222,13 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
       'grpcPort': portBack,
       'startBg': true,
       'debug': _debug,
+      'includeAllNetworks': _includeAllNetworks,
+      'excludeLocalNetworks': _excludeLocalNetworks,
+      'enforceRoutes': _enforceRoutes,
     });
 
     _isBgClientAvailable = true;
+    _pendingTunnelRestart = false;
     loggy.info('Waiting for starting core');
     final waitingSince = DateTime.now();
     // The reply to "start" only means the service was asked to start; whether it did arrives
@@ -286,6 +295,46 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
 
   @override
   bool get hasVpnProfile => true;
+
+  @override
+  Future<bool> setTunnelKillSwitchFlags({
+    required bool includeAllNetworks,
+    required bool excludeLocalNetworks,
+    required bool enforceRoutes,
+    bool strictAlwaysOn = false,
+  }) async {
+    final changed =
+        _includeAllNetworks != includeAllNetworks ||
+        _excludeLocalNetworks != excludeLocalNetworks ||
+        _enforceRoutes != enforceRoutes;
+    _includeAllNetworks = includeAllNetworks;
+    _excludeLocalNetworks = excludeLocalNetworks;
+    _enforceRoutes = enforceRoutes;
+    if (Platform.isIOS) {
+      if (changed && _isBgClientAvailable) {
+        _pendingTunnelRestart = true;
+      }
+      try {
+        await methodChannel.invokeMethod<void>('set_kill_switch', {
+          'includeAllNetworks': includeAllNetworks,
+          'excludeLocalNetworks': excludeLocalNetworks,
+          'enforceRoutes': enforceRoutes,
+          'strictAlwaysOn': strictAlwaysOn,
+        });
+      } catch (e) {
+        loggy.debug('set_kill_switch ignored: $e');
+      }
+      return changed && _isBgClientAvailable;
+    }
+    return false;
+  }
+
+  @override
+  bool consumePendingTunnelRestart() {
+    final pending = _pendingTunnelRestart;
+    _pendingTunnelRestart = false;
+    return pending;
+  }
 
   @override
   Future<bool> resetTunnel() async {

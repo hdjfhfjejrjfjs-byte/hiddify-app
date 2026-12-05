@@ -12,6 +12,7 @@ import 'package:hiddify/core/router/dialog/widgets/admin_bg_service_dialogs.dart
 import 'package:hiddify/core/utils/exception_handler.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
+import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/data/profile_path_resolver.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
@@ -122,6 +123,10 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
         (_) =>
             TaskEither.tryCatch(() async {
               await _prepareAdminBgService(activeProfile);
+              final fwStatus = await ref.read(firewallNotifierProvider.notifier).prepareForConnect(activeProfile);
+              if (fwStatus.isElevationRefused) {
+                throw const ConnectionFailure.missingPrivilege();
+              }
               return unit;
             }, (err, st) => err is ConnectionFailure ? err : ConnectionFailure.unexpected(err, st)).flatMap(
               (_) => singbox.start(
@@ -321,17 +326,26 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
     final before = _configOptionsSnapshot;
     return applyConfigOption(activeProfile).flatMap((_) {
       final after = _configOptionsSnapshot;
-      if (singbox.core is CoreInterfaceDesktopTun &&
-          before != null &&
-          after != null &&
-          _serviceMode(before) != _serviceMode(after)) {
-        loggy.info("service mode changed from ${_serviceMode(before)} to ${_serviceMode(after)}, reconnecting");
+      if ((singbox.core is CoreInterfaceDesktopTun &&
+              before != null &&
+              after != null &&
+              _serviceMode(before) != _serviceMode(after)) ||
+          singbox.core.consumePendingTunnelRestart()) {
+        loggy.info("tunnel configuration changed, stopping and reconnecting");
         return disconnect().flatMap((_) => connect(activeProfile, disableMemoryLimit));
       }
-      // hot reload when possible, restart otherwise
-      return singbox
-          .reload(profilePathResolver.file(activeProfile.id).path, activeProfile.name, disableMemoryLimit)
-          .mapLeft(UnexpectedConnectionFailure.new);
+      // Stage updated endpoint allowlists (including DNS-resolved domains) before reloading core
+      return TaskEither.tryCatch(
+        () async {
+          await ref.read(firewallNotifierProvider.notifier).prepareForReconnect(activeProfile);
+          return unit;
+        },
+        (err, st) => err is ConnectionFailure ? err : ConnectionFailure.unexpected(err, st),
+      ).flatMap(
+        (_) => singbox
+            .reload(profilePathResolver.file(activeProfile.id).path, activeProfile.name, disableMemoryLimit)
+            .mapLeft(UnexpectedConnectionFailure.new),
+      );
     });
   }
 

@@ -19,11 +19,12 @@ hiddify-config = { path = "../../rust/crates/hiddify-config" }
 hiddify-crypto = { path = "../../rust/crates/hiddify-crypto", features = ["cli-extras"] }
 hiddify-diagnostics = { path = "../../rust/crates/hiddify-diagnostics" }
 hiddify-ffi = { path = "../../rust/crates/hiddify-ffi" }
+hiddify-firewall = { path = "../../rust/crates/hiddify-firewall" }
 hiddify-net = { path = "../../rust/crates/hiddify-net", features = ["cli-extras"] }
 hiddify-profile = { path = "../../rust/crates/hiddify-profile" }
 hiddify-ray2sing = { path = "../../rust/crates/hiddify-ray2sing" }
 
-age = { version = "0.11", default-features = false }
+age = { version = "0.13", default-features = false, features = ["legacy"] }
 flate2 = "1.0"
 indexmap = { version = "2.6", features = ["serde"] }
 libc = "0.2"

@@ -37,8 +37,9 @@ open class ExtensionProvider: NEPacketTunnelProvider {
         func flag(_ key: String, _ fallback: Bool) -> Bool {
             (options?[key] as? NSNumber)?.boolValue ?? fallback
         }
+        let protoIncludeAll = (protocolConfiguration as? NETunnelProviderProtocol)?.includeAllNetworks ?? defaults.includeAllNetworks
         overridePreferences = OverridePreferences(
-            includeAllNetworks: flag("includeAllNetworks", defaults.includeAllNetworks),
+            includeAllNetworks: flag("includeAllNetworks", protoIncludeAll),
             systemProxyEnabled: flag("systemProxyEnabled", defaults.systemProxyEnabled),
             excludeDefaultRoute: flag("excludeDefaultRoute", defaults.excludeDefaultRoute),
             autoRouteUseSubRangesByDefault: flag("autoRouteUseSubRangesByDefault", defaults.autoRouteUseSubRangesByDefault),

@@ -7,6 +7,7 @@ members = [
     "crates/hiddify-config",
     "crates/hiddify-profile",
     "crates/hiddify-diagnostics",
+    "crates/hiddify-firewall",
     "crates/hiddify-ffi",
 ]
 
@@ -18,7 +19,7 @@ license = "GPL-3.0-or-later"
 [workspace.dependencies]
 aes = "0.8"
 aes-gcm = "0.10"
-age = { version = "0.11", default-features = false }
+age = { version = "0.13", default-features = false, features = ["legacy"] }
 base64 = "0.22"
 der = { version = "0.7", features = ["pem", "std"] }
 flate2 = "1.0"

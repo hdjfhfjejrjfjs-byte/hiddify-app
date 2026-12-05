@@ -11,6 +11,7 @@ import 'package:hiddify/features/connection/data/connection_repository.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/model/startup_connection.dart';
+import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/data/profile_path_resolver.dart';
 import 'package:hiddify/features/profile/data/profile_repository.dart';
@@ -147,8 +148,16 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
         loggy.info("startup connect: attempt $attempt of $startupConnectAttempts");
       }
       final isLast = attempt == startupConnectAttempts;
-      final failure = await _connect(reportFailure: isLast, showWindowOnFailure: isLast);
+      final failure = await _connect(
+        reportFailure: isLast,
+        showWindowOnFailure: isLast,
+        allowFirewallElevation: attempt == 1,
+      );
       if (failure == null) return;
+      if (failure is MissingPrivilege) {
+        loggy.info("startup connect: privilege prompt refused, stopping retries");
+        return;
+      }
       if (!isLast) loggy.warning("startup connect attempt $attempt failed, retrying", failure);
     }
   }
@@ -213,7 +222,11 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
   /// Returns the failure when this call's connect failed, null otherwise. With [reportFailure]
   /// off, a failure shows no dialog and keeps the user's intent to connect, so a retry can follow.
   /// [showWindowOnFailure] brings the window to the front before the error dialog.
-  Future<ConnectionFailure?> _connect({bool reportFailure = true, bool showWindowOnFailure = false}) async {
+  Future<ConnectionFailure?> _connect({
+    bool reportFailure = true,
+    bool showWindowOnFailure = false,
+    bool allowFirewallElevation = true,
+  }) async {
     // UI can show Disconnected while a native start is still blocked on the macOS
     // serial queue. Stacking another start made that worse; cancel once, then retry.
     if (_singleStart.isRunning && (state.value is Disconnected || _singleStart.isStale)) {
@@ -228,7 +241,12 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
     final epoch = _connectEpoch;
     ConnectionFailure? failure;
     final ignored = await _singleStart.run(() async {
-      failure = await _connectThrottled(epoch, reportFailure: reportFailure, showWindowOnFailure: showWindowOnFailure);
+      failure = await _connectThrottled(
+        epoch,
+        reportFailure: reportFailure,
+        showWindowOnFailure: showWindowOnFailure,
+        allowFirewallElevation: allowFirewallElevation,
+      );
       return false;
     }, onIgnored: true);
     if (ignored) {
@@ -241,6 +259,7 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
     int epoch, {
     required bool reportFailure,
     bool showWindowOnFailure = false,
+    bool allowFirewallElevation = true,
   }) async {
     final activeProfile = await ref.read(activeProfileProvider.future);
     if (activeProfile == null) {
@@ -257,6 +276,7 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
     final paths = ref.read(profilePathResolverProvider);
     final profiles = ref.read(profileRepositoryProvider.future);
     final disableMemoryLimit = ref.read(Preferences.disableMemoryLimit);
+    ref.read(firewallNotifierProvider.notifier).beginConnectAttempt(allowElevation: allowFirewallElevation);
     // The core reports Starting only once the config is built, about a second
     // later; the app is connecting from here on.
     state = const AsyncData(Connecting());

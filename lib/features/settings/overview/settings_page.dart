@@ -4,6 +4,7 @@ import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
+import 'package:hiddify/features/firewall/widget/firewall_options_page.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/notifier/reset_tunnel/reset_tunnel_notifier.dart';
 import 'package:hiddify/features/settings/overview/sections/chain_options_page.dart';
@@ -23,10 +24,11 @@ enum ConfigOptionSection {
   routing,
   dns,
   inbound,
+  firewall,
   fragment,
 }
 
-enum _SettingsCat { general, chain, routing, dns, inbound, tls }
+enum _SettingsCat { general, chain, routing, dns, inbound, firewall, tls }
 
 class _SettingsCatItem {
   const _SettingsCatItem({
@@ -55,6 +57,7 @@ class SettingsPage extends HookConsumerWidget {
     ConfigOptionSection.routing => _SettingsCat.routing,
     ConfigOptionSection.dns => _SettingsCat.dns,
     ConfigOptionSection.inbound => _SettingsCat.inbound,
+    ConfigOptionSection.firewall => _SettingsCat.firewall,
     ConfigOptionSection.fragment => _SettingsCat.tls,
   };
 
@@ -107,6 +110,12 @@ class SettingsPage extends HookConsumerWidget {
         icon: Icons.input_rounded,
       ),
       _SettingsCatItem(
+        cat: _SettingsCat.firewall,
+        routeName: 'firewallOptions',
+        title: t.pages.settings.firewall.title,
+        icon: Icons.shield_outlined,
+      ),
+      _SettingsCatItem(
         cat: _SettingsCat.tls,
         routeName: 'tlsTricks',
         title: t.pages.settings.tlsTricks.title,
@@ -131,6 +140,7 @@ class SettingsPage extends HookConsumerWidget {
       ),
       _SettingsCat.dns => const DnsOptionsPage(key: ValueKey('cat_dns'), embedded: true),
       _SettingsCat.inbound => const InboundOptionsPage(key: ValueKey('cat_inbound'), embedded: true),
+      _SettingsCat.firewall => const FirewallOptionsPage(key: ValueKey('cat_firewall'), embedded: true),
       _SettingsCat.tls => const TlsTricksPage(key: ValueKey('cat_tls'), embedded: true),
     };
 

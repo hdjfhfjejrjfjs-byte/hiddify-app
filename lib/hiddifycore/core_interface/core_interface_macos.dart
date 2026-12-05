@@ -60,6 +60,9 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
   // the service exposes the same port/secret status fields as the extension.
   bool _tunnelServiceAvailable = false;
   bool _tunnelServiceReady = false;
+  bool _includeAllNetworks = false;
+  bool _excludeLocalNetworks = true;
+  bool _enforceRoutes = false;
 
   /// Suppresses [clientChanges] during stop-before-start so coreRestartSignal does not rebuild UI mid-connect.
   bool _suppressClientChanges = false;
@@ -286,6 +289,9 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
           'settingsJSON': jsonEncode(options.toJson()),
           'disableMemoryLimit': disableMemoryLimit,
           'proxyOnly': proxyOnly,
+          'includeAllNetworks': _includeAllNetworks && !proxyOnly,
+          'excludeLocalNetworks': _excludeLocalNetworks,
+          'enforceRoutes': _enforceRoutes && !proxyOnly,
         });
         _startingVPN = false;
         if (state != null) _receiveState(state);
@@ -485,6 +491,23 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
   // The tunnel service build reports itself as available too, but has no profile in System Settings.
   @override
   bool get hasVpnProfile => _vpnAvailable && !_tunnelServiceAvailable;
+
+  @override
+  Future<bool> setTunnelKillSwitchFlags({
+    required bool includeAllNetworks,
+    required bool excludeLocalNetworks,
+    required bool enforceRoutes,
+    bool strictAlwaysOn = false,
+  }) async {
+    final changed =
+        _includeAllNetworks != includeAllNetworks ||
+        _excludeLocalNetworks != excludeLocalNetworks ||
+        _enforceRoutes != enforceRoutes;
+    _includeAllNetworks = includeAllNetworks;
+    _excludeLocalNetworks = excludeLocalNetworks;
+    _enforceRoutes = enforceRoutes;
+    return changed && _usingVPN && !_tunnelServiceAvailable;
+  }
 
   @override
   Future<bool> resetTunnel() async {

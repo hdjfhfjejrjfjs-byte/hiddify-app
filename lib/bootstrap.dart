@@ -23,6 +23,7 @@ import 'package:hiddify/core/widget/native_splash.dart';
 import 'package:hiddify/features/app/widget/app.dart';
 import 'package:hiddify/features/auto_start/notifier/auto_start_notifier.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
 import 'package:hiddify/features/log/data/log_data_providers.dart';
 import 'package:hiddify/features/log/model/log_level.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
@@ -124,6 +125,15 @@ Future<void> lazyBootstrap(WidgetsBinding widgetsBinding, Environment env) async
 
   await _safeInit("active profile", () => _awaitListened(container, activeProfileProvider.future), timeout: 1000);
   await _safeInit("hiddify-core", () => container.read(hiddifyCoreServiceProvider).init());
+
+  if (!kIsWeb) {
+    container.listen(firewallNotifierProvider, (previous, next) {});
+    await _safeInit(
+      "firewall startup reconcile",
+      () => container.read(firewallNotifierProvider.notifier).reconcileStartup(),
+      timeout: 3000,
+    );
+  }
 
   // Eagerly listen to activeProxyNotifierProvider to force synchronous evaluation in microtasks,
   // avoiding lazy build-phase flushes and sibling dependency collisions on the Home page.

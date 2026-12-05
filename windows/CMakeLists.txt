@@ -92,6 +92,10 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../rust/dist/windows/hiddify_rust.dll
   DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../rust/dist/windows/hiddify-firewall-ctl.exe"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}"
+  COMPONENT Runtime OPTIONAL)
+
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../hiddify-core/bin/libcronet.dll")
   install(FILES "../hiddify-core/bin/libcronet.dll" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime RENAME libcronet.dll)

@@ -129,6 +129,23 @@ if [[ "${1-}" == "HiddifyCli" ]]; then
     exec ./HiddifyCli "$@"
 fi
 
+if [[ "${1-}" == "hiddify-firewall-ctl" ]]; then
+    shift
+    if [[ "${1-}" == "--" ]]; then
+        shift
+    fi
+    # Copy out of the FUSE SquashFS mount into root-owned tmpfs before running so a background
+    # `daemon` fork never pins the AppImage mount or triggers SIGBUS when type2-runtime unmounts.
+    tmp_fw_bin="$(mktemp /run/hiddify-firewall-ctl.XXXXXX 2>/dev/null || mktemp /tmp/hiddify-firewall-ctl.XXXXXX)"
+    chmod 0700 "$tmp_fw_bin"
+    cp ./hiddify-firewall-ctl "$tmp_fw_bin"
+    chmod 0700 "$tmp_fw_bin"
+    "$tmp_fw_bin" "$@"
+    fw_rc=$?
+    rm -f "$tmp_fw_bin"
+    exit $fw_rc
+fi
+
 # Filter out invalid environment arguments like %u before processing GUI links
 CLEANED_ARGS=()
 for arg in "$@"; do

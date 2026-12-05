@@ -37,4 +37,13 @@ class VPNConfig: ObservableObject {
 
     @Stored(key: "VPN.AlwaysOn")
     var alwaysOn: Bool = false
+
+    @Stored(key: "VPN.IncludeAllNetworks")
+    var includeAllNetworks: Bool = false
+
+    @Stored(key: "VPN.ExcludeLocalNetworks")
+    var excludeLocalNetworks: Bool = true
+
+    @Stored(key: "VPN.EnforceRoutes")
+    var enforceRoutes: Bool = false
 }

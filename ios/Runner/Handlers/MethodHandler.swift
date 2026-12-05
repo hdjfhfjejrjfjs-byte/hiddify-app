@@ -109,6 +109,15 @@ public class MethodHandler: NSObject, FlutterPlugin {
                 VPNConfig.shared.activeConfigPath = path
                 VPNConfig.shared.activeProfileName = name
                 VPNConfig.shared.grpcServiceModePort = grpcPort
+                if let includeAll = (args["includeAllNetworks"] as? NSNumber)?.boolValue ?? (args["includeAllNetworks"] as? Bool) {
+                    VPNConfig.shared.includeAllNetworks = includeAll
+                }
+                if let excludeLocal = (args["excludeLocalNetworks"] as? NSNumber)?.boolValue ?? (args["excludeLocalNetworks"] as? Bool) {
+                    VPNConfig.shared.excludeLocalNetworks = excludeLocal
+                }
+                if let enforceRoutes = (args["enforceRoutes"] as? NSNumber)?.boolValue ?? (args["enforceRoutes"] as? Bool) {
+                    VPNConfig.shared.enforceRoutes = enforceRoutes
+                }
 
                 do {
                     try await VPNManager.shared.setup()
@@ -134,6 +143,26 @@ public class MethodHandler: NSObject, FlutterPlugin {
             }
             Task {
                 await VPNManager.shared.setAlwaysOn(on)
+                await mainResult(true)
+            }
+        case "set_kill_switch":
+            guard let args = call.arguments as? [String: Any?] else {
+                replyOnMain(FlutterError(code: "INVALID_ARGS", message: nil, details: nil))
+                return
+            }
+            if let includeAll = (args["includeAllNetworks"] as? NSNumber)?.boolValue ?? (args["includeAllNetworks"] as? Bool) {
+                VPNConfig.shared.includeAllNetworks = includeAll
+            }
+            if let excludeLocal = (args["excludeLocalNetworks"] as? NSNumber)?.boolValue ?? (args["excludeLocalNetworks"] as? Bool) {
+                VPNConfig.shared.excludeLocalNetworks = excludeLocal
+            }
+            if let enforceRoutes = (args["enforceRoutes"] as? NSNumber)?.boolValue ?? (args["enforceRoutes"] as? Bool) {
+                VPNConfig.shared.enforceRoutes = enforceRoutes
+            }
+            Task {
+                if let strictAlwaysOn = (args["strictAlwaysOn"] as? NSNumber)?.boolValue ?? (args["strictAlwaysOn"] as? Bool) {
+                    await VPNManager.shared.setAlwaysOn(strictAlwaysOn)
+                }
                 await mainResult(true)
             }
         case "reset":

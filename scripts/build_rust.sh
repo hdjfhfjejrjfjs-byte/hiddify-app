@@ -50,16 +50,30 @@ ensure_target() {
 prebuild_targets() {
     local targets=("$@")
     [[ ${#targets[@]} -gt 0 ]] || return 0
-    local target_flags=()
+    local mobile_targets=()
+    local desktop_targets=()
     local t
     for t in "${targets[@]}"; do
         ensure_target "${t}"
-        target_flags+=(--target "${t}")
+        case "${t}" in
+            *apple-ios*|*linux-android*|*androideabi*)
+                mobile_targets+=(--target "${t}")
+                ;;
+            *)
+                desktop_targets+=(--target "${t}")
+                ;;
+        esac
     done
-    echo "==> Parallel Cargo build (-j ${JOBS}) of hiddify-ffi for targets: ${targets[*]}..."
-    MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET}" \
-    IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET}" \
-        cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi ${target_flags[@]+"${target_flags[@]}"}
+    if [[ ${#mobile_targets[@]} -gt 0 ]]; then
+        echo "==> Parallel Cargo build (-j ${JOBS}) of hiddify-ffi for mobile targets..."
+        IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET}" \
+            cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi "${mobile_targets[@]}"
+    fi
+    if [[ ${#desktop_targets[@]} -gt 0 ]]; then
+        echo "==> Parallel Cargo build (-j ${JOBS}) of hiddify-ffi + hiddify-firewall for desktop targets..."
+        MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET}" \
+            cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi -p hiddify-firewall "${desktop_targets[@]}"
+    fi
 }
 
 create_ios_framework_bundle() {
@@ -119,8 +133,8 @@ EOF
 }
 
 build_host() {
-    echo "==> Building libhiddify_rust (release, -j ${JOBS}) for host..."
-    cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi
+    echo "==> Building libhiddify_rust and hiddify-firewall-ctl (release, -j ${JOBS}) for host..."
+    cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi -p hiddify-firewall
     local uname_s
     uname_s="$(uname -s)"
     if [[ "${uname_s}" == "Darwin" ]]; then
@@ -129,12 +143,20 @@ build_host() {
         cp "${RUST_DIR}/target/release/libhiddify_rust.dylib" "${out_dylib}"
         chmod 0755 "${out_dylib}"
         install_name_tool -id "@rpath/libhiddify_rust.dylib" "${out_dylib}" || true
-        clean_appledouble_and_perms "${out_dylib}"
+        if [[ -f "${RUST_DIR}/target/release/hiddify-firewall-ctl" ]]; then
+            cp "${RUST_DIR}/target/release/hiddify-firewall-ctl" "${ROOT_DIR}/macos/Frameworks/hiddify-firewall-ctl"
+            chmod 0755 "${ROOT_DIR}/macos/Frameworks/hiddify-firewall-ctl"
+        fi
+        clean_appledouble_and_perms "${ROOT_DIR}/macos/Frameworks"
         echo "==> Installed ${out_dylib}"
     elif [[ "${uname_s}" == "Linux" ]]; then
         mkdir -p "${RUST_DIR}/dist/linux"
         cp "${RUST_DIR}/target/release/libhiddify_rust.so" "${RUST_DIR}/dist/linux/libhiddify_rust.so"
         chmod 0755 "${RUST_DIR}/dist/linux/libhiddify_rust.so"
+        if [[ -f "${RUST_DIR}/target/release/hiddify-firewall-ctl" ]]; then
+            cp "${RUST_DIR}/target/release/hiddify-firewall-ctl" "${RUST_DIR}/dist/linux/hiddify-firewall-ctl"
+            chmod 0755 "${RUST_DIR}/dist/linux/hiddify-firewall-ctl"
+        fi
         echo "==> Installed rust/dist/linux/libhiddify_rust.so"
     elif [[ "${uname_s}" == MINGW* || "${uname_s}" == MSYS* || "${uname_s}" == CYGWIN* ]]; then
         mkdir -p "${RUST_DIR}/dist/windows"
@@ -143,6 +165,9 @@ build_host() {
             built_dll="${RUST_DIR}/target/release/libhiddify_rust.dll"
         fi
         cp -f "${built_dll}" "${RUST_DIR}/dist/windows/hiddify_rust.dll"
+        if [[ -f "${RUST_DIR}/target/release/hiddify-firewall-ctl.exe" ]]; then
+            cp -f "${RUST_DIR}/target/release/hiddify-firewall-ctl.exe" "${RUST_DIR}/dist/windows/hiddify-firewall-ctl.exe"
+        fi
         echo "==> Installed rust/dist/windows/hiddify_rust.dll"
     fi
 }
@@ -225,35 +250,56 @@ build_ios() {
     esac
 }
 
+prebuild_desktop_targets() {
+    local targets=("$@")
+    [[ ${#targets[@]} -gt 0 ]] || return 0
+    local target_flags=()
+    local t
+    for t in "${targets[@]}"; do
+        ensure_target "${t}"
+        target_flags+=(--target "${t}")
+    done
+    echo "==> Parallel Cargo build (-j ${JOBS}) of hiddify-ffi + hiddify-firewall for targets: ${targets[*]}..."
+    MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET}" \
+        cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi -p hiddify-firewall ${target_flags[@]+"${target_flags[@]}"}
+}
+
 build_macos() {
     local macos_arch="${1:-${MACOS_ARCH:-universal}}"
     mkdir -p "${ROOT_DIR}/macos/Frameworks"
     local out_dylib="${ROOT_DIR}/macos/Frameworks/libhiddify_rust.dylib"
+    local out_ctl="${ROOT_DIR}/macos/Frameworks/hiddify-firewall-ctl"
 
     case "${macos_arch}" in
         arm64)
-            echo "==> Building arm64 libhiddify_rust.dylib (-j ${JOBS}) for macOS..."
+            echo "==> Building arm64 libhiddify_rust.dylib + hiddify-firewall-ctl (-j ${JOBS}) for macOS..."
             if [[ "${SKIP_CARGO_BUILD:-0}" != "1" ]]; then
-                prebuild_targets aarch64-apple-darwin
+                prebuild_desktop_targets aarch64-apple-darwin
             fi
             cp -f "${RUST_DIR}/target/aarch64-apple-darwin/release/libhiddify_rust.dylib" "${out_dylib}"
+            cp -f "${RUST_DIR}/target/aarch64-apple-darwin/release/hiddify-firewall-ctl" "${out_ctl}"
             ;;
         x86_64)
-            echo "==> Building x86_64 libhiddify_rust.dylib (-j ${JOBS}) for macOS..."
+            echo "==> Building x86_64 libhiddify_rust.dylib + hiddify-firewall-ctl (-j ${JOBS}) for macOS..."
             if [[ "${SKIP_CARGO_BUILD:-0}" != "1" ]]; then
-                prebuild_targets x86_64-apple-darwin
+                prebuild_desktop_targets x86_64-apple-darwin
             fi
             cp -f "${RUST_DIR}/target/x86_64-apple-darwin/release/libhiddify_rust.dylib" "${out_dylib}"
+            cp -f "${RUST_DIR}/target/x86_64-apple-darwin/release/hiddify-firewall-ctl" "${out_ctl}"
             ;;
         universal|all)
-            echo "==> Building Universal2 libhiddify_rust.dylib (-j ${JOBS}) for macOS..."
+            echo "==> Building Universal2 libhiddify_rust.dylib + hiddify-firewall-ctl (-j ${JOBS}) for macOS..."
             if [[ "${SKIP_CARGO_BUILD:-0}" != "1" ]]; then
-                prebuild_targets aarch64-apple-darwin x86_64-apple-darwin
+                prebuild_desktop_targets aarch64-apple-darwin x86_64-apple-darwin
             fi
             lipo -create \
                 "${RUST_DIR}/target/aarch64-apple-darwin/release/libhiddify_rust.dylib" \
                 "${RUST_DIR}/target/x86_64-apple-darwin/release/libhiddify_rust.dylib" \
                 -output "${out_dylib}"
+            lipo -create \
+                "${RUST_DIR}/target/aarch64-apple-darwin/release/hiddify-firewall-ctl" \
+                "${RUST_DIR}/target/x86_64-apple-darwin/release/hiddify-firewall-ctl" \
+                -output "${out_ctl}"
             ;;
         *)
             echo "ERROR: Unsupported macOS arch '${macos_arch}' (expected: arm64 | x86_64 | universal)" >&2
@@ -261,10 +307,10 @@ build_macos() {
             ;;
     esac
 
-    chmod 0755 "${out_dylib}"
+    chmod 0755 "${out_dylib}" "${out_ctl}"
     install_name_tool -id "@rpath/libhiddify_rust.dylib" "${out_dylib}"
-    clean_appledouble_and_perms "${out_dylib}"
-    echo "==> Created ${out_dylib} ($(lipo -archs "${out_dylib}"))"
+    clean_appledouble_and_perms "${ROOT_DIR}/macos/Frameworks"
+    echo "==> Created ${out_dylib} and ${out_ctl} ($(lipo -archs "${out_dylib}"))"
 }
 
 build_android() {
@@ -337,7 +383,7 @@ build_android() {
 }
 
 build_linux() {
-    echo "==> Building libhiddify_rust.so (-j ${JOBS}) for Linux..."
+    echo "==> Building libhiddify_rust.so + hiddify-firewall-ctl (-j ${JOBS}) for Linux..."
     local target="${1:-${LINUX_RUST_TARGET:-}}"
     if [[ -z "${target}" ]]; then
         case "$(uname -m)" in
@@ -346,25 +392,32 @@ build_linux() {
         esac
     fi
     ensure_target "${target}"
-    cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target "${target}"
+    cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi -p hiddify-firewall --target "${target}"
     mkdir -p "${RUST_DIR}/dist/linux"
     cp "${RUST_DIR}/target/${target}/release/libhiddify_rust.so" "${RUST_DIR}/dist/linux/libhiddify_rust.so"
     chmod 0755 "${RUST_DIR}/dist/linux/libhiddify_rust.so"
-    echo "==> Created ${RUST_DIR}/dist/linux/libhiddify_rust.so"
+    if [[ -f "${RUST_DIR}/target/${target}/release/hiddify-firewall-ctl" ]]; then
+        cp "${RUST_DIR}/target/${target}/release/hiddify-firewall-ctl" "${RUST_DIR}/dist/linux/hiddify-firewall-ctl"
+        chmod 0755 "${RUST_DIR}/dist/linux/hiddify-firewall-ctl"
+    fi
+    echo "==> Created ${RUST_DIR}/dist/linux/libhiddify_rust.so and hiddify-firewall-ctl"
 }
 
 build_windows() {
     local target="${1:-${RUST_WINDOWS_TARGET:-x86_64-pc-windows-msvc}}"
-    echo "==> Building hiddify_rust.dll (-j ${JOBS}) for Windows (${target})..."
+    echo "==> Building hiddify_rust.dll + hiddify-firewall-ctl.exe (-j ${JOBS}) for Windows (${target})..."
     ensure_target "${target}"
-    cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi --target "${target}"
+    cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi -p hiddify-firewall --target "${target}"
     mkdir -p "${RUST_DIR}/dist/windows"
     local built_dll="${RUST_DIR}/target/${target}/release/hiddify_rust.dll"
     if [[ ! -f "${built_dll}" && -f "${RUST_DIR}/target/${target}/release/libhiddify_rust.dll" ]]; then
         built_dll="${RUST_DIR}/target/${target}/release/libhiddify_rust.dll"
     fi
     cp -f "${built_dll}" "${RUST_DIR}/dist/windows/hiddify_rust.dll"
-    echo "==> Created ${RUST_DIR}/dist/windows/hiddify_rust.dll"
+    if [[ -f "${RUST_DIR}/target/${target}/release/hiddify-firewall-ctl.exe" ]]; then
+        cp -f "${RUST_DIR}/target/${target}/release/hiddify-firewall-ctl.exe" "${RUST_DIR}/dist/windows/hiddify-firewall-ctl.exe"
+    fi
+    echo "==> Created ${RUST_DIR}/dist/windows/hiddify_rust.dll and hiddify-firewall-ctl.exe"
 }
 
 run_tests() {

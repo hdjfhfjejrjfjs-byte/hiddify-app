@@ -24,10 +24,13 @@ class HiddifyRustNative {
     for (final candidate in _candidateLibraries()) {
       try {
         final lib = candidate();
-        final b = _Bindings(lib);
-        if (b.abiVersion() == 10) {
-          return b;
+        final abiVersion = lib.lookupFunction<_AbiVersionNative, _AbiVersionDart>(
+          'hiddify_rust_abi_version',
+        );
+        if (abiVersion() != 11) {
+          continue;
         }
+        return _Bindings(lib);
       } catch (_) {
         continue;
       }
@@ -1450,5 +1453,109 @@ class HiddifyRustNative {
       throw StateError((map['error'] as String?) ?? 'exportDiagnosticsReport failed');
     }
     return (path: map['path'] as String, encrypted: map['encrypted'] as bool);
+  }
+
+  // --- 6. Firewall / KillSwitch ---
+
+  Map<String, dynamic>? firewallStatus({
+    required String workingDir,
+    bool useAppleNetworkExtension = false,
+  }) {
+    final b = _bindings;
+    if (b == null) return null;
+    final reqJson = jsonEncode({
+      'workingDir': workingDir,
+      'useAppleNetworkExtension': useAppleNetworkExtension,
+    });
+    final raw = _callStrToStr(b.firewallStatusJson, reqJson);
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Map<String, dynamic>? firewallApplyPolicy(Map<String, dynamic> policy) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = _callStrToStr(b.firewallApplyPolicyJson, jsonEncode(policy));
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Map<String, dynamic>? firewallDisable({
+    required String workingDir,
+    bool elevateIfNeeded = false,
+    String? helperBinaryPath,
+  }) {
+    final b = _bindings;
+    if (b == null) return null;
+    final reqJson = jsonEncode({
+      'workingDir': workingDir,
+      'elevateIfNeeded': elevateIfNeeded,
+      if (helperBinaryPath != null) 'helperBinaryPath': helperBinaryPath,
+    });
+    final raw = _callStrToStr(b.firewallDisableJson, reqJson);
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Map<String, dynamic>? firewallEmergencyReset({
+    required String workingDir,
+    bool elevateIfNeeded = false,
+    String? helperBinaryPath,
+  }) {
+    final b = _bindings;
+    if (b == null) return null;
+    final reqJson = jsonEncode({
+      'workingDir': workingDir,
+      'elevateIfNeeded': elevateIfNeeded,
+      if (helperBinaryPath != null) 'helperBinaryPath': helperBinaryPath,
+    });
+    final raw = _callStrToStr(b.firewallEmergencyResetJson, reqJson);
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Map<String, dynamic>? firewallReconcileStartup(Map<String, dynamic> request) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = _callStrToStr(b.firewallReconcileStartupJson, jsonEncode(request));
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Map<String, dynamic>? firewallPreviewRules(Map<String, dynamic> policy) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = _callStrToStr(b.firewallPreviewRulesJson, jsonEncode(policy));
+    if (raw == null) return null;
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  List<String>? firewallExtractEndpoints(String configJson) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = _callStrToStr(b.firewallExtractEndpointsJson, configJson);
+    if (raw == null) return null;
+    return [for (final item in (jsonDecode(raw) as List<dynamic>)) item as String];
+  }
+
+  List<String>? firewallResolveEndpoints(String configJson, {int timeoutMs = 2500}) {
+    final b = _bindings;
+    if (b == null) return null;
+    final raw = using(
+      (arena) => _readAndFree(
+        b.firewallResolveEndpointsJson(configJson.toNativeUtf8(allocator: arena), timeoutMs),
+      ),
+    );
+    if (raw == null) return null;
+    return [for (final item in (jsonDecode(raw) as List<dynamic>)) item as String];
+  }
+
+  bool firewallStopDaemon(String workingDir) {
+    final b = _bindings;
+    if (b == null) return false;
+    final raw = _callStrToStr(b.firewallStopDaemonJson, workingDir);
+    if (raw == null) return false;
+    final map = jsonDecode(raw) as Map<String, dynamic>;
+    return map['ok'] == true;
   }
 }

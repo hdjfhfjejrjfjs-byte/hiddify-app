@@ -5,6 +5,9 @@
 //! - `hiddify-core/v2/hcore/diagnostics.go` (`listCrashReports` + `exportDiagnostics`)
 //! - `hiddify-core/v2/hcore/diagnostics_encryption.go` (`encryptDirectory` + `reportReadme`)
 
+// Classic `age1...` X25519 recipients remain required for compatibility with Hiddify's public report key.
+#![allow(deprecated)]
+
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Seek, SeekFrom, Write};
