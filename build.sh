@@ -2488,18 +2488,20 @@ rust_input_hash() {
 
 macos_rust_artifacts_ready() {
   local dylib="$ROOT_DIR/macos/Frameworks/libhiddify_rust.dylib"
-  [[ -f "$dylib" ]] || return 1
-  local archs
+  local ctl="$ROOT_DIR/macos/Frameworks/hiddify-firewall-ctl"
+  [[ -f "$dylib" && -f "$ctl" ]] || return 1
+  local archs ctl_archs
   archs="$(lipo -archs "$dylib" 2>/dev/null || true)"
+  ctl_archs="$(lipo -archs "$ctl" 2>/dev/null || true)"
   case "$MACOS_ARCH" in
     arm64)
-      [[ "$archs" == "arm64" ]]
+      [[ "$archs" == "arm64" && "$ctl_archs" == "arm64" ]]
       ;;
     x86_64)
-      [[ "$archs" == "x86_64" ]]
+      [[ "$archs" == "x86_64" && "$ctl_archs" == "x86_64" ]]
       ;;
     *)
-      [[ "$archs" == *arm64* && "$archs" == *x86_64* ]]
+      [[ "$archs" == *arm64* && "$archs" == *x86_64* && "$ctl_archs" == *arm64* && "$ctl_archs" == *x86_64* ]]
       ;;
   esac
 }
@@ -2973,6 +2975,18 @@ build_macos() {
       ;;
   esac
 
+  local saved_arm64_only_set=false
+  local saved_arm64_only=""
+  if [[ "${FLUTTER_MACOS_ARM64_ONLY+set}" == "set" ]]; then
+    saved_arm64_only_set=true
+    saved_arm64_only="$FLUTTER_MACOS_ARM64_ONLY"
+  fi
+  if [[ "$MACOS_ARCH" == "arm64" ]]; then
+    export FLUTTER_MACOS_ARM64_ONLY=true
+  else
+    export FLUTTER_MACOS_ARM64_ONLY=false
+  fi
+
   # 单架构模式下直接通过 XCODE_XCCONFIG_FILE 向 xcodebuild 注入 ARCHS，避免双架构重复编译 Dart/Swift/Pods/Launcher
   if [[ "$MACOS_ARCH" == "arm64" || "$MACOS_ARCH" == "x86_64" ]]; then
     TEMP_XCCONFIG_FILE="$(mktemp "${TMPDIR:-/tmp}/hiddify-macos-xcconfig.XXXXXX")"
@@ -3021,6 +3035,11 @@ build_macos() {
     export XCODE_XCCONFIG_FILE="$saved_xcconfig"
   else
     unset XCODE_XCCONFIG_FILE || true
+  fi
+  if [[ "$saved_arm64_only_set" == true ]]; then
+    export FLUTTER_MACOS_ARM64_ONLY="$saved_arm64_only"
+  else
+    unset FLUTTER_MACOS_ARM64_ONLY || true
   fi
 
   local built_app="$ROOT_DIR/build/macos/Build/Products/Release/Hiddify.app"
@@ -3879,11 +3898,35 @@ build_ios() {
   fi
   log_info "iOS 签名方式: $effective_sign"
 
-  # 预先确保 ios/Flutter/Generated.xcconfig 存在并安装 Pods
+  # Xcode 27 beta 的 IDESwiftPackageCore 在 iOS 迁移/解析 SwiftPM 时会触发 sortedInsert 内部异常崩溃，
+  # 统一在 iOS 构建阶段回退 CocoaPods（禁用 Flutter SwiftPM 自动集成，避免破坏 macOS 的 SPM 配置）。
+  local has_saved_spm=false
+  local saved_spm=""
+  if [[ "${FLUTTER_SWIFT_PACKAGE_MANAGER+set}" == "set" ]]; then
+    has_saved_spm=true
+    saved_spm="$FLUTTER_SWIFT_PACKAGE_MANAGER"
+  fi
+  export FLUTTER_SWIFT_PACKAGE_MANAGER=false
+
+  # 预先确保 ios/Flutter/Generated.xcconfig 存在且插件清单处于 CocoaPods 模式并安装 Pods
+  local need_ios_pub_get=false
+  local force_ios_pods=false
   if [[ ! -f "$ROOT_DIR/ios/Flutter/Generated.xcconfig" ]]; then
+    need_ios_pub_get=true
+  elif [[ -f "$ROOT_DIR/.flutter-plugins-dependencies" ]] && \
+       grep -qE '"swift_package_manager_enabled"[[:space:]]*:[[:space:]]*\{[^}]*"ios"[[:space:]]*:[[:space:]]*true' \
+         "$ROOT_DIR/.flutter-plugins-dependencies"; then
+    need_ios_pub_get=true
+    force_ios_pods=true
+  fi
+  if [[ "$need_ios_pub_get" == true ]]; then
     flutter pub get
   fi
-  run_pod_install "ios"
+  if [[ "$force_ios_pods" == true ]]; then
+    FORCE_DEPS=true run_pod_install "ios"
+  else
+    run_pod_install "ios"
+  fi
 
   mkdir -p "$OUTPUT_DIR"
 
@@ -3922,6 +3965,12 @@ build_ios() {
     BUILT_IOS_IPA="$out_ipa"
     record_built_artifact "$BUILT_IOS_IPA"
     log_ok "无签名 iOS .ipa（已嵌入 Ad-hoc Entitlements）打包成功: ${out_ipa}"
+  fi
+
+  if [[ "$has_saved_spm" == true ]]; then
+    export FLUTTER_SWIFT_PACKAGE_MANAGER="$saved_spm"
+  else
+    unset FLUTTER_SWIFT_PACKAGE_MANAGER || true
   fi
 
   maybe_install_ios_ipa "$BUILT_IOS_IPA"
