@@ -22,7 +22,7 @@ class HomePage extends HookConsumerWidget {
     final reduceAnimations = ref.watch(Preferences.reduceAnimations);
     final isConnected = ref.watch(
       connectionNotifierProvider.select(
-        (s) => switch (s.valueOrNull) {
+        (s) => switch (s.value) {
           Connected() || HotReloading() => true,
           _ => false,
         },

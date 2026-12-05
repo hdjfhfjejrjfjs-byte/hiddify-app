@@ -36,8 +36,8 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
     // the proxies keep top left at rest, under the list: shown at first, then folded or not as the user left them
     final showResting = ref.watch(Preferences.showSleepingProxies);
     final autoCheckIp = ref.watch(Preferences.autoCheckIp);
-    final activeProfile = ref.watch(activeProfileProvider).valueOrNull;
-    final connectionStatus = ref.watch(connectionNotifierProvider).valueOrNull;
+    final activeProfile = ref.watch(activeProfileProvider).value;
+    final connectionStatus = ref.watch(connectionNotifierProvider).value;
     final serviceRunning = ref.watch(serviceRunningProvider);
     final offlineProxies = ref.watch(activeProfileProxiesProvider);
     final pendingSelection = ref.watch(pendingProxySelectionProvider);
@@ -64,7 +64,7 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
       return true;
     }
 
-    final rawOfflineProxies = offlineProxies.valueOrNull;
+    final rawOfflineProxies = offlineProxies.value;
     final allOfflineOutbounds = useMemoized(() {
       if (rawOfflineProxies == null || rawOfflineProxies.isEmpty) return const <OutboundInfo>[];
       final outbounds = rawOfflineProxies.map(offlineProxyToOutboundInfo).toList(growable: false);
@@ -75,7 +75,7 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
       [allOfflineOutbounds, selectedRegion.value, searchQuery, autoCheckIp],
     );
 
-    final liveGroup = proxies.valueOrNull;
+    final liveGroup = proxies.value;
     final availableForRegions = liveGroup?.items ?? allOfflineOutbounds;
     useEffect(() {
       final activeCode = selectedRegion.value;
@@ -118,7 +118,7 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
 
     final profileProxyTotal = activeProfile == null
         ? null
-        : ref.watch(profileProxyCountProvider(activeProfile.id)).valueOrNull;
+        : ref.watch(profileProxyCountProvider(activeProfile.id)).value;
     final liveTotalCount = liveGroup == null
         ? (rawOfflineProxies?.length ?? profileProxyTotal ?? 0)
         : () {

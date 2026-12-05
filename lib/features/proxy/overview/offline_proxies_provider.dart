@@ -7,7 +7,6 @@ import 'package:hiddify/features/proxy/keep_top/keep_top.dart';
 import 'package:hiddify/features/proxy/model/proxy_entity.dart';
 import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'offline_proxies_provider.g.dart';
@@ -17,7 +16,7 @@ part 'offline_proxies_provider.g.dart';
 Future<List<ProfileProxy>> activeProfileProxies(Ref ref) async {
   final profileKey = ref.watch(
     activeProfileProvider.select((value) {
-      final profile = value.valueOrNull;
+      final profile = value.value;
       return profile == null ? null : (id: profile.id, lastUpdate: profile.lastUpdate);
     }),
   );

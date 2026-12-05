@@ -125,7 +125,7 @@ class PendingProxySelection extends _$PendingProxySelection {
       final current = state;
       if (current == null) return;
       if (next.isLoading && !next.hasValue) return;
-      if (next.valueOrNull?.id != current.profileId) {
+      if (next.value?.id != current.profileId) {
         clear();
       }
     });
@@ -135,8 +135,8 @@ class PendingProxySelection extends _$PendingProxySelection {
         clear();
         return;
       }
-      if (previous?.valueOrNull case final prev? when prev is! Disconnected) {
-        if (next.valueOrNull is Disconnected) {
+      if (previous?.value case final prev? when prev is! Disconnected) {
+        if (next.value is Disconnected) {
           clear();
         }
       }
@@ -150,7 +150,7 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
   Stream<OutboundGroup?> build() {
     ref.disposeDelay(const Duration(seconds: 15));
     listenSelf((_, next) {
-      final group = next.valueOrNull;
+      final group = next.value;
       if (group != null) _applyPendingSelection(group);
     });
     final serviceRunning = ref.watch(serviceRunningProvider);
@@ -328,7 +328,7 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
   void _applyPendingSelection(OutboundGroup group) {
     final pending = ref.read(pendingProxySelectionProvider);
     if (pending == null) return;
-    final activeProfileId = ref.read(activeProfileProvider).valueOrNull?.id;
+    final activeProfileId = ref.read(activeProfileProvider).value?.id;
     if (activeProfileId != pending.profileId) return;
     if (!group.items.any((e) => e.tag == pending.outboundTag)) return;
 
@@ -342,7 +342,7 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
   /// it as pending for the active profile and starts connecting so it is selected once ready.
   Future<void> connectAndSelectProxy(String outboundTag) async {
     if (ref.read(serviceRunningProvider)) {
-      final group = state.valueOrNull;
+      final group = state.value;
       if (group != null) {
         if (ref.read(pendingProxySelectionProvider) != null) {
           ref.read(pendingProxySelectionProvider.notifier).clear();
@@ -351,7 +351,7 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
         return;
       }
     }
-    final activeProfile = ref.read(activeProfileProvider).valueOrNull;
+    final activeProfile = ref.read(activeProfileProvider).value;
     if (activeProfile == null) return;
     ref.read(pendingProxySelectionProvider.notifier).set(profileId: activeProfile.id, outboundTag: outboundTag);
     await ref.read(connectionNotifierProvider.notifier).mayConnect();
@@ -359,7 +359,7 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
 
   Future<void> changeProxy(String groupTag, String outboundTag) async {
     loggy.debug("changing proxy, group: [$groupTag] - outbound: [$outboundTag]");
-    final outbounds = state.valueOrNull;
+    final outbounds = state.value;
     if (outbounds == null) return;
     await ref.read(hapticServiceProvider.notifier).lightImpact();
     final selected = await ref
@@ -439,7 +439,7 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
   /// Tests the speed of the proxies in the list as the speed test is set: all of them, or the
   /// fastest by their ping up to its limit, one after the other.
   Future<void> speedTestAll() async {
-    final group = state.valueOrNull;
+    final group = state.value;
     if (group == null) return;
     // the ones keep top left at rest are not tested: a test would load each of them
     final proxies = group.items.where((e) => !e.isGroup && !e.resting).toList();

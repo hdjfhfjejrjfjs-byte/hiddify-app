@@ -17,7 +17,6 @@ import 'package:hiddify/hiddifycore/init_signal.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 
 import 'package:hiddify/utils/utils.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:meta/meta.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:rxdart/rxdart.dart';
@@ -159,7 +158,7 @@ class ActiveProxyCard extends _$ActiveProxyCard {
 
   @override
   ActiveProxyCardData? build() {
-    final list = ref.watch(mainOutboundsNotifierProvider).valueOrNull;
+    final list = ref.watch(mainOutboundsNotifierProvider).value;
     if (list == null) return null;
     final chain = ref.watch(ConfigOptions.chainStatus);
     final card = ActiveProxyCardData.from(
@@ -192,9 +191,9 @@ class ActiveProxyCard extends _$ActiveProxyCard {
 /// its list yet.
 @Riverpod(keepAlive: true)
 ConnectionHealth? connectionHealth(Ref ref) {
-  final status = ref.watch(connectionNotifierProvider).valueOrNull;
+  final status = ref.watch(connectionNotifierProvider).value;
   if (status == null || !status.isRunning) return null;
-  final list = ref.watch(mainOutboundsNotifierProvider).valueOrNull;
+  final list = ref.watch(mainOutboundsNotifierProvider).value;
   if (list == null) return null;
   return ConnectionHealth.from(status, list, ref.watch(ConfigOptions.chainStatus));
 }

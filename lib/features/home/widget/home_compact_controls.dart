@@ -33,13 +33,13 @@ class HomeDualMicroPill extends ConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final activeProfile = ref.watch(activeProfileProvider).valueOrNull;
+    final activeProfile = ref.watch(activeProfileProvider).value;
     if (activeProfile == null) return const SizedBox.shrink();
 
     final pendingSelection = ref.watch(pendingProxySelectionProvider);
     final liveServer = ref.watch(activeProxyCardProvider.select((c) => c?.server));
-    final offlineList = ref.watch(activeProfileProxiesProvider).valueOrNull;
-    final proxyCount = ref.watch(profileProxyCountProvider(activeProfile.id)).valueOrNull;
+    final offlineList = ref.watch(activeProfileProxiesProvider).value;
+    final proxyCount = ref.watch(profileProxyCountProvider(activeProfile.id)).value;
     final firstNodeLabel = liveServer != null && liveServer.tag.isNotEmpty
         ? liveServer.name
         : pendingSelection != null && pendingSelection.profileId == activeProfile.id
@@ -102,7 +102,7 @@ class HomeTopBarConnectedAction extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final status = ref.watch(connectionNotifierProvider).valueOrNull;
+    final status = ref.watch(connectionNotifierProvider).value;
     final isConnected = status is Connected || status is HotReloading;
     if (!isConnected) return const SizedBox.shrink();
 
@@ -112,7 +112,7 @@ class HomeTopBarConnectedAction extends ConsumerWidget {
     final semantic = AppSemanticColors.of(context);
     final green = semantic.success;
     final danger = semantic.danger;
-    final delay = ref.watch(activeProxyNotifierProvider.select((p) => p.valueOrNull?.urlTestDelay ?? 0));
+    final delay = ref.watch(activeProxyNotifierProvider.select((p) => p.value?.urlTestDelay ?? 0));
     final validDelay = ConnectionConst.isValidDelay(delay);
     final screenWidth = MediaQuery.sizeOf(context).width;
 
@@ -239,7 +239,7 @@ class AutoFallbackSpeedPill extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isConnected = ref.watch(
       connectionNotifierProvider.select(
-        (s) => switch (s.valueOrNull) {
+        (s) => switch (s.value) {
           Connected() || HotReloading() => true,
           _ => false,
         },

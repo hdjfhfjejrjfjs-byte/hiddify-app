@@ -58,7 +58,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
 
     final isConnected = ref.watch(
       connectionNotifierProvider.select(
-        (s) => switch (s.valueOrNull) {
+        (s) => switch (s.value) {
           Connected() || HotReloading() => true,
           _ => false,
         },
@@ -66,9 +66,9 @@ class HomeGeoIpMap extends HookConsumerWidget {
     );
 
     final card = ref.watch(activeProxyCardProvider);
-    final fallbackActive = ref.watch(activeProxyNotifierProvider).valueOrNull;
-    final liveGroup = ref.watch(proxiesOverviewNotifierProvider).valueOrNull;
-    final offlineProxies = ref.watch(activeProfileProxiesProvider).valueOrNull;
+    final fallbackActive = ref.watch(activeProxyNotifierProvider).value;
+    final liveGroup = ref.watch(proxiesOverviewNotifierProvider).value;
+    final offlineProxies = ref.watch(activeProfileProxiesProvider).value;
 
     final chainStatus = ref.watch(ConfigOptions.chainStatus);
     final extraSecMode = ref.watch(ConfigOptions.extraSecurityMode);

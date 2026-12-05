@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/features/profile/add/phone_import/phone_import_server.dart';
 import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'phone_import_notifier.g.dart';
@@ -98,13 +97,13 @@ class PhoneImport extends _$PhoneImport {
     _server = server;
     final entries = server.entries.listen((entry) {
       if (disposed) return;
-      final current = state.valueOrNull;
+      final current = state.value;
       if (current != null) state = AsyncData(current.copyWith(entries: [...current.entries, entry]));
     });
     unawaited(
       server.whenLocked.then((_) {
         if (disposed) return;
-        final current = state.valueOrNull;
+        final current = state.value;
         if (current != null) state = AsyncData(current.copyWith(locked: true));
       }),
     );
@@ -117,7 +116,7 @@ class PhoneImport extends _$PhoneImport {
 
   /// [entry] was imported or discarded on the TV.
   void handled(PhoneEntry entry) {
-    final current = state.valueOrNull;
+    final current = state.value;
     if (current == null) return;
     _server?.handled();
     state = AsyncData(current.copyWith(entries: current.entries.where((e) => e != entry).toList()));

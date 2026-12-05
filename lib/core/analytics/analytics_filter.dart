@@ -4,13 +4,11 @@ import 'package:hiddify/core/http_client/native_http_client.dart';
 import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/features/proxy/model/proxy_failure.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:sentry_flutter/sentry_flutter.dart';
+import 'package:sentry/sentry.dart';
 
 FutureOr<SentryEvent?> sentryBeforeSend(SentryEvent event, Hint hint) {
   if (!canSendEvent(event.throwable)) return null;
-  return event.copyWith(
-    user: SentryUser(email: "", username: "", ipAddress: "0.0.0.0"),
-  );
+  return event..user = SentryUser(email: "", username: "", ipAddress: "0.0.0.0");
 }
 
 bool canSendEvent(dynamic throwable) {
