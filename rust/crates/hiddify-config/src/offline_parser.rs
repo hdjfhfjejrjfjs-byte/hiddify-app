@@ -39,6 +39,7 @@ const KNOWN_SINGBOX_OUTBOUND_TYPES: &[&str] = &[
     "shadowtls",
     "vless",
     "tuic",
+    "juicity",
     "hysteria2",
     "tor",
     "ssh",

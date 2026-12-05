@@ -224,6 +224,7 @@ pub fn protocol_name(proxy_type: &str) -> String {
         "hysteria" => "Hysteria".to_string(),
         "hysteria2" => "Hysteria2".to_string(),
         "tuic" => "TUIC".to_string(),
+        "juicity" => "Juicity".to_string(),
         "anytls" => "AnyTLS".to_string(),
         "shadowtls" => "ShadowTLS".to_string(),
         "ssh" => "SSH".to_string(),

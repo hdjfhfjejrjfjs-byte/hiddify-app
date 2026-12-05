@@ -103,6 +103,8 @@ fn parse_outbound_link(config: &str) -> Result<Option<Value>, String> {
         Some(protocols::shadowsocks_singbox(config)?)
     } else if config.starts_with("tuic://") {
         Some(protocols::tuic_singbox(config)?)
+    } else if config.starts_with("juicity://") {
+        Some(protocols::juicity_singbox(config)?)
     } else if config.starts_with("hysteria://") {
         Some(protocols::hysteria_singbox(config)?)
     } else if config.starts_with("hysteria2://") || config.starts_with("hy2://") {

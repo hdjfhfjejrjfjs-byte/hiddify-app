@@ -541,6 +541,76 @@ pub fn tuic_singbox(tuic_url: &str) -> Result<Value, String> {
     Ok(Value::Object(obj))
 }
 
+pub fn juicity_singbox(juicity_url: &str) -> Result<Value, String> {
+    let u = parse_url(juicity_url, 443)?;
+    let decoded = &u.params;
+    let mut sni = get_one_of_n(decoded, "", &["sni", "peer"]).to_string();
+    if sni.is_empty() && !is_ip_only(&u.hostname) {
+        sni = u.hostname.clone();
+    }
+    let insecure = to_bool(
+        get_one_of_n(decoded, "", &["allowinsecure", "allow_insecure", "insecure"]),
+        false,
+    );
+    let pinned = get_one_of_n(
+        decoded,
+        "",
+        &["pinned_certchain_sha256", "pinnedcertchainsha256"],
+    )
+    .to_string();
+    let underlay = to_bool(get_one_of_n(decoded, "", &["underlay"]), false);
+
+    let mut tls_m = Map::new();
+    tls_m.insert("enabled".to_string(), Value::Bool(true));
+    if sni.is_empty() {
+        tls_m.insert("disable_sni".to_string(), Value::Bool(true));
+    } else {
+        tls_m.insert("server_name".to_string(), Value::String(sni));
+    }
+    if insecure {
+        tls_m.insert("insecure".to_string(), Value::Bool(true));
+    }
+    let alpn_raw = get_one_of_n(decoded, "", &["alpn"]);
+    if !alpn_raw.is_empty() {
+        let alpn_vec: Vec<String> = alpn_raw
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
+        if let Some(v) = listable_json(alpn_vec) {
+            tls_m.insert("alpn".to_string(), v);
+        }
+    }
+
+    let mut obj = Map::new();
+    obj.insert("type".to_string(), Value::String("juicity".to_string()));
+    obj.insert("tag".to_string(), Value::String(u.name));
+    obj.insert("server".to_string(), Value::String(u.hostname));
+    obj.insert("server_port".to_string(), json!(u.port));
+    if !u.username.is_empty() {
+        obj.insert("uuid".to_string(), Value::String(u.username));
+    }
+    if !u.password.is_empty() {
+        obj.insert("password".to_string(), Value::String(u.password));
+    }
+    let cc = get_one_of_n(decoded, "", &["congestion_control", "congestioncontrol"]);
+    if !cc.is_empty() {
+        obj.insert("congestion_control".to_string(), Value::String(cc.to_string()));
+    }
+    if !pinned.is_empty() {
+        obj.insert(
+            "pinned_certchain_sha256".to_string(),
+            Value::String(pinned),
+        );
+    }
+    if underlay {
+        obj.insert("underlay".to_string(), Value::Bool(true));
+    }
+    obj.insert("tls".to_string(), Value::Object(tls_m));
+    Ok(Value::Object(obj))
+}
+
 pub fn anytls_singbox(anytls_url: &str) -> Result<Value, String> {
     let u = parse_url(anytls_url, 443)?;
     let decoded = &u.params;
