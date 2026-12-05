@@ -15,6 +15,8 @@ class IpInfo with IpInfoMappable {
     this.timezone,
     this.asn,
     this.org,
+    this.latitude,
+    this.longitude,
   });
 
   final String ip;
@@ -24,6 +26,8 @@ class IpInfo with IpInfoMappable {
   final String? timezone;
   final String? asn;
   final String? org;
+  final double? latitude;
+  final double? longitude;
 
   /// Builds an [IpInfo] from a normalized Rust `IpInfoData` JSON map.
   factory IpInfo.fromRustMap(Map<String, dynamic> info) => IpInfo(
@@ -34,6 +38,8 @@ class IpInfo with IpInfoMappable {
     timezone: info['timezone'] as String?,
     asn: info['asn'] as String?,
     org: info['org'] as String?,
+    latitude: (info['latitude'] as num?)?.toDouble(),
+    longitude: (info['longitude'] as num?)?.toDouble(),
   );
 
   factory IpInfo._fromRustParse(String source, Map<String, dynamic> json) {

@@ -11,12 +11,14 @@ import 'package:hiddify/core/localization/locale_preferences.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/theme/theme_preferences.dart';
 import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/features/chain/model/chain_enum.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/home/notifier/origin_geo_notifier.dart';
 import 'package:hiddify/features/home/widget/home_map_overlays.dart';
 import 'package:hiddify/features/home/widget/world_map_painters.dart';
 import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
@@ -30,12 +32,45 @@ import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 export 'package:hiddify/core/utils/geo_region_resolver.dart'
-    show countryRepresentativeCoords, inferRegionCodeFromTag;
+    show MapHopRole, MapRouteHop, buildMapRouteHops, countryRepresentativeCoords, inferRegionCodeFromTag;
 export 'package:hiddify/features/home/widget/world_vector_map_data.dart'
     show kMapWorldH, kMapWorldW, latLonToWorldMapUV, latLonToWorldPoint;
 
 const double _kConnectedDefaultZoom = 3.15;
 const double _kIdleDefaultZoom = 1.04;
+
+/// Computes a camera center & zoom that comfortably frames all [points] inside `(viewW, viewH)`.
+(Offset center, double zoom) _computeRouteFitCamera({
+  required List<Offset> points,
+  required double viewW,
+  required double viewH,
+  required double baseScale,
+  double maxZoom = 2.85,
+}) {
+  if (points.isEmpty) return (const Offset(kMapWorldW * 0.54, kMapWorldH * 0.45), _kIdleDefaultZoom);
+  if (points.length == 1) return (points.first, _kConnectedDefaultZoom);
+
+  var minX = points.first.dx;
+  var maxX = points.first.dx;
+  var minY = points.first.dy;
+  var maxY = points.first.dy;
+  for (final p in points.skip(1)) {
+    if (p.dx < minX) minX = p.dx;
+    if (p.dx > maxX) maxX = p.dx;
+    if (p.dy < minY) minY = p.dy;
+    if (p.dy > maxY) maxY = p.dy;
+  }
+
+  final center = Offset((minX + maxX) * 0.5, (minY + maxY) * 0.5);
+  final spanW = math.max(96.0, maxX - minX);
+  final spanH = math.max(64.0, maxY - minY);
+  // Leave room for the top route breadcrumb bar, hop pills above dots, and exit HUD below.
+  final usableW = math.max(120.0, viewW * 0.66);
+  final usableH = math.max(100.0, viewH * 0.52);
+  final fitScale = math.min(usableW / spanW, usableH / spanH);
+  final zoom = (fitScale / math.max(0.05, baseScale)).clamp(1.05, maxZoom);
+  return (center, zoom);
+}
 
 class HomeGeoIpMap extends HookConsumerWidget {
   const HomeGeoIpMap({super.key});
@@ -43,7 +78,9 @@ class HomeGeoIpMap extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final semantic = AppSemanticColors.of(context);
     final t = ref.watch(translationsProvider).requireValue;
+    final mapStrings = t.pages.home.map;
     final appLocale = ref.watch(localePreferencesProvider);
     final langCode = appLocale.flutterLocale.languageCode;
     final isDark = theme.brightness == Brightness.dark;
@@ -51,6 +88,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
     final reduceAnimations = ref.watch(Preferences.reduceAnimations);
     final autoCheckIp = ref.watch(Preferences.autoCheckIp);
     final userRegion = ref.watch(ConfigOptions.region);
+    final originGeo = ref.watch(originGeoNotifierProvider);
 
     final mapFuture = useMemoized(WorldVectorMapData.load);
     final mapSnapshot = useFuture(mapFuture, initialData: WorldVectorMapData.cached);
@@ -73,75 +111,11 @@ class HomeGeoIpMap extends HookConsumerWidget {
     final chainStatus = ref.watch(ConfigOptions.chainStatus);
     final extraSecMode = ref.watch(ConfigOptions.extraSecurityMode);
     final unblockerMode = ref.watch(ConfigOptions.unblockerMode);
+    final extraSecPsiphonRegion = ref.watch(ConfigOptions.extraSecurityPsiphonRegion);
+    final unblockerPsiphonRegion = ref.watch(ConfigOptions.unblockerPsiphonRegion);
 
     final serverOutbound = card?.server ?? fallbackActive;
     final hopOutbound = card?.hop;
-
-    final exitOutbound =
-        (chainStatus == ChainStatus.extraSecurity && hopOutbound != null) ? hopOutbound : serverOutbound;
-    final relayOutbound = switch (chainStatus) {
-      ChainStatus.extraSecurity when hopOutbound != null => serverOutbound,
-      ChainStatus.unblocker when hopOutbound != null => hopOutbound,
-      _ => null,
-    };
-
-    const defaultIdleWorld = Offset(kMapWorldW * 0.54, kMapWorldH * 0.45);
-    final rawCode = resolveOutboundCountryCode(
-      exitOutbound,
-      fallbackTag: serverOutbound?.tag ?? '',
-      allowIpInfo: autoCheckIp,
-    );
-    final originWorld = resolveOriginWorldPos(
-      region: userRegion,
-      localeCountryCode: WidgetsBinding.instance.platformDispatcher.locale.countryCode,
-      activeExitCountryCode: rawCode,
-    );
-    final targetWorld =
-        resolveOutboundWorldPosOrNull(
-          exitOutbound,
-          fallbackTag: serverOutbound?.tag ?? '',
-          mapData: mapData,
-          allowIpInfo: autoCheckIp,
-        ) ??
-        originWorld ??
-        defaultIdleWorld;
-    final relayWorld = relayOutbound != null
-        ? resolveOutboundWorldPosOrNull(
-            relayOutbound,
-            mapData: mapData,
-            allowIpInfo: autoCheckIp,
-          )
-        : null;
-
-    final pbIp = autoCheckIp ? exitOutbound?.ipinfo : null;
-    final hasLiveIp = pbIp != null && pbIp.ip.isNotEmpty && !pbIp.fromCache;
-    final exitIp = !autoCheckIp
-        ? ''
-        : (hasLiveIp ? pbIp.ip : (pbIp != null && pbIp.ip.isNotEmpty ? pbIp.ip : t.pages.proxies.checkingIp));
-    final city = pbIp != null && pbIp.city.isNotEmpty ? pbIp.city : '';
-    final region = pbIp != null && pbIp.region.isNotEmpty ? pbIp.region : '';
-    final org = pbIp != null && pbIp.org.isNotEmpty ? pbIp.org : '';
-
-    final countryTitle = localizedCountryLabel(rawCode, langCode: langCode, mapData: mapData);
-    final locality = city.isNotEmpty ? city : region;
-    final placeTitle = locality.isNotEmpty &&
-            countryTitle.isNotEmpty &&
-            locality.toLowerCase() != countryTitle.toLowerCase()
-        ? '$locality · $countryTitle'
-        : (locality.isNotEmpty ? locality : countryTitle);
-
-    final rawNodeName = serverOutbound != null && serverOutbound.tag.isNotEmpty
-        ? displayOutboundNodeName(serverOutbound)
-        : '';
-    final groupLabel = card?.group;
-    final nodeHeadline = groupLabel != null && groupLabel.isNotEmpty && rawNodeName.isNotEmpty
-        ? '$groupLabel · $rawNodeName'
-        : (rawNodeName.isNotEmpty ? rawNodeName : placeTitle);
-
-    final delay = (exitOutbound?.urlTestDelay ?? 0) > 0
-        ? exitOutbound!.urlTestDelay
-        : (serverOutbound?.urlTestDelay ?? 0);
-    final validDelay = ConnectionConst.isValidDelay(delay);
 
     final chainColor = switch (chainStatus) {
       ChainStatus.extraSecurity => ChainType.extraSecurity.colors(extraSecMode).$1,
@@ -154,6 +128,105 @@ class HomeGeoIpMap extends HookConsumerWidget {
       ChainStatus.off => null,
     };
 
+    const defaultIdleWorld = Offset(kMapWorldW * 0.54, kMapWorldH * 0.45);
+    final exitOutbound =
+        (chainStatus == ChainStatus.extraSecurity && hopOutbound != null) ? hopOutbound : serverOutbound;
+    final fallbackOriginWorld = resolveOriginWorldPos(
+      region: userRegion,
+      localeCountryCode: WidgetsBinding.instance.platformDispatcher.locale.countryCode,
+      activeExitCountryCode: resolveOutboundCountryCode(
+        exitOutbound,
+        fallbackTag: serverOutbound?.tag ?? '',
+        allowIpInfo: autoCheckIp,
+      ),
+    );
+    final fallbackExitWorld =
+        resolveOutboundWorldPosOrNull(
+          exitOutbound,
+          fallbackTag: serverOutbound?.tag ?? '',
+          mapData: mapData,
+          allowIpInfo: autoCheckIp,
+        ) ??
+        fallbackOriginWorld ??
+        defaultIdleWorld;
+
+    final routeHops = buildMapRouteHops(
+      originGeo: originGeo,
+      userRegion: userRegion,
+      localeCountryCode: WidgetsBinding.instance.platformDispatcher.locale.countryCode,
+      serverOutbound: serverOutbound,
+      hopOutbound: hopOutbound,
+      allOutbounds: liveGroup?.items ?? const [],
+      chainStatus: chainStatus,
+      extraSecMode: extraSecMode,
+      unblockerMode: unblockerMode,
+      extraSecPsiphonRegion: extraSecPsiphonRegion,
+      unblockerPsiphonRegion: unblockerPsiphonRegion,
+      mapData: mapData,
+      langCode: langCode,
+      allowIpInfo: autoCheckIp,
+      primaryColor: theme.colorScheme.primary,
+      relayColor: theme.colorScheme.tertiary,
+      successColor: semantic.success,
+      chainColor: chainColor,
+      fallbackExitWorld: fallbackExitWorld,
+      groupLabel: card?.group,
+    );
+
+    final originHop = routeHops.where((h) => h.role == MapHopRole.origin).firstOrNull;
+    final relayHops = [for (final h in routeHops) if (h.role == MapHopRole.relay) h];
+    final exitHop = routeHops.where((h) => h.role == MapHopRole.exit).lastOrNull;
+    final isMultiHop = relayHops.isNotEmpty;
+
+    final targetWorld = exitHop?.worldPos ?? fallbackExitWorld;
+    final rawCode = exitHop?.countryCode.isNotEmpty == true
+        ? exitHop!.countryCode
+        : resolveOutboundCountryCode(
+            exitOutbound,
+            fallbackTag: serverOutbound?.tag ?? '',
+            allowIpInfo: autoCheckIp,
+          );
+
+    final pbIp = autoCheckIp ? exitOutbound?.ipinfo : null;
+    final hasLiveIp = pbIp != null && pbIp.ip.isNotEmpty && !pbIp.fromCache;
+    final exitIp = !autoCheckIp
+        ? ''
+        : (hasLiveIp
+              ? pbIp.ip
+              : (pbIp != null && pbIp.ip.isNotEmpty
+                    ? pbIp.ip
+                    : (exitHop?.ip.isNotEmpty == true ? exitHop!.ip : t.pages.proxies.checkingIp)));
+    final city = pbIp != null && pbIp.city.isNotEmpty ? pbIp.city : '';
+    final region = pbIp != null && pbIp.region.isNotEmpty ? pbIp.region : '';
+    final org = (exitHop?.org.isNotEmpty == true)
+        ? exitHop!.org
+        : (pbIp != null && pbIp.org.isNotEmpty ? pbIp.org : '');
+
+    final placeTitle = exitHop?.placeLabel.isNotEmpty == true
+        ? exitHop!.placeLabel
+        : formatPlaceLabel(
+            countryCode: rawCode,
+            langCode: langCode,
+            city: city,
+            region: region,
+            mapData: mapData,
+          );
+
+    final rawNodeName = serverOutbound != null && serverOutbound.tag.isNotEmpty
+        ? displayOutboundNodeName(serverOutbound)
+        : '';
+    final groupLabel = card?.group;
+    final nodeHeadline = (chainStatus == ChainStatus.extraSecurity && exitHop != null)
+        ? exitHop.title
+        : (groupLabel != null && groupLabel.isNotEmpty && rawNodeName.isNotEmpty
+              ? '$groupLabel · $rawNodeName'
+              : (rawNodeName.isNotEmpty ? rawNodeName : placeTitle));
+
+    final delay = (exitOutbound?.urlTestDelay ?? 0) > 0
+        ? exitOutbound!.urlTestDelay
+        : (serverOutbound?.urlTestDelay ?? 0);
+    final validDelay = ConnectionConst.isValidDelay(delay);
+
     final subtitleParts = <String>[
       if (placeTitle.isNotEmpty && placeTitle != nodeHeadline) placeTitle,
       if (exitIp.isNotEmpty) exitIp,
@@ -162,6 +235,12 @@ class HomeGeoIpMap extends HookConsumerWidget {
     final subtitleText = subtitleParts.join('  ·  ');
 
     // Build subscription country clusters so other available countries appear as clickable map pins.
+    final activeRouteCodes = <String>{
+      if (isConnected && rawCode.isNotEmpty) rawCode,
+      if (isConnected)
+        for (final h in relayHops)
+          if (h.countryCode.isNotEmpty) h.countryCode,
+    };
     final clusters = useMemoized(() {
       final rawNodes = isConnected && liveGroup != null && liveGroup.items.isNotEmpty
           ? [for (final p in liveGroup.items) if (!p.isGroup) p]
@@ -214,6 +293,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
     final camZoom = useState<double>(isConnected ? _kConnectedDefaultZoom : _kIdleDefaultZoom);
     final userDetached = useState<bool>(false);
     final isDragging = useState<bool>(false);
+    final lastViewportSize = useRef<Size>(const Size(1000, 650));
 
     final flyCtrl = useAnimationController(
       duration: Duration(milliseconds: reduceAnimations ? 120 : 720),
@@ -249,23 +329,47 @@ class HomeGeoIpMap extends HookConsumerWidget {
       flyCtrl.forward(from: 0);
     }
 
-    // Automatically fly camera when connection status or active exit location changes.
+    (Offset, double) computeDefaultConnectedCamera(Size viewSize) {
+      if (isMultiHop && routeHops.length >= 2) {
+        final baseScale = math.max(viewSize.width / kMapWorldW, viewSize.height / kMapWorldH) * 0.98;
+        return _computeRouteFitCamera(
+          points: [for (final h in routeHops) h.worldPos],
+          viewW: viewSize.width,
+          viewH: viewSize.height,
+          baseScale: baseScale,
+        );
+      }
+      return (targetWorld, _kConnectedDefaultZoom);
+    }
+
+    // Automatically fly camera when connection status, active exit, or multi-hop chain changes.
+    final routeSignature = [
+      for (final h in routeHops) '${h.id}:${h.countryCode}:${h.worldPos.dx.toStringAsFixed(1)},${h.worldPos.dy.toStringAsFixed(1)}',
+    ].join('|');
     final targetKey =
-        '$isConnected|${serverOutbound?.tag ?? ''}|$rawCode|${targetWorld.dx.toStringAsFixed(2)},${targetWorld.dy.toStringAsFixed(2)}';
+        '$isConnected|${serverOutbound?.tag ?? ''}|$chainStatus|$rawCode|${isMultiHop ? routeSignature : '${targetWorld.dx.toStringAsFixed(2)},${targetWorld.dy.toStringAsFixed(2)}'}';
     final prevTargetKey = useRef<String?>(null);
     useEffect(() {
       if (prevTargetKey.value == null) {
         prevTargetKey.value = targetKey;
-        camWorld.value = isConnected ? targetWorld : defaultIdleWorld;
-        camZoom.value = isConnected ? _kConnectedDefaultZoom : _kIdleDefaultZoom;
+        if (isConnected) {
+          final (dest, zoom) = computeDefaultConnectedCamera(lastViewportSize.value);
+          camWorld.value = dest;
+          camZoom.value = zoom;
+        } else {
+          camWorld.value = defaultIdleWorld;
+          camZoom.value = _kIdleDefaultZoom;
+        }
         return null;
       }
       if (prevTargetKey.value != targetKey) {
         prevTargetKey.value = targetKey;
-        animateCameraTo(
-          isConnected ? targetWorld : defaultIdleWorld,
-          isConnected ? _kConnectedDefaultZoom : _kIdleDefaultZoom,
-        );
+        if (isConnected) {
+          final (dest, zoom) = computeDefaultConnectedCamera(lastViewportSize.value);
+          animateCameraTo(dest, zoom);
+        } else {
+          animateCameraTo(defaultIdleWorld, _kIdleDefaultZoom);
+        }
       }
       return null;
     }, [targetKey]);
@@ -291,6 +395,15 @@ class HomeGeoIpMap extends HookConsumerWidget {
       [clusters],
     );
 
+    final highlightedLabelCodes = useMemoized(
+      () => {
+        if (isConnected)
+          for (final h in routeHops)
+            if (h.countryCode.isNotEmpty) h.countryCode,
+      },
+      [isConnected, routeHops],
+    );
+
     return DecoratedBox(
       decoration: BoxDecoration(
         color: trueBlack
@@ -310,6 +423,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
         builder: (context, constraints) {
           final viewW = constraints.maxWidth;
           final viewH = constraints.maxHeight;
+          lastViewportSize.value = Size(viewW, viewH);
           final baseScale = math.max(viewW / kMapWorldW, viewH / kMapWorldH) * 0.98;
 
           return TweenAnimationBuilder<double>(
@@ -353,6 +467,17 @@ class HomeGeoIpMap extends HookConsumerWidget {
                 camWorld.value = Offset(nextWorldX, nextWorldY);
               }
 
+              void fitEntireRoute() {
+                if (routeHops.isEmpty) return;
+                final (dest, zoom) = _computeRouteFitCamera(
+                  points: [for (final h in routeHops) h.worldPos],
+                  viewW: viewW,
+                  viewH: viewH,
+                  baseScale: baseScale,
+                );
+                animateCameraTo(dest, zoom, durationMs: 520, detach: !isMultiHop);
+              }
+
               final pinScreen = worldToScreen(targetWorld);
               final matrix = Matrix4.identity()
                 ..translateByDouble(tx, ty, 0, 1)
@@ -361,6 +486,41 @@ class HomeGeoIpMap extends HookConsumerWidget {
               final contentOpacity = isConnected
                   ? 1.0
                   : (trueBlack ? 0.42 : (isDark ? 0.52 : 0.62));
+
+              // Screen-space positions of origin + relay pins, nudging vertically if two pins overlap.
+              final markerHops = <MapRouteHop>[
+                if (originHop != null && (connBlend > 0.15 || !originHop.isEstimated)) originHop,
+                if (connBlend > 0.15) ...relayHops,
+              ];
+              final placedPinAnchors = <Offset>[];
+              final resolvedPinScreens = <(MapRouteHop hop, Offset anchorPt, double opacity)>[];
+              for (final hop in markerHops) {
+                final rawPt = worldToScreen(hop.worldPos);
+                if (rawPt.dx < -120 || rawPt.dx > viewW + 120 || rawPt.dy < -60 || rawPt.dy > viewH + 80) {
+                  continue;
+                }
+                // When disconnected, hide origin pill if it would sit behind the center connect button.
+                if (connBlend <= 0.15 && hop.role == MapHopRole.origin) {
+                  final centerDist = (rawPt - Offset(viewW * 0.5, viewH * 0.5)).distance;
+                  if (centerDist < 120) continue;
+                }
+                var displayPt = Offset(rawPt.dx, rawPt.dy - 14.0);
+                for (final prev in placedPinAnchors) {
+                  if ((displayPt.dx - prev.dx).abs() < 150 && (displayPt.dy - prev.dy).abs() < 46) {
+                    displayPt = Offset(displayPt.dx, prev.dy - 48.0);
+                  }
+                }
+                placedPinAnchors.add(displayPt);
+                final pinOpacity = connBlend > 0.15
+                    ? ((connBlend - 0.15) / 0.85).clamp(0.0, 1.0)
+                    : 0.78;
+                resolvedPinScreens.add((hop, displayPt, pinOpacity));
+              }
+
+              final avoidLabelCenters = <Offset>[
+                if (isConnected) pinScreen,
+                for (final (_, pt, _) in resolvedPinScreens) pt - const Offset(0, 18),
+              ];
 
               return ClipRect(
                 child: SizedBox(
@@ -395,14 +555,13 @@ class HomeGeoIpMap extends HookConsumerWidget {
                                     isConnected: isConnected,
                                     activeCountryCode: isConnected ? rawCode : '',
                                     subscriptionCodes: subscriptionCodes,
-                                    originWorld: originWorld,
-                                    relayWorld: relayWorld,
-                                    targetWorld: targetWorld,
+                                    routeHops: isConnected
+                                        ? routeHops
+                                        : [if (originHop != null && !originHop.isEstimated) originHop],
                                     routePhase: pulseCtrl.value,
-                                    routeAlpha: connBlend,
+                                    routeAlpha: isConnected ? connBlend : (originHop != null && !originHop.isEstimated ? 0.85 : 0.0),
                                     primaryColor: theme.colorScheme.primary,
-                                    successColor: AppSemanticColors.of(context).success,
-                                    chainColor: chainColor,
+                                    successColor: semantic.success,
                                   ),
                                 ),
                               ),
@@ -427,7 +586,8 @@ class HomeGeoIpMap extends HookConsumerWidget {
                                   ty: ty,
                                   isDark: isDark,
                                   activeCountryCode: isConnected ? rawCode : '',
-                                  avoidPinCenter: isConnected ? pinScreen : null,
+                                  highlightedCountryCodes: highlightedLabelCodes,
+                                  avoidPinCenters: avoidLabelCenters,
                                 ),
                               ),
                             ),
@@ -508,7 +668,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
 
                       // 4. Clickable Subscription Country Node Pins
                       for (final cluster in clusters)
-                        if (!isConnected || cluster.countryCode != rawCode)
+                        if (!activeRouteCodes.contains(cluster.countryCode))
                           Builder(
                             builder: (context) {
                               final pt = worldToScreen(cluster.worldPos);
@@ -544,7 +704,40 @@ class HomeGeoIpMap extends HookConsumerWidget {
                             },
                           ),
 
-                      // 5. Active Exit Sonar Beacon (at exact geographic pin) & Viewport-Clamped Glass HUD Card
+                      // 5. Origin & Multi-Hop Relay Markers (anchored directly above each hop's dot)
+                      for (final (hop, displayPt, pinOpacity) in resolvedPinScreens)
+                        Positioned(
+                          left: displayPt.dx.clamp(92.0, math.max(92.0, viewW - 92.0)),
+                          top: displayPt.dy.clamp(56.0, math.max(56.0, viewH - 20.0)),
+                          child: FractionalTranslation(
+                            translation: const Offset(-0.5, -1.0),
+                            child: Opacity(
+                              opacity: pinOpacity,
+                              child: MapRouteHopPin(
+                                hop: hop,
+                                roleLabel: hop.role == MapHopRole.origin
+                                    ? mapStrings.origin
+                                    : mapStrings.hop(n: hop.stepIndex),
+                                estimatedLabel: mapStrings.estimated,
+                                compact: camZoom.value < 1.85 || viewW < 520,
+                                onTap: () {
+                                  if (hop.role == MapHopRole.origin) {
+                                    animateCameraTo(hop.worldPos, math.max(camZoom.value, 2.4), durationMs: 420, detach: true);
+                                    unawaited(ref.read(originGeoNotifierProvider.notifier).refresh(force: true));
+                                  } else if (hop.outbound != null) {
+                                    unawaited(
+                                      ref.read(dialogNotifierProvider.notifier).showProxyInfo(outboundInfo: hop.outbound!),
+                                    );
+                                  } else {
+                                    animateCameraTo(hop.worldPos, math.max(camZoom.value, 2.6), durationMs: 420, detach: true);
+                                  }
+                                },
+                              ),
+                            ),
+                          ),
+                        ),
+
+                      // 6. Active Exit Sonar Beacon (at exact geographic pin) & Viewport-Clamped Glass HUD Card
                       if (connBlend > 0.15)
                         Builder(
                           builder: (context) {
@@ -553,7 +746,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
                             final minCenterX = math.min(viewW * 0.5, maxHudWidth * 0.5 + 14.0);
                             final maxCenterX = math.max(viewW * 0.5, viewW - maxHudWidth * 0.5 - 14.0);
                             final hudCenterX = pinScreen.dx.clamp(minCenterX, maxCenterX);
-                            final hudTop = (pinScreen.dy + 28.0).clamp(10.0, math.max(10.0, viewH - 120.0)).toDouble();
+                            final hudTop = (pinScreen.dy + 28.0).clamp(58.0, math.max(58.0, viewH - 120.0)).toDouble();
 
                             return Stack(
                               children: [
@@ -578,7 +771,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
                                             builder: (context, _) => CustomPaint(
                                               painter: SonarRingsPainter(
                                                 phase: pulseCtrl.value,
-                                                color: AppSemanticColors.of(context).success,
+                                                color: semantic.success,
                                               ),
                                             ),
                                           ),
@@ -596,12 +789,13 @@ class HomeGeoIpMap extends HookConsumerWidget {
                                       child: ExitBeaconHud(
                                         maxCardWidth: maxHudWidth,
                                         identityKey:
-                                            '${serverOutbound?.tag ?? ''}|$rawCode|$exitIp|$placeTitle',
+                                            '${serverOutbound?.tag ?? ''}|$chainStatus|$rawCode|$exitIp|$placeTitle',
                                         countryCode: rawCode,
                                         organization: org,
                                         nodeHeadline: nodeHeadline,
                                         subtitleText: subtitleText,
                                         delayMs: validDelay ? delay : null,
+                                        roleBadge: isMultiHop ? mapStrings.exit : null,
                                         onTap: isConnected ? () => context.goNamed('proxies') : null,
                                       ),
                                     ),
@@ -612,13 +806,45 @@ class HomeGeoIpMap extends HookConsumerWidget {
                           },
                         ),
 
-                      // 6. Bottom-Right Interactive Map Controls (+ / - / Recenter)
+                      // 7. Top Interactive Route Path Breadcrumb (shown when multi-hop or real origin GeoIP is active)
+                      if (connBlend > 0.15 &&
+                          routeHops.length >= 2 &&
+                          (isMultiHop || (originHop != null && !originHop.isEstimated)))
+                        Positioned(
+                          top: 10,
+                          left: 12,
+                          right: 12,
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            child: Opacity(
+                              opacity: ((connBlend - 0.15) / 0.85).clamp(0.0, 1.0),
+                              child: MapRoutePathBar(
+                                hops: routeHops,
+                                originLabel: mapStrings.origin,
+                                exitLabel: mapStrings.exit,
+                                hopLabelBuilder: (step) => mapStrings.hop(n: step),
+                                fitRouteTooltip: mapStrings.fitRoute,
+                                onFitRoute: fitEntireRoute,
+                                onHopTap: (hop) => animateCameraTo(
+                                  hop.worldPos,
+                                  hop.role == MapHopRole.exit ? _kConnectedDefaultZoom : 2.65,
+                                  durationMs: 480,
+                                  detach: true,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+
+                      // 8. Bottom-Right Interactive Map Controls (+ / - / Fit Route / Recenter)
                       PositionedDirectional(
                         end: 16,
                         bottom: 16,
                         child: MapControlsOverlay(
                           detached: userDetached.value,
                           zoom: camZoom.value,
+                          fitRouteTooltip: mapStrings.fitRoute,
+                          onFitRoute: isConnected && routeHops.length >= 2 ? fitEntireRoute : null,
                           onZoomIn: () => animateCameraTo(
                             camWorld.value,
                             camZoom.value * 1.55,
@@ -631,11 +857,14 @@ class HomeGeoIpMap extends HookConsumerWidget {
                             durationMs: 240,
                             detach: true,
                           ),
-                          onRecenter: () => animateCameraTo(
-                            isConnected ? targetWorld : defaultIdleWorld,
-                            isConnected ? _kConnectedDefaultZoom : _kIdleDefaultZoom,
-                            durationMs: 520,
-                          ),
+                          onRecenter: () {
+                            if (isConnected) {
+                              final (dest, zoom) = computeDefaultConnectedCamera(Size(viewW, viewH));
+                              animateCameraTo(dest, zoom, durationMs: 520);
+                            } else {
+                              animateCameraTo(defaultIdleWorld, _kIdleDefaultZoom, durationMs: 520);
+                            }
+                          },
                         ),
                       ),
                     ],

@@ -103,7 +103,14 @@
   "pages": {
     "home": {
       "title": "خانه",
-      "quickSettings": "تنظیمات سریع"
+      "quickSettings": "تنظیمات سریع",
+      "map": {
+        "origin": "مبدأ",
+        "estimated": "تخمینی",
+        "hop": "پرش ${n}",
+        "exit": "خروجی",
+        "fitRoute": "نمایش مسیر کامل"
+      }
     },
     "proxies": {
       "title": "پروکسی‌ها",
@@ -747,6 +754,64 @@
         "lanSharingPort": "پورت اشتراک",
         "otherPorts": "پورت‌های دیگر",
         "closedInVpnLocal": "در حالت VPN بسته است"
+      },
+      "firewall": {
+        "title": "فایروال",
+        "subtitle": "کلید قطع اضطراری (KillSwitch) و حفاظت از نشت",
+        "statusActive": "KillSwitch فعال است",
+        "statusLockdown": "قفل سخت‌گیرانه فعال است (اینترنت در حالت قطع مسدود است)",
+        "statusStandby": "آماده — هنگام اتصال به‌طور خودکار فعال می‌شود",
+        "statusNeStandby": "آماده — اعمال مسیر سخت‌گیرانه هنگام اتصال",
+        "statusRequiresTunHint": "فایروال میزبان برای جلوگیری از قطع ترافیک هسته پروکسی تنها در حالت VPN (TUN) فعال می‌شود",
+        "statusAndroidLockdownHint": "برای مسدودسازی اینترنت در حالت قطع، گزینه «مسدود کردن اتصالات بدون VPN» را در تنظیمات سیستم اندروید فعال کنید",
+        "statusOff": "غیرفعال",
+        "backendLabel": "موتور: $backend",
+        "rulesCount": "$n قانون فعال",
+        "leftoverRecovered": "قوانین باقی‌مانده از نشست قبلی پاک‌سازی شد",
+        "privilegeNeeded": "برای اعمال قوانین فایروال سیستم به دسترسی مدیر نیاز است",
+        "elevateAction": "اعطای مجوز",
+        "inspectRules": "پیش‌نمایش قوانین",
+        "emergencyReset": "بازیابی اضطراری شبکه",
+        "emergencyResetDone": "قوانین فایروال پاک شد و شبکه به حالت عادی بازگشت",
+        "openSystemVpnSettings": "باز کردن تنظیمات VPN همیشه روشن سیستم",
+        "modeSection": "حالت KillSwitch",
+        "modes": {
+          "off": "خاموش",
+          "offDesc": "بدون مسدودسازی ترافیک خارج از تونل",
+          "soft": "حالت هوشمند (Soft)",
+          "softDesc": "جلوگیری از نشت هنگام اتصال و قطع ناگهانی؛ با قطع دستی غیرفعال می‌شود",
+          "strict": "حالت سخت‌گیرانه (همیشه روشن)",
+          "strictDesc": "مسدودسازی تمام ترافیک خارج از VPN در همه زمان‌ها، حتی هنگام قطع بودن"
+        },
+        "shortModes": {
+          "off": "خاموش",
+          "soft": "هوشمند",
+          "strict": "سخت‌گیرانه"
+        },
+        "strictConfirmTitle": "فعال‌سازی حالت سخت‌گیرانه (Strict)؟",
+        "strictConfirmMsg": "در حالت سخت‌گیرانه تمام ترافیک اینترنت هنگام قطع بودن VPN مسدود می‌شود و تنها شبکه محلی، DHCP و سرورهای VPN در دسترس خواهند بود تا زمانی که متصل شوید یا این حالت را خاموش کنید.",
+        "protectionSection": "حفاظت در برابر نشت",
+        "allowLan": "اجازه دسترسی به شبکه محلی (LAN)",
+        "allowLanHint": "حفظ دسترسی به چاپگرها، دستگاه‌های محلی و شبکه خصوصی",
+        "blockIpv6": "مسدودسازی نشت IPv6",
+        "blockIpv6Hint": "مسدود کردن بسته‌های IPv6 خارج از تونل",
+        "dnsLeakProtection": "حفاظت در برابر نشت DNS",
+        "dnsLeakProtectionHint": "مسدود کردن درخواست‌های پورت ۵۳ و ۸۵۳ خارج از تونل",
+        "exceptionsSection": "استثناها و قوانین سفارشی",
+        "allowedCidrs": "آدرس‌های مجاز (IP / CIDR)",
+        "allowedCidrsHint": "مقصدهایی که خارج از تونل VPN مجاز هستند",
+        "allowedDns": "سرورهای DNS مجاز",
+        "allowedDnsHint": "آدرس‌های DNS اضافی مجاز در فیلتر ضد نشت",
+        "blockedCidrs": "آدرس‌های مسدودشده (IP / CIDR)",
+        "blockedCidrsHint": "مقصدهایی که همیشه توسط فایروال رد می‌شوند",
+        "autoEndpoints": "سرورهای تونل شناسایی‌شده خودکار",
+        "addEntry": "افزودن",
+        "inputIpCidrHint": "مثال: 203.0.113.10 یا 192.168.50.0/24",
+        "inputDnsIpHint": "مثال: 1.1.1.1 یا 9.9.9.9",
+        "invalidIpCidr": "یک آدرس IPv4/IPv6 یا CIDR معتبر وارد کنید (پیشوندهای کوتاه‌تر از /4 مانند 0.0.0.0/0 مجاز نیست)",
+        "noneConfigured": "موردی ثبت نشده است",
+        "lockdownBanner": "قفل سخت‌گیرانه فایروال اینترنت را تا زمان اتصال مسدود کرده است",
+        "unlockAction": "غیرفعال‌سازی"
       },
       "tlsTricks": {
         "title": "ترفندهای TLS",

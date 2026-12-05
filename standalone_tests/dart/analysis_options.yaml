@@ -3,6 +3,7 @@ include: package:lint/strict.yaml
 analyzer:
   exclude:
     - "test/drift/db/generated/**"
+    - build/**
   errors:
     invalid_annotation_target: ignore
 

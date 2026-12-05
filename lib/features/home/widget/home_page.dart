@@ -7,6 +7,7 @@ import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/firewall/widget/firewall_quick_widgets.dart';
 import 'package:hiddify/features/home/widget/connection_button.dart';
 import 'package:hiddify/features/home/widget/home_compact_controls.dart';
 import 'package:hiddify/features/home/widget/home_geo_ip_map.dart';
@@ -72,6 +73,9 @@ class HomePage extends HookConsumerWidget {
         children: [
           // Dynamic world map: subtle backdrop when idle, smooth fly-to exit IP & sonar HUD when connected.
           const RepaintBoundary(child: HomeGeoIpMap()),
+
+          // Strict KillSwitch lockdown banner when disconnected with Strict mode active.
+          const HomeStrictLockdownBanner(),
 
           // Center connect button + dual micro-pill: animates out smoothly on connect, then unmounts completely.
           Center(

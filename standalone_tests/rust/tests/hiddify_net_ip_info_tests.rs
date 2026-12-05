@@ -30,19 +30,23 @@ fn parses_all_five_ip_info_schemas_and_flexible_fallback() {
 
     let ipinfo = parse_ip_info_str(
         "ipinfo",
-        r#"{"ip":"8.8.8.8","country":"US","timezone":"America/Los_Angeles","org":"AS15169 Google LLC"}"#,
+        r#"{"ip":"8.8.8.8","country":"US","loc":"37.3861,-122.0839","timezone":"America/Los_Angeles","org":"AS15169 Google LLC"}"#,
     )
     .unwrap();
     assert_eq!(ipinfo.asn.as_deref(), Some("AS15169"));
     assert_eq!(ipinfo.org.as_deref(), Some("Google LLC"));
+    assert_eq!(ipinfo.latitude, Some(37.3861));
+    assert_eq!(ipinfo.longitude, Some(-122.0839));
 
     let ipsb = parse_ip_info_str(
         "ipsb",
-        r#"{"ip":"5.6.7.8","country_code":"JP","asn":2516,"asn_organization":"KDDI"}"#,
+        r#"{"ip":"5.6.7.8","country_code":"JP","latitude":35.6895,"longitude":139.6917,"asn":2516,"asn_organization":"KDDI"}"#,
     )
     .unwrap();
     assert_eq!(ipsb.asn.as_deref(), Some("AS2516"));
     assert_eq!(ipsb.org.as_deref(), Some("KDDI"));
+    assert_eq!(ipsb.latitude, Some(35.6895));
+    assert_eq!(ipsb.longitude, Some(139.6917));
 
     let ifconfig = parse_ip_info_str(
         "flexible",

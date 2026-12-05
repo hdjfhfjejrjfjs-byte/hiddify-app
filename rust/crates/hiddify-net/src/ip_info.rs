@@ -24,7 +24,7 @@ pub const DEFAULT_IP_INFO_SOURCES: &[(&str, &str)] = &[
     ("https://ifconfig.co/json", "ifconfig"),
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpInfoData {
     pub ip: String,
@@ -39,6 +39,10 @@ pub struct IpInfoData {
     pub asn: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub org: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latitude: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub longitude: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,7 +82,7 @@ fn default_lookup_timeout_ms() -> i32 {
     15_000
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpInfoLookupOutcome {
     pub ok: bool,
@@ -137,12 +141,49 @@ fn normalize_asn(val: Option<&Value>) -> Option<String> {
     Some(raw)
 }
 
+fn normalize_f64(val: Option<&Value>) -> Option<f64> {
+    let v = match val? {
+        Value::Number(n) => n.as_f64()?,
+        Value::String(s) => s.trim().parse::<f64>().ok()?,
+        _ => return None,
+    };
+    if v.is_finite() { Some(v) } else { None }
+}
+
+fn normalize_coords(lat: Option<f64>, lon: Option<f64>) -> (Option<f64>, Option<f64>) {
+    match (lat, lon) {
+        (Some(la), Some(lo))
+            if la.abs() <= 90.0 && lo.abs() <= 180.0 && (la.abs() > 0.01 || lo.abs() > 0.01) =>
+        {
+            (Some(la), Some(lo))
+        }
+        _ => (None, None),
+    }
+}
+
+fn parse_loc_coords(obj: &serde_json::Map<String, Value>) -> (Option<f64>, Option<f64>) {
+    if let Some(loc) = normalize_string(obj.get("loc")) {
+        let mut parts = loc.split(',');
+        let lat = parts.next().and_then(|s| s.trim().parse::<f64>().ok());
+        let lon = parts.next().and_then(|s| s.trim().parse::<f64>().ok());
+        let coords = normalize_coords(lat, lon);
+        if coords.0.is_some() {
+            return coords;
+        }
+    }
+    normalize_coords(
+        normalize_f64(obj.get("latitude").or_else(|| obj.get("lat"))),
+        normalize_f64(obj.get("longitude").or_else(|| obj.get("lon"))),
+    )
+}
+
 /// Parses `ipapi.co` / custom panel schema.
 pub fn parse_ip_api_json(val: &Value) -> Result<IpInfoData, String> {
     let obj = val.as_object().ok_or_else(|| "invalid ipapi json".to_string())?;
     let ip = normalize_string(obj.get("ip")).ok_or_else(|| "invalid ipapi json".to_string())?;
     let country_code =
         country_code_ipapi(obj).ok_or_else(|| "invalid ipapi json".to_string())?;
+    let (latitude, longitude) = parse_loc_coords(obj);
     Ok(IpInfoData {
         ip,
         country_code,
@@ -151,6 +192,8 @@ pub fn parse_ip_api_json(val: &Value) -> Result<IpInfoData, String> {
         timezone: normalize_string(obj.get("timezone")),
         asn: normalize_asn(obj.get("asn")),
         org: normalize_string(obj.get("org")),
+        latitude,
+        longitude,
     })
 }
 
@@ -176,6 +219,7 @@ pub fn parse_ip_info_io_json(val: &Value) -> Result<IpInfoData, String> {
             }
         }
     }
+    let (latitude, longitude) = parse_loc_coords(obj);
 
     Ok(IpInfoData {
         ip,
@@ -185,6 +229,8 @@ pub fn parse_ip_info_io_json(val: &Value) -> Result<IpInfoData, String> {
         timezone: normalize_string(obj.get("timezone")),
         asn,
         org,
+        latitude,
+        longitude,
     })
 }
 
@@ -194,6 +240,7 @@ pub fn parse_ip_sb_json(val: &Value) -> Result<IpInfoData, String> {
     let ip = normalize_string(obj.get("ip")).ok_or_else(|| "invalid ip.sb json".to_string())?;
     let country_code =
         normalize_string(obj.get("country_code")).ok_or_else(|| "invalid ip.sb json".to_string())?;
+    let (latitude, longitude) = parse_loc_coords(obj);
     Ok(IpInfoData {
         ip,
         country_code,
@@ -203,6 +250,8 @@ pub fn parse_ip_sb_json(val: &Value) -> Result<IpInfoData, String> {
         asn: normalize_asn(obj.get("asn")),
         org: normalize_string(obj.get("asn_organization"))
             .or_else(|| normalize_string(obj.get("organization"))),
+        latitude,
+        longitude,
     })
 }
 
@@ -229,6 +278,7 @@ pub fn parse_ipwho_is_json(val: &Value) -> Result<IpInfoData, String> {
         Some(Value::Object(tz)) => normalize_string(tz.get("id")),
         other => normalize_string(other),
     };
+    let (latitude, longitude) = parse_loc_coords(obj);
 
     Ok(IpInfoData {
         ip,
@@ -238,6 +288,8 @@ pub fn parse_ipwho_is_json(val: &Value) -> Result<IpInfoData, String> {
         timezone,
         asn,
         org,
+        latitude,
+        longitude,
     })
 }
 
@@ -249,15 +301,18 @@ pub fn parse_ifconfig_co_json(val: &Value) -> Result<IpInfoData, String> {
     let country_code = normalize_string(obj.get("country_iso"))
         .or_else(|| normalize_string(obj.get("country_code")))
         .ok_or_else(|| "invalid ifconfig.co json".to_string())?;
+    let (latitude, longitude) = parse_loc_coords(obj);
     Ok(IpInfoData {
         ip,
         country_code,
-        region: None,
-        city: None,
+        region: normalize_string(obj.get("region_name")).or_else(|| normalize_string(obj.get("region"))),
+        city: normalize_string(obj.get("city")),
         timezone: normalize_string(obj.get("time_zone"))
             .or_else(|| normalize_string(obj.get("timezone"))),
         asn: normalize_asn(obj.get("asn")),
         org: normalize_string(obj.get("asn_org")).or_else(|| normalize_string(obj.get("org"))),
+        latitude,
+        longitude,
     })
 }
 

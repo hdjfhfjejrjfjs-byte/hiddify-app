@@ -103,7 +103,14 @@
   "pages": {
     "home": {
       "title": "首頁",
-      "quickSettings": "快速設定"
+      "quickSettings": "快速設定",
+      "map": {
+        "origin": "原始位址",
+        "estimated": "估算",
+        "hop": "第 ${n} 跳",
+        "exit": "出口",
+        "fitRoute": "檢視全鏈路"
+      }
     },
     "proxies": {
       "title": "代理",
@@ -728,6 +735,64 @@
         "lanSharingPort": "分享連接埠",
         "otherPorts": "其他連接埠",
         "closedInVpnLocal": "VPN 模式下關閉"
+      },
+      "firewall": {
+        "title": "防火牆",
+        "subtitle": "KillSwitch 與防洩漏保護",
+        "statusActive": "KillSwitch 已生效",
+        "statusLockdown": "嚴格斷網鎖定中（未連線 VPN 時阻斷外網流量）",
+        "statusStandby": "已就緒 — 連線 VPN 時自動啟用防洩漏規則",
+        "statusNeStandby": "已就緒 — 連線時啟用系統網路延伸嚴格路由防洩漏",
+        "statusRequiresTunHint": "目前為代理模式，為避免阻斷代理核心流量導致斷網，主機 KillSwitch 僅在 VPN (TUN) 模式下啟動",
+        "statusAndroidLockdownHint": "如需在中斷時阻斷外網，請在系統 VPN 設定中開啟「一律開啟的 VPN」與「封鎖未透過 VPN 的連線」",
+        "statusOff": "未啟用",
+        "backendLabel": "核心引擎：$backend",
+        "rulesCount": "已載入 $n 條規則",
+        "leftoverRecovered": "已自動清理上次異常結束殘留的防火牆規則",
+        "privilegeNeeded": "需要管理員/Root 權限以寫入系統級防火牆規則",
+        "elevateAction": "授權套用",
+        "inspectRules": "檢視規則",
+        "emergencyReset": "緊急恢復網路",
+        "emergencyResetDone": "已清除防火牆規則並恢復網路連線",
+        "openSystemVpnSettings": "開啟系統「一律開啟的 VPN」設定",
+        "modeSection": "斷網保護模式 (KillSwitch)",
+        "modes": {
+          "off": "關閉",
+          "offDesc": "不啟用主機層額外阻斷規則",
+          "soft": "智慧保護 (Soft)",
+          "softDesc": "連線中、已連線及意外斷線重連期間嚴防洩漏；手動中斷時自動解除",
+          "strict": "全域嚴格鎖定 (Strict)",
+          "strictDesc": "始終阻斷一切非 VPN 流量，即使中斷連線也禁止直連上網"
+        },
+        "shortModes": {
+          "off": "關閉",
+          "soft": "智慧",
+          "strict": "嚴格"
+        },
+        "strictConfirmTitle": "啟用全域嚴格鎖定 (Strict)？",
+        "strictConfirmMsg": "嚴格模式會在未連線 VPN 時阻斷所有網際網路存取，僅放行本機迴路、DHCP、可選區域網路及節點握手位址，直到連線成功或關閉嚴格模式。",
+        "protectionSection": "防洩漏策略",
+        "allowLan": "允許區域網路存取 (LAN)",
+        "allowLanHint": "保留印表機、NAS、AirDrop 及區域網路私有網段互通",
+        "blockIpv6": "阻斷 IPv6 洩漏",
+        "blockIpv6Hint": "攔截隧道外的 IPv6 流量，防止雙棧網路真實位址洩漏",
+        "dnsLeakProtection": "DNS 防洩漏保護",
+        "dnsLeakProtectionHint": "阻斷隧道外的 53/853 連接埠查詢（含區域網路路由器 DNS）",
+        "exceptionsSection": "例外與自訂規則",
+        "allowedCidrs": "放行 IP / CIDR 白名單",
+        "allowedCidrsHint": "允許不經過 VPN 隧道直連存取的目標位址或網段",
+        "allowedDns": "允許的 DNS 伺服器",
+        "allowedDnsHint": "在 DNS 防洩漏規則中額外放行的上游 DNS 位址",
+        "blockedCidrs": "封鎖 IP / CIDR 黑名單",
+        "blockedCidrsHint": "始終由系統防火牆直接拒絕連線的目標網段",
+        "autoEndpoints": "自動識別並放行的節點入口",
+        "addEntry": "新增",
+        "inputIpCidrHint": "例如 203.0.113.10 或 192.168.50.0/24",
+        "inputDnsIpHint": "例如 1.1.1.1 或 8.8.8.8",
+        "invalidIpCidr": "請輸入合法的 IPv4/IPv6 位址或 CIDR 網段（禁止小於 /4 的超寬網段如 0.0.0.0/0）",
+        "noneConfigured": "尚未設定",
+        "lockdownBanner": "嚴格防火牆已鎖定外網流量（連線 VPN 後恢復存取）",
+        "unlockAction": "解除鎖定"
       },
       "tlsTricks": {
         "title": "TLS 技巧",

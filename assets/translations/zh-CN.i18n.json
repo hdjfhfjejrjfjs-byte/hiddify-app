@@ -103,7 +103,14 @@
   "pages": {
     "home": {
       "title": "主页",
-      "quickSettings": "快速设置"
+      "quickSettings": "快速设置",
+      "map": {
+        "origin": "原始地址",
+        "estimated": "估算",
+        "hop": "第 ${n} 跳",
+        "exit": "出口",
+        "fitRoute": "查看全链路"
+      }
     },
     "proxies": {
       "title": "代理",
@@ -728,6 +735,64 @@
         "lanSharingPort": "共享端口",
         "otherPorts": "其他端口",
         "closedInVpnLocal": "VPN 模式下关闭"
+      },
+      "firewall": {
+        "title": "防火墙",
+        "subtitle": "KillSwitch 与防泄漏保护",
+        "statusActive": "KillSwitch 已生效",
+        "statusLockdown": "严格断网锁定中（未连接 VPN 时阻断外网流量）",
+        "statusStandby": "已就绪 — 连接 VPN 时自动启用防泄漏规则",
+        "statusNeStandby": "已就绪 — 连接时启用系统网络扩展严格路由防泄漏",
+        "statusRequiresTunHint": "当前为代理模式，为避免阻断代理核心流量导致断网，主机 KillSwitch 仅在 VPN (TUN) 模式下激活",
+        "statusAndroidLockdownHint": "如需在断开时阻断外网，请在系统 VPN 设置中开启“始终开启的 VPN”与“屏蔽未通过 VPN 的连接”",
+        "statusOff": "未启用",
+        "backendLabel": "内核引擎：$backend",
+        "rulesCount": "已加载 $n 条规则",
+        "leftoverRecovered": "已自动清理上次异常退出残留的防火墙规则",
+        "privilegeNeeded": "需要管理员/Root 权限以写入系统级防火墙规则",
+        "elevateAction": "授权应用",
+        "inspectRules": "查看规则",
+        "emergencyReset": "紧急恢复网络",
+        "emergencyResetDone": "已清除防火墙规则并恢复网络连接",
+        "openSystemVpnSettings": "打开系统“始终开启的 VPN”设置",
+        "modeSection": "断网保护模式 (KillSwitch)",
+        "modes": {
+          "off": "关闭",
+          "offDesc": "不启用主机层额外阻断规则",
+          "soft": "智能保护 (Soft)",
+          "softDesc": "连接中、已连接及意外掉线重连期间严防泄漏；手动断开时自动解除",
+          "strict": "全局严格锁定 (Strict)",
+          "strictDesc": "始终阻断一切非 VPN 流量，即使断开连接也禁止直连上网"
+        },
+        "shortModes": {
+          "off": "关闭",
+          "soft": "智能",
+          "strict": "严格"
+        },
+        "strictConfirmTitle": "启用全局严格锁定 (Strict)？",
+        "strictConfirmMsg": "严格模式会在未连接 VPN 时阻断所有互联网访问，仅放行本地回环、DHCP、可选局域网及节点握手地址，直到连接成功或关闭严格模式。",
+        "protectionSection": "防泄漏策略",
+        "allowLan": "允许局域网访问 (LAN)",
+        "allowLanHint": "保留打印机、NAS、隔空投送及本地私有网段互通",
+        "blockIpv6": "阻断 IPv6 泄漏",
+        "blockIpv6Hint": "拦截隧道外的 IPv6 流量，防止双栈网络真实地址泄漏",
+        "dnsLeakProtection": "DNS 防泄漏保护",
+        "dnsLeakProtectionHint": "阻断隧道外的 53/853 端口查询（含局域网路由器 DNS）",
+        "exceptionsSection": "例外与自定义规则",
+        "allowedCidrs": "放行 IP / CIDR 白名单",
+        "allowedCidrsHint": "允许不经过 VPN 隧道直连访问的目标地址或网段",
+        "allowedDns": "允许的 DNS 服务器",
+        "allowedDnsHint": "在 DNS 防泄漏规则中额外放行的上游 DNS 地址",
+        "blockedCidrs": "封禁 IP / CIDR 黑名单",
+        "blockedCidrsHint": "始终由系统防火墙直接拒绝连接的目标网段",
+        "autoEndpoints": "自动识别并放行的节点入口",
+        "addEntry": "添加",
+        "inputIpCidrHint": "例如 203.0.113.10 或 192.168.50.0/24",
+        "inputDnsIpHint": "例如 1.1.1.1 或 223.5.5.5",
+        "invalidIpCidr": "请输入合法的 IPv4/IPv6 地址或 CIDR 网段（禁止小于 /4 的超宽网段如 0.0.0.0/0）",
+        "noneConfigured": "暂未配置",
+        "lockdownBanner": "严格防火墙已锁定外网流量（连接 VPN 后恢复访问）",
+        "unlockAction": "解除锁定"
       },
       "tlsTricks": {
         "title": "TLS 技巧",

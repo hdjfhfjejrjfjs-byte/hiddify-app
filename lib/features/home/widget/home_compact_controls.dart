@@ -12,6 +12,8 @@ import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
+import 'package:hiddify/features/firewall/model/firewall_models.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_top.dart';
@@ -197,8 +199,15 @@ class HomeQuickSettingsIconButton extends ConsumerWidget {
     final serviceMode = ref.watch(ConfigOptions.serviceMode);
     final chainStatus = ref.watch(ConfigOptions.chainStatus);
     final lanSharing = ref.watch(ConfigOptions.allowConnectionFromLan);
-    final hasBadge = chainStatus != ChainStatus.off || serviceMode == ServiceMode.proxy || lanSharing;
-    final badgeColor = serviceMode == ServiceMode.proxy ? scheme.error : ChainConst.warpColor;
+    final killSwitchMode = ref.watch(FirewallPreferences.mode);
+    final hasBadge =
+        chainStatus != ChainStatus.off ||
+        serviceMode == ServiceMode.proxy ||
+        lanSharing ||
+        killSwitchMode.isEnabled;
+    final badgeColor = serviceMode == ServiceMode.proxy || killSwitchMode == KillSwitchMode.strict
+        ? scheme.error
+        : ChainConst.warpColor;
 
     return Semantics(
       key: const ValueKey('home_quick_settings_button'),

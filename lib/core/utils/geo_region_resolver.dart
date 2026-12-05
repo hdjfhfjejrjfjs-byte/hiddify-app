@@ -1,12 +1,15 @@
 import 'dart:ui';
 
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/model/region.dart';
 import 'package:hiddify/core/rust/hiddify_rust.dart';
+import 'package:hiddify/features/home/notifier/origin_geo_notifier.dart';
 import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
 import 'package:hiddify/features/proxy/keep_top/country_names.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_tags_dialog.dart';
 import 'package:hiddify/features/proxy/model/proxy_entity.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
+import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 
 /// ISO-2 country/region representative coordinates `(lat, lon)`.
 const Map<String, (double, double)> countryRepresentativeCoords = {
@@ -392,6 +395,432 @@ Offset? resolveOriginWorldPos({
     return latLonToWorldPoint(c.$1, c.$2);
   }
   return null;
+}
+
+/// Role of a geographic point along the proxy route on the home map.
+enum MapHopRole {
+  /// The user's real (or estimated) origin location before entering the proxy tunnel.
+  origin,
+
+  /// An intermediate proxy/relay hop (Unblocker WARP/Psiphon, Extra Security entry server, or detour hop).
+  relay,
+
+  /// The final egress exit where traffic reaches the destination internet.
+  exit,
+}
+
+/// One resolved hop along the active connection path (`Origin -> Hop 1 -> ... -> Exit`).
+class MapRouteHop {
+  const MapRouteHop({
+    required this.role,
+    required this.stepIndex,
+    required this.id,
+    required this.title,
+    required this.placeLabel,
+    required this.countryCode,
+    required this.worldPos,
+    required this.accentColor,
+    this.ip = '',
+    this.org = '',
+    this.delayMs,
+    this.isEstimated = false,
+    this.isConnecting = false,
+    this.outbound,
+    this.chainMode,
+  });
+
+  final MapHopRole role;
+  final int stepIndex;
+  final String id;
+  final String title;
+  final String placeLabel;
+  final String countryCode;
+  final Offset worldPos;
+  final Color accentColor;
+  final String ip;
+  final String org;
+  final int? delayMs;
+  final bool isEstimated;
+  final bool isConnecting;
+  final OutboundInfo? outbound;
+  final ChainMode? chainMode;
+}
+
+/// Resolves representative world coordinates `[0..2048, 0..1024]` for an ISO-2 [code].
+Offset? resolveCountryWorldPos(String code, {WorldVectorMapData? mapData}) {
+  final norm = code.trim().toUpperCase() == 'UK' ? 'GB' : code.trim().toUpperCase();
+  if (norm.isEmpty) return null;
+  if (countryRepresentativeCoords[norm] case (final lat, final lon)) {
+    return latLonToWorldPoint(lat, lon);
+  }
+  final data = mapData ?? WorldVectorMapData.cached;
+  if (data != null) {
+    for (final c in data.countries) {
+      if (c.iso2 == norm) return c.worldPos;
+    }
+  }
+  return null;
+}
+
+/// Resolves the ISO-2 country code of the user's static routing [region] or device [localeCountryCode].
+String resolveFallbackOriginCountryCode({
+  required Region region,
+  String? localeCountryCode,
+}) {
+  final byRegion = switch (region) {
+    Region.cn => 'CN',
+    Region.ir => 'IR',
+    Region.ru => 'RU',
+    Region.af => 'AF',
+    Region.id => 'ID',
+    Region.tr => 'TR',
+    Region.br => 'BR',
+    Region.other => '',
+  };
+  if (byRegion.isNotEmpty) return byRegion;
+  final normLocale = localeCountryCode?.trim().toUpperCase() ?? '';
+  if (normLocale.length == 2) {
+    final code = normLocale == 'UK' ? 'GB' : normLocale;
+    if (countryRepresentativeCoords.containsKey(code)) return code;
+  }
+  return '';
+}
+
+/// Builds a human-readable `"City · Country"` (or `"Country"`) place label.
+String formatPlaceLabel({
+  required String countryCode,
+  required String langCode,
+  String city = '',
+  String region = '',
+  WorldVectorMapData? mapData,
+}) {
+  final countryTitle = localizedCountryLabel(countryCode, langCode: langCode, mapData: mapData);
+  final locality = city.trim().isNotEmpty ? city.trim() : region.trim();
+  if (locality.isNotEmpty &&
+      countryTitle.isNotEmpty &&
+      locality.toLowerCase() != countryTitle.toLowerCase()) {
+    return '$locality · $countryTitle';
+  }
+  return locality.isNotEmpty ? locality : countryTitle;
+}
+
+/// Walks visible `detour` references backwards from [leaf] using [allOutbounds], returning
+/// `[earliestDetour, ..., leaf]` in traffic traversal order (guarding against cycles & hidden tags).
+List<OutboundInfo> resolveDetourChain(OutboundInfo? leaf, List<OutboundInfo> allOutbounds) {
+  if (leaf == null) return const [];
+  final byTag = <String, OutboundInfo>{for (final ob in allOutbounds) ob.tag: ob};
+  final chain = <OutboundInfo>[leaf];
+  final seen = <String>{leaf.tag};
+  var current = leaf;
+  for (var depth = 0; depth < 6; depth++) {
+    final nextTag = current.detour.trim();
+    if (nextTag.isEmpty || nextTag.contains('§hide§') || seen.contains(nextTag)) break;
+    final next = byTag[nextTag];
+    if (next == null) break;
+    seen.add(nextTag);
+    chain.add(next);
+    current = next;
+  }
+  return chain.reversed.toList(growable: false);
+}
+
+String _chainModeDisplayName(ChainMode mode, OutboundInfo? hopOutbound) {
+  if (hopOutbound != null) {
+    final clean = displayOutboundNodeName(hopOutbound).trim();
+    if (mode == ChainMode.profile && clean.isNotEmpty) return clean;
+  }
+  return switch (mode) {
+    ChainMode.warp => 'Cloudflare WARP',
+    ChainMode.psiphon => 'Psiphon',
+    ChainMode.profile => 'Chain Profile',
+  };
+}
+
+String _chainModeDefaultOrg(ChainMode mode) => switch (mode) {
+  ChainMode.warp => 'Cloudflare',
+  ChainMode.psiphon => 'Psiphon',
+  ChainMode.profile => '',
+};
+
+/// Resolves the ordered route hops (`[Origin?, Hop 1, ..., Exit]`) for the home map.
+///
+/// Supports:
+/// - Real direct [originGeo] (exact lat/lon, city, country, IP) with fallback to routing [userRegion] / locale.
+/// - Single-hop proxy connections (`Origin -> Exit`).
+/// - Multi-hop chains:
+///   - `ChainStatus.extraSecurity`: `Origin -> [...detours, Server] -> WARP/Psiphon/Profile (Exit)`.
+///   - `ChainStatus.unblocker`: `Origin -> WARP/Psiphon/Profile (Hop 1) -> [...detours] -> Server (Exit)`.
+///   - Custom profile `detour` chains (`Origin -> Detour 1 -> ... -> Server`).
+List<MapRouteHop> buildMapRouteHops({
+  required OriginGeoInfo? originGeo,
+  required Region userRegion,
+  required String? localeCountryCode,
+  required OutboundInfo? serverOutbound,
+  required OutboundInfo? hopOutbound,
+  required List<OutboundInfo> allOutbounds,
+  required ChainStatus chainStatus,
+  required ChainMode extraSecMode,
+  required ChainMode unblockerMode,
+  required PsiphonRegion extraSecPsiphonRegion,
+  required PsiphonRegion unblockerPsiphonRegion,
+  required WorldVectorMapData? mapData,
+  required String langCode,
+  required bool allowIpInfo,
+  required Color primaryColor,
+  required Color relayColor,
+  required Color successColor,
+  required Color? chainColor,
+  required Offset fallbackExitWorld,
+  String? groupLabel,
+}) {
+  final hops = <MapRouteHop>[];
+
+  // 1. Determine proxy detour sequence for the selected server.
+  final serverChain = resolveDetourChain(serverOutbound, allOutbounds);
+
+  // Helper to resolve a chain hop (WARP / Psiphon / Profile).
+  MapRouteHop buildChainHop({
+    required MapHopRole role,
+    required int stepIndex,
+    required ChainMode mode,
+    required PsiphonRegion psiphonRegion,
+    required Offset fallbackPos,
+    required Color color,
+  }) {
+    final pbIp = allowIpInfo ? hopOutbound?.ipinfo : null;
+    final ipCode = pbIp != null && pbIp.countryCode.trim().length == 2
+        ? (pbIp.countryCode.trim().toUpperCase() == 'UK' ? 'GB' : pbIp.countryCode.trim().toUpperCase())
+        : '';
+    final psiphonFallbackCode =
+        mode == ChainMode.psiphon && psiphonRegion != PsiphonRegion.auto ? psiphonRegion.key : '';
+    final tagCode = hopOutbound != null ? inferRegionCodeFromTag(hopOutbound.tag) : '';
+    final countryCode = ipCode.isNotEmpty
+        ? ipCode
+        : (psiphonFallbackCode.isNotEmpty ? psiphonFallbackCode : tagCode);
+
+    final exactWorld = hopOutbound != null
+        ? resolveOutboundWorldPosOrNull(hopOutbound, mapData: mapData, allowIpInfo: allowIpInfo)
+        : null;
+    final countryWorld = exactWorld ?? resolveCountryWorldPos(countryCode, mapData: mapData);
+    final worldPos = countryWorld ?? fallbackPos;
+    final isEstimated = exactWorld == null || (pbIp == null || pbIp.ip.isEmpty);
+    final isConnecting =
+        hopOutbound == null ||
+        (hopOutbound.status != Status.READY && hopOutbound.status != Status.FAILED);
+    final ip = allowIpInfo && pbIp != null ? pbIp.ip : '';
+    final org = allowIpInfo && pbIp != null && pbIp.org.isNotEmpty
+        ? pbIp.org
+        : _chainModeDefaultOrg(mode);
+    final placeLabel = formatPlaceLabel(
+      countryCode: countryCode,
+      langCode: langCode,
+      city: allowIpInfo && pbIp != null ? pbIp.city : '',
+      region: allowIpInfo && pbIp != null ? pbIp.region : '',
+      mapData: mapData,
+    );
+    final delay = hopOutbound?.urlTestDelay ?? 0;
+
+    return MapRouteHop(
+      role: role,
+      stepIndex: stepIndex,
+      id: role == MapHopRole.exit ? 'exit_chain_${mode.name}' : 'relay_chain_${mode.name}_$stepIndex',
+      title: _chainModeDisplayName(mode, hopOutbound),
+      placeLabel: placeLabel,
+      countryCode: countryCode,
+      worldPos: worldPos,
+      accentColor: color,
+      ip: ip,
+      org: org,
+      delayMs: ConnectionConst.isValidDelay(delay) ? delay : null,
+      isEstimated: isEstimated,
+      isConnecting: isConnecting,
+      outbound: hopOutbound,
+      chainMode: mode,
+    );
+  }
+
+  MapRouteHop buildServerHop({
+    required OutboundInfo ob,
+    required MapHopRole role,
+    required int stepIndex,
+    required Offset fallbackPos,
+    required Color color,
+    String? prefixGroup,
+  }) {
+    final pbIp = allowIpInfo ? ob.ipinfo : null;
+    final code = resolveOutboundCountryCode(ob, allowIpInfo: allowIpInfo);
+    final pos = resolveOutboundWorldPosOrNull(ob, mapData: mapData, allowIpInfo: allowIpInfo) ?? fallbackPos;
+    final placeLabel = formatPlaceLabel(
+      countryCode: code,
+      langCode: langCode,
+      city: allowIpInfo && pbIp != null ? pbIp.city : '',
+      region: allowIpInfo && pbIp != null ? pbIp.region : '',
+      mapData: mapData,
+    );
+    final rawName = ob.tag.isNotEmpty ? displayOutboundNodeName(ob) : '';
+    final title = prefixGroup != null && prefixGroup.isNotEmpty && rawName.isNotEmpty
+        ? '$prefixGroup · $rawName'
+        : (rawName.isNotEmpty ? rawName : placeLabel);
+    final delay = ob.urlTestDelay;
+    return MapRouteHop(
+      role: role,
+      stepIndex: stepIndex,
+      id: role == MapHopRole.exit ? 'exit_server' : 'relay_server_${stepIndex}_${ob.tag}',
+      title: title,
+      placeLabel: placeLabel,
+      countryCode: code,
+      worldPos: pos,
+      accentColor: color,
+      ip: allowIpInfo && pbIp != null ? pbIp.ip : '',
+      org: allowIpInfo && pbIp != null ? pbIp.org : '',
+      delayMs: ConnectionConst.isValidDelay(delay) ? delay : null,
+      isEstimated: !(allowIpInfo && pbIp != null && (pbIp.latitude.abs() > 0.01 || pbIp.longitude.abs() > 0.01)),
+      isConnecting: ob.status != Status.READY && ob.status != Status.FAILED && delay == 0,
+      outbound: ob,
+    );
+  }
+
+  // 2. Build the ordered proxy hops (steps 1..N) first so we know active exit country for origin fallback.
+  final proxyHops = <MapRouteHop>[];
+  var nextStep = 1;
+
+  if (chainStatus == ChainStatus.unblocker) {
+    // Origin -> Unblocker (WARP/Psiphon/Profile) -> [...detours] -> Server (Exit)
+    proxyHops.add(
+      buildChainHop(
+        role: MapHopRole.relay,
+        stepIndex: nextStep++,
+        mode: unblockerMode,
+        psiphonRegion: unblockerPsiphonRegion,
+        fallbackPos: fallbackExitWorld,
+        color: chainColor ?? relayColor,
+      ),
+    );
+    for (var i = 0; i < serverChain.length; i++) {
+      final ob = serverChain[i];
+      final isExit = i == serverChain.length - 1;
+      proxyHops.add(
+        buildServerHop(
+          ob: ob,
+          role: isExit ? MapHopRole.exit : MapHopRole.relay,
+          stepIndex: nextStep++,
+          fallbackPos: fallbackExitWorld,
+          color: isExit ? successColor : relayColor,
+          prefixGroup: isExit ? groupLabel : null,
+        ),
+      );
+    }
+  } else if (chainStatus == ChainStatus.extraSecurity) {
+    // Origin -> [...detours, Server] -> Extra Security (WARP/Psiphon/Profile, Exit)
+    for (var i = 0; i < serverChain.length; i++) {
+      final ob = serverChain[i];
+      final isPrimaryServer = i == serverChain.length - 1;
+      proxyHops.add(
+        buildServerHop(
+          ob: ob,
+          role: MapHopRole.relay,
+          stepIndex: nextStep++,
+          fallbackPos: fallbackExitWorld,
+          color: isPrimaryServer ? (chainColor ?? relayColor) : relayColor,
+          prefixGroup: isPrimaryServer ? groupLabel : null,
+        ),
+      );
+    }
+    final lastRelayPos = proxyHops.isNotEmpty ? proxyHops.last.worldPos : fallbackExitWorld;
+    proxyHops.add(
+      buildChainHop(
+        role: MapHopRole.exit,
+        stepIndex: nextStep++,
+        mode: extraSecMode,
+        psiphonRegion: extraSecPsiphonRegion,
+        fallbackPos: lastRelayPos,
+        color: successColor,
+      ),
+    );
+  } else {
+    // ChainStatus.off: Origin -> [...detours] -> Server (Exit)
+    for (var i = 0; i < serverChain.length; i++) {
+      final ob = serverChain[i];
+      final isExit = i == serverChain.length - 1;
+      proxyHops.add(
+        buildServerHop(
+          ob: ob,
+          role: isExit ? MapHopRole.exit : MapHopRole.relay,
+          stepIndex: nextStep++,
+          fallbackPos: fallbackExitWorld,
+          color: isExit ? successColor : relayColor,
+          prefixGroup: isExit ? groupLabel : null,
+        ),
+      );
+    }
+  }
+
+  final exitCode = proxyHops.isNotEmpty ? proxyHops.last.countryCode : '';
+
+  // 3. Resolve Origin (step 0): prefer real direct GeoIP when allowIpInfo is true, else region/locale fallback.
+  MapRouteHop? originHop;
+  if (allowIpInfo && originGeo != null) {
+    final pos = originGeo.hasCoordinates
+        ? latLonToWorldPoint(originGeo.latitude!, originGeo.longitude!)
+        : resolveCountryWorldPos(originGeo.countryCode, mapData: mapData);
+    if (pos != null) {
+      final place = formatPlaceLabel(
+        countryCode: originGeo.countryCode,
+        langCode: langCode,
+        city: originGeo.city,
+        region: originGeo.region,
+        mapData: mapData,
+      );
+      originHop = MapRouteHop(
+        role: MapHopRole.origin,
+        stepIndex: 0,
+        id: 'origin',
+        title: place.isNotEmpty ? place : originGeo.countryCode,
+        placeLabel: place,
+        countryCode: originGeo.countryCode,
+        worldPos: pos,
+        accentColor: primaryColor,
+        ip: originGeo.ip,
+        org: originGeo.org,
+      );
+    }
+  }
+  if (originHop == null) {
+    final fallbackCode = resolveFallbackOriginCountryCode(
+      region: userRegion,
+      localeCountryCode: localeCountryCode,
+    );
+    final fallbackPos = resolveOriginWorldPos(
+          region: userRegion,
+          localeCountryCode: localeCountryCode,
+          activeExitCountryCode: exitCode,
+        ) ??
+        resolveCountryWorldPos(fallbackCode, mapData: mapData);
+    if (fallbackPos != null && fallbackCode.isNotEmpty) {
+      final place = formatPlaceLabel(
+        countryCode: fallbackCode,
+        langCode: langCode,
+        mapData: mapData,
+      );
+      originHop = MapRouteHop(
+        role: MapHopRole.origin,
+        stepIndex: 0,
+        id: 'origin',
+        title: place.isNotEmpty ? place : fallbackCode,
+        placeLabel: place,
+        countryCode: fallbackCode,
+        worldPos: fallbackPos,
+        accentColor: primaryColor,
+        isEstimated: true,
+      );
+    }
+  }
+
+  if (originHop != null) {
+    hops.add(originHop);
+  }
+  hops.addAll(proxyHops);
+  return hops;
 }
 
 /// Localized country name for [code] using cached Natural Earth vector labels when available,

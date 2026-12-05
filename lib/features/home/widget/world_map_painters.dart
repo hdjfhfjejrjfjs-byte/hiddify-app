@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
 
 class VectorWorldStagePainter extends CustomPainter {
@@ -12,14 +13,11 @@ class VectorWorldStagePainter extends CustomPainter {
     required this.isConnected,
     required this.activeCountryCode,
     required this.subscriptionCodes,
-    required this.targetWorld,
+    required this.routeHops,
     required this.routePhase,
     required this.routeAlpha,
     required this.primaryColor,
     required this.successColor,
-    this.originWorld,
-    this.relayWorld,
-    this.chainColor,
   });
 
   final WorldVectorMapData? mapData;
@@ -29,14 +27,11 @@ class VectorWorldStagePainter extends CustomPainter {
   final bool isConnected;
   final String activeCountryCode;
   final Set<String> subscriptionCodes;
-  final Offset? originWorld;
-  final Offset? relayWorld;
-  final Offset targetWorld;
+  final List<MapRouteHop> routeHops;
   final double routePhase;
   final double routeAlpha;
   final Color primaryColor;
   final Color successColor;
-  final Color? chainColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -78,9 +73,16 @@ class VectorWorldStagePainter extends CustomPainter {
           ..color = borderColor,
       );
 
+      final routeCountryCodes = <String>{
+        if (isConnected && activeCountryCode.isNotEmpty) activeCountryCode,
+        if (routeAlpha > 0.05)
+          for (final hop in routeHops)
+            if (hop.countryCode.isNotEmpty) hop.countryCode,
+      };
+
       // 3. Subtle tint on all countries available in the user's subscription
       for (final code in subscriptionCodes) {
-        if (code == activeCountryCode) continue;
+        if (routeCountryCodes.contains(code)) continue;
         final cPath = data.countryPaths[code];
         if (cPath == null) continue;
         canvas.drawPath(
@@ -96,7 +98,46 @@ class VectorWorldStagePainter extends CustomPainter {
         );
       }
 
-      // 4. Luminous highlight on the currently connected country's territory
+      // 4. Origin & Intermediate Relay country territory highlights
+      if (routeAlpha > 0.05) {
+        final paintedCountries = <String>{
+          if (activeCountryCode.isNotEmpty) activeCountryCode,
+        };
+        for (final hop in routeHops) {
+          if (hop.role == MapHopRole.exit) continue;
+          final code = hop.countryCode;
+          if (code.isEmpty || paintedCountries.contains(code)) continue;
+          final cPath = data.countryPaths[code];
+          if (cPath == null) continue;
+          paintedCountries.add(code);
+          final color = hop.accentColor;
+          final isRelay = hop.role == MapHopRole.relay;
+          if (isRelay) {
+            canvas.drawPath(
+              cPath,
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 3.5 * inv
+                ..maskFilter = MaskFilter.blur(BlurStyle.normal, 2.5 * inv)
+                ..color = color.withValues(alpha: 0.28 * routeAlpha),
+            );
+          }
+          canvas.drawPath(
+            cPath,
+            Paint()..color = color.withValues(alpha: (isRelay ? (isDark ? 0.24 : 0.20) : (isDark ? 0.18 : 0.15)) * routeAlpha),
+          );
+          canvas.drawPath(
+            cPath,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = (isRelay ? 1.35 : 1.15) * inv
+              ..strokeJoin = StrokeJoin.round
+              ..color = color.withValues(alpha: (isRelay ? 0.88 : 0.72) * routeAlpha),
+          );
+        }
+      }
+
+      // 5. Luminous highlight on the final exit country's territory
       if (isConnected && activeCountryCode.isNotEmpty) {
         final activePath = data.countryPaths[activeCountryCode];
         if (activePath != null) {
@@ -124,44 +165,47 @@ class VectorWorldStagePainter extends CustomPainter {
       }
     }
 
-    // 5. Flowing curved route arc(s)
-    if (routeAlpha > 0.05) {
-      final p1 = originWorld;
-      final p2 = targetWorld;
-      if (p1 != null) {
-        final dist = (p2 - p1).distance;
-        if (dist >= 4) {
-          canvas.drawCircle(
-            p1,
-            3.2 * inv,
-            Paint()..color = primaryColor.withValues(alpha: 0.80 * routeAlpha),
-          );
-          if (chainColor != null) {
-            final mid = relayWorld != null && (relayWorld! - p2).distance > 12.0
-                ? relayWorld!
-                : Offset(
-                    (p1.dx + p2.dx) * 0.5 + (p2.dy - p1.dy) * 0.12,
-                    math.min(p1.dy, p2.dy) - math.max(22.0, dist * 0.15),
-                  );
-            _drawFlowingQuad(canvas, p1, mid, chainColor!, routePhase, routeAlpha, inv);
-            _drawFlowingQuad(canvas, mid, p2, successColor, routePhase, routeAlpha, inv);
-            canvas.drawCircle(mid, 3.8 * inv, Paint()..color = chainColor!.withValues(alpha: routeAlpha));
-          } else {
-            _drawFlowingQuad(
-              canvas,
-              p1,
-              p2,
-              successColor,
-              routePhase,
-              routeAlpha,
-              inv,
-              baseStartColor: primaryColor,
-            );
-          }
-        }
-      } else if (chainColor != null && relayWorld != null && (p2 - relayWorld!).distance >= 4) {
-        _drawFlowingQuad(canvas, relayWorld!, p2, successColor, routePhase, routeAlpha, inv, baseStartColor: chainColor);
-        canvas.drawCircle(relayWorld!, 3.8 * inv, Paint()..color = chainColor!.withValues(alpha: routeAlpha));
+    // 6. Flowing multi-hop route arcs (Origin -> Hop 1 -> Hop 2 -> ... -> Exit)
+    if (routeAlpha > 0.05 && routeHops.isNotEmpty) {
+      for (var i = 0; i + 1 < routeHops.length; i++) {
+        final from = routeHops[i];
+        final to = routeHops[i + 1];
+        if ((to.worldPos - from.worldPos).distance < 4.0) continue;
+        _drawFlowingQuad(
+          canvas,
+          from.worldPos,
+          to.worldPos,
+          to.accentColor,
+          routePhase,
+          routeAlpha,
+          inv,
+          baseStartColor: from.accentColor,
+          segmentIndex: i,
+        );
+      }
+
+      // Anchor node dots at origin & relay coordinates (exit has its screen-space SonarRingsPainter).
+      for (final hop in routeHops) {
+        if (hop.role == MapHopRole.exit) continue;
+        final pos = hop.worldPos;
+        final color = hop.accentColor;
+        final outerR = (hop.role == MapHopRole.origin ? 5.6 : 6.0) * inv;
+        final coreR = (hop.role == MapHopRole.origin ? 3.4 : 3.8) * inv;
+        canvas.drawCircle(
+          pos,
+          outerR + 2.5 * inv,
+          Paint()..color = color.withValues(alpha: 0.22 * routeAlpha),
+        );
+        canvas.drawCircle(
+          pos,
+          outerR,
+          Paint()..color = Colors.white.withValues(alpha: 0.92 * routeAlpha),
+        );
+        canvas.drawCircle(
+          pos,
+          coreR,
+          Paint()..color = color.withValues(alpha: 0.98 * routeAlpha),
+        );
       }
     }
   }
@@ -175,9 +219,11 @@ class VectorWorldStagePainter extends CustomPainter {
     double alpha,
     double inv, {
     Color? baseStartColor,
+    int segmentIndex = 0,
   }) {
     final segDist = (b - a).distance;
     if (segDist < 2) return;
+    final startColor = baseStartColor ?? activeColor;
     final ctrl = Offset(
       (a.dx + b.dx) * 0.5,
       math.min(a.dy, b.dy) - math.max(18.0 * inv, segDist * 0.21),
@@ -188,19 +234,19 @@ class VectorWorldStagePainter extends CustomPainter {
 
     final basePaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6 * inv
+      ..strokeWidth = 1.7 * inv
       ..strokeCap = StrokeCap.round
       ..shader = LinearGradient(
         colors: [
-          (baseStartColor ?? activeColor).withValues(alpha: 0.22 * alpha),
-          activeColor.withValues(alpha: 0.78 * alpha),
+          startColor.withValues(alpha: 0.30 * alpha),
+          activeColor.withValues(alpha: 0.82 * alpha),
         ],
       ).createShader(Rect.fromPoints(a, b));
     canvas.drawPath(path, basePaint);
 
     final dashPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0 * inv
+      ..strokeWidth = 2.1 * inv
       ..strokeCap = StrokeCap.round
       ..color = activeColor.withValues(alpha: 0.92 * alpha);
 
@@ -217,6 +263,23 @@ class VectorWorldStagePainter extends CustomPainter {
         }
         start += step;
       }
+
+      // Traveling directional beacon pulse along the arc to show traffic flow direction.
+      final pulseT = (t + segmentIndex * 0.33) % 1.0;
+      final tangent = metric.getTangentForOffset(metric.length * pulseT);
+      if (tangent != null) {
+        final pulseColor = Color.lerp(startColor, activeColor, pulseT) ?? activeColor;
+        canvas.drawCircle(
+          tangent.position,
+          4.2 * inv,
+          Paint()..color = pulseColor.withValues(alpha: 0.34 * alpha),
+        );
+        canvas.drawCircle(
+          tangent.position,
+          2.2 * inv,
+          Paint()..color = Colors.white.withValues(alpha: 0.95 * alpha),
+        );
+      }
     }
   }
 
@@ -229,12 +292,23 @@ class VectorWorldStagePainter extends CustomPainter {
       old.isConnected != isConnected ||
       old.activeCountryCode != activeCountryCode ||
       old.subscriptionCodes != subscriptionCodes ||
-      old.originWorld != originWorld ||
-      old.targetWorld != targetWorld ||
-      old.relayWorld != relayWorld ||
       old.routePhase != routePhase ||
       old.routeAlpha != routeAlpha ||
-      old.chainColor != chainColor;
+      !_sameRouteGeometry(old.routeHops, routeHops);
+
+  static bool _sameRouteGeometry(List<MapRouteHop> a, List<MapRouteHop> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].worldPos != b[i].worldPos ||
+          a[i].countryCode != b[i].countryCode ||
+          a[i].role != b[i].role ||
+          a[i].accentColor != b[i].accentColor) {
+        return false;
+      }
+    }
+    return true;
+  }
 }
 
 class VectorMapLabelsPainter extends CustomPainter {
@@ -247,7 +321,8 @@ class VectorMapLabelsPainter extends CustomPainter {
     required this.ty,
     required this.isDark,
     required this.activeCountryCode,
-    this.avoidPinCenter,
+    this.highlightedCountryCodes = const {},
+    this.avoidPinCenters = const [],
   });
 
   final WorldVectorMapData mapData;
@@ -258,7 +333,8 @@ class VectorMapLabelsPainter extends CustomPainter {
   final double ty;
   final bool isDark;
   final String activeCountryCode;
-  final Offset? avoidPinCenter;
+  final Set<String> highlightedCountryCodes;
+  final List<Offset> avoidPinCenters;
 
   static const Set<String> _rtlLangs = {'ar', 'fa', 'he', 'ur'};
 
@@ -266,8 +342,8 @@ class VectorMapLabelsPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final textDir = _rtlLangs.contains(langCode) ? TextDirection.rtl : TextDirection.ltr;
     final placed = <Rect>[
-      if (avoidPinCenter != null)
-        Rect.fromCenter(center: avoidPinCenter! + const Offset(0, 26), width: 220, height: 84),
+      for (final center in avoidPinCenters)
+        Rect.fromCenter(center: center + const Offset(0, 22), width: 200, height: 76),
     ];
 
     final maxCountryRank = zoom < 1.5
@@ -287,7 +363,8 @@ class VectorMapLabelsPainter extends CustomPainter {
 
     // 1. Country names
     for (final c in mapData.countries) {
-      if (c.rank > maxCountryRank && c.iso2 != activeCountryCode) continue;
+      final isHighlighted = c.iso2 == activeCountryCode || highlightedCountryCodes.contains(c.iso2);
+      if (c.rank > maxCountryRank && !isHighlighted) continue;
       final sx = tx + scale * c.worldPos.dx;
       final sy = ty + scale * c.worldPos.dy;
       if (sx < 24 || sx > size.width - 24 || sy < 18 || sy > size.height - 18) continue;
@@ -302,7 +379,7 @@ class VectorMapLabelsPainter extends CustomPainter {
           text: label,
           style: TextStyle(
             fontSize: fontSize,
-            fontWeight: c.iso2 == activeCountryCode ? FontWeight.w700 : FontWeight.w600,
+            fontWeight: isHighlighted ? FontWeight.w700 : FontWeight.w600,
             letterSpacing: 0.4,
             color: countryColor,
             shadows: [Shadow(color: haloColor, blurRadius: 4)],
@@ -335,7 +412,8 @@ class VectorMapLabelsPainter extends CustomPainter {
         ..color = isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569);
 
       for (final city in mapData.cities) {
-        final effectiveTier = city.iso2 == activeCountryCode ? city.tier - 1 : city.tier;
+        final isHighlighted = city.iso2 == activeCountryCode || highlightedCountryCodes.contains(city.iso2);
+        final effectiveTier = isHighlighted ? city.tier - 1 : city.tier;
         if (effectiveTier > maxCityTier) continue;
 
         final sx = tx + scale * city.worldPos.dx;
@@ -382,7 +460,16 @@ class VectorMapLabelsPainter extends CustomPainter {
       old.ty != ty ||
       old.isDark != isDark ||
       old.activeCountryCode != activeCountryCode ||
-      old.avoidPinCenter != avoidPinCenter;
+      old.highlightedCountryCodes != highlightedCountryCodes ||
+      old.avoidPinCenters.length != avoidPinCenters.length ||
+      !_sameOffsets(old.avoidPinCenters, avoidPinCenters);
+
+  static bool _sameOffsets(List<Offset> a, List<Offset> b) {
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 }
 
 class SonarRingsPainter extends CustomPainter {

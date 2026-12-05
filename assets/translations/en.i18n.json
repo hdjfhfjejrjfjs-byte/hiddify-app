@@ -103,7 +103,14 @@
   "pages": {
     "home": {
       "title": "Home",
-      "quickSettings": "Quick settings"
+      "quickSettings": "Quick settings",
+      "map": {
+        "origin": "Origin",
+        "estimated": "Est.",
+        "hop": "Hop ${n}",
+        "exit": "Exit",
+        "fitRoute": "Fit route"
+      }
     },
     "proxies": {
       "title": "Proxies",
@@ -754,6 +761,64 @@
         "lanSharingPort": "Sharing port",
         "otherPorts": "Other ports",
         "closedInVpnLocal": "closed in VPN mode"
+      },
+      "firewall": {
+        "title": "Firewall",
+        "subtitle": "KillSwitch & leak protection",
+        "statusActive": "KillSwitch active",
+        "statusLockdown": "Strict lockdown active (internet blocked while disconnected)",
+        "statusStandby": "Armed — activates automatically on connect",
+        "statusNeStandby": "Armed — tunnel route enforcement ready on connect",
+        "statusRequiresTunHint": "Host KillSwitch activates only in VPN (TUN) mode so System Proxy / Proxy traffic is never cut off",
+        "statusAndroidLockdownHint": "Enable 'Block connections without VPN' in Android system VPN settings to enforce disconnected lockdown",
+        "statusOff": "Disabled",
+        "backendLabel": "Engine: $backend",
+        "rulesCount": "$n rules loaded",
+        "leftoverRecovered": "Cleaned up leftover firewall rules from a previous session",
+        "privilegeNeeded": "Administrator privileges are required to enforce host firewall rules",
+        "elevateAction": "Grant permission",
+        "inspectRules": "Preview rules",
+        "emergencyReset": "Emergency restore network",
+        "emergencyResetDone": "Firewall rules cleared and network restored",
+        "openSystemVpnSettings": "Open system VPN Always-on settings",
+        "modeSection": "KillSwitch mode",
+        "modes": {
+          "off": "Off",
+          "offDesc": "Do not block non-VPN traffic when tunnel drops",
+          "soft": "Soft KillSwitch",
+          "softDesc": "Blocks leaks while connecting, connected, or after unexpected drops; turns off when you disconnect",
+          "strict": "Strict KillSwitch (Always-On)",
+          "strictDesc": "Blocks all non-VPN traffic at all times, even while disconnected"
+        },
+        "shortModes": {
+          "off": "Off",
+          "soft": "Soft",
+          "strict": "Strict"
+        },
+        "strictConfirmTitle": "Enable Strict KillSwitch?",
+        "strictConfirmMsg": "Strict mode blocks all internet traffic whenever VPN is disconnected. Only local loopback, DHCP, optional LAN, and VPN server endpoints will be reachable until you connect or turn Strict mode off.",
+        "protectionSection": "Leak protection",
+        "allowLan": "Allow local network (LAN)",
+        "allowLanHint": "Keep printers, AirDrop, local NAS, and RFC1918 LAN devices reachable",
+        "blockIpv6": "Block IPv6 leaks",
+        "blockIpv6Hint": "Drop untunneled IPv6 packets to prevent dual-stack leaks",
+        "dnsLeakProtection": "DNS leak protection",
+        "dnsLeakProtectionHint": "Block untunneled port 53/853 queries (including LAN router DNS)",
+        "exceptionsSection": "Exceptions & custom rules",
+        "allowedCidrs": "Bypass IP / CIDR",
+        "allowedCidrsHint": "Destinations allowed outside the VPN tunnel",
+        "allowedDns": "Allowed DNS servers",
+        "allowedDnsHint": "Extra DNS server IPs permitted through the DNS filter",
+        "blockedCidrs": "Blocked IP / CIDR",
+        "blockedCidrsHint": "Destinations always rejected by the firewall",
+        "autoEndpoints": "Auto-allowed tunnel endpoints",
+        "addEntry": "Add",
+        "inputIpCidrHint": "e.g. 203.0.113.10 or 192.168.50.0/24",
+        "inputDnsIpHint": "e.g. 1.1.1.1 or 9.9.9.9",
+        "invalidIpCidr": "Enter a valid IPv4/IPv6 address or CIDR (prefixes shorter than /4 such as 0.0.0.0/0 are not allowed)",
+        "noneConfigured": "None configured",
+        "lockdownBanner": "Strict KillSwitch is blocking internet while disconnected",
+        "unlockAction": "Disable"
       },
       "tlsTricks": {
         "title": "TLS tricks",
