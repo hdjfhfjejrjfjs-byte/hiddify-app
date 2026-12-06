@@ -141,7 +141,19 @@
           "errorClashApiDisabled": "高级设置中未启用 Clash API",
           "errorUnauthorized": "请重新连接以授权查看实时连接",
           "errorUnreachable": "无法获取实时连接数据",
-          "unknownRegion": "未知地区"
+          "unknownRegion": "未知地区",
+          "searchHint": "搜索域名、IP、进程、PID 或规则…",
+          "destination": "目标",
+          "process": "进程",
+          "source": "来源",
+          "rule": "规则",
+          "duration": "时长",
+          "traffic": "流量",
+          "fakeIp": "FakeIP",
+          "copy": "复制",
+          "copied": "已复制",
+          "closeConnection": "断开连接",
+          "closeFailed": "无法断开该连接"
         }
       }
     },

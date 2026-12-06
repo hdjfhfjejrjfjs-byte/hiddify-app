@@ -37,6 +37,7 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
   Timer? _pollTimer;
   Timer? _settleTimer;
   bool _inFlight = false;
+  bool _pendingRefresh = false;
   bool _hasListeners = true;
   int _consecutiveFailures = 0;
   bool _unauthorizedLatched = false;
@@ -120,8 +121,9 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
       _syncPolling(triggerImmediate: true);
     });
 
-    // Keep fetcher alive for the notifier's lifetime so keep-alive HttpClient is reused.
+    // Keep fetcher & closer alive for the notifier's lifetime so keep-alive HttpClient is reused.
     ref.watch(clashConnectionsFetcherProvider);
+    ref.watch(clashConnectionCloserProvider);
 
     // Initialize current connection phase.
     _phase = _phaseOf(ref.read(connectionNotifierProvider).value);
@@ -240,8 +242,16 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
 
   /// Fetches a fresh `/connections` snapshot once. Works even when dynamic refresh is OFF
   /// so the user can manually inspect an up-to-date snapshot on demand.
-  Future<void> refreshNow() async {
-    if (!ref.mounted || _inFlight) return;
+  ///
+  /// When [queueIfInFlight] is true (e.g., right after closing a connection), a concurrent
+  /// call schedules one trailing refresh once the in-flight poll finishes so the closed row
+  /// disappears reliably.
+  Future<void> refreshNow({bool queueIfInFlight = false}) async {
+    if (!ref.mounted) return;
+    if (_inFlight) {
+      if (queueIfInFlight) _pendingRefresh = true;
+      return;
+    }
     if (_phase != _ConnPhase.connected) return;
 
     if (!ref.read(ConfigOptions.enableClashApi)) {
@@ -293,7 +303,33 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
       );
     } finally {
       _inFlight = false;
+      if (_pendingRefresh) {
+        _pendingRefresh = false;
+        if (ref.mounted && _phase == _ConnPhase.connected) {
+          unawaited(refreshNow());
+        }
+      }
     }
+  }
+
+  /// Closes a single active connection via Clash API `DELETE /connections/{id}` and triggers
+  /// an immediate snapshot refresh (coalesced if a poll is already in flight).
+  Future<bool> closeConnection(String connectionId) async {
+    if (!ref.mounted || _phase != _ConnPhase.connected) return false;
+    if (!ref.read(ConfigOptions.enableClashApi)) return false;
+
+    final port = ref.read(ConfigOptions.clashApiPort);
+    final secret = ref.read(ConfigOptions.clashApiSecret);
+    final closer = ref.read(clashConnectionCloserProvider);
+
+    final closed = await closer(port: port, secret: secret, connectionId: connectionId);
+    if (!ref.mounted) return closed;
+    if (closed) {
+      _prevTraffic.remove(connectionId);
+      _lastSpeeds.remove(connectionId);
+      await refreshNow(queueIfInFlight: true);
+    }
+    return closed;
   }
 
   void _applyResponse(

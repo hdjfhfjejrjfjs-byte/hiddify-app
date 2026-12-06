@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/locale_preferences.dart';
 import 'package:hiddify/core/localization/translations.dart';
@@ -542,12 +543,19 @@ class LiveConnectionsSheet extends ConsumerStatefulWidget {
 }
 
 class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
   LiveRouteKind? _routeFilter;
   String? _destinationCountryFilter;
   String? _destinationCityFilter;
   String? _destinationLabelFilter;
   bool _showConnectionsTab = false;
   bool _showIntervalBar = false;
+  String? _expandedConnId;
+  String? _copiedConnId;
+  Timer? _copyResetTimer;
+  final Set<String> _closingIds = {};
+  bool _closeFailedBanner = false;
 
   @override
   void initState() {
@@ -561,6 +569,49 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
           ? (hub.countryCode.isNotEmpty ? '${hub.city} · ${hub.countryCode}' : hub.city)
           : hub.countryCode;
       _showConnectionsTab = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    _copyResetTimer?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _copyTarget(LiveConnectionEntry conn) {
+    final text = conn.displayTarget;
+    if (text.isEmpty) return;
+    unawaited(Clipboard.setData(ClipboardData(text: text)).catchError((_) {}));
+    _copyResetTimer?.cancel();
+    setState(() => _copiedConnId = conn.id);
+    _copyResetTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted && _copiedConnId == conn.id) {
+        setState(() => _copiedConnId = null);
+      }
+    });
+  }
+
+  Future<void> _closeConnection(String connId) async {
+    if (_closingIds.contains(connId)) return;
+    setState(() {
+      _closingIds.add(connId);
+      _closeFailedBanner = false;
+    });
+    try {
+      final ok = await ref.read(liveConnectionsNotifierProvider.notifier).closeConnection(connId);
+      if (!mounted) return;
+      if (ok) {
+        if (_expandedConnId == connId) {
+          setState(() => _expandedConnId = null);
+        }
+      } else {
+        setState(() => _closeFailedBanner = true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _closingIds.remove(connId));
+      }
     }
   }
 
@@ -584,6 +635,7 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
       return true;
     }).toList(growable: false);
 
+    final query = _searchQuery.trim().toLowerCase();
     final filteredConnections = snapshot.connections.where((c) {
       if (_routeFilter != null && c.routeKind != _routeFilter) return false;
       if (_destinationCountryFilter != null && c.countryCode != _destinationCountryFilter) return false;
@@ -591,6 +643,22 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
           _destinationCityFilter!.isNotEmpty &&
           c.city.toLowerCase() != _destinationCityFilter!.toLowerCase()) {
         return false;
+      }
+      if (query.isNotEmpty) {
+        final haystack = <String>[
+          c.host,
+          c.destinationIp,
+          '${c.destinationPort}',
+          c.processName,
+          c.processPath,
+          if (c.processId != null) '${c.processId}',
+          if (c.uid != null) 'uid ${c.uid}',
+          c.rule,
+          c.outboundTag,
+          c.org,
+          c.sourceIp,
+        ].join(' ').toLowerCase();
+        if (!haystack.contains(query)) return false;
       }
       return true;
     }).toList(growable: false);
@@ -612,12 +680,16 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
           LiveConnectionsError.unreachable => liveStrings.errorUnreachable,
         };
 
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+
     return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.68),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+      child: Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.72),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
             // Header row: Title + count + inline play/pause + refresh + interval chip
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 12, 8),
@@ -829,17 +901,88 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                 ),
               ),
 
+            // Inline close-connection failure banner (always visible inside modal sheet)
+            if (_closeFailedBanner)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: semantic.danger.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: semantic.danger.withValues(alpha: 0.35)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.warning_amber_rounded, size: 16, color: semantic.danger),
+                      const Gap(6),
+                      Expanded(
+                        child: Text(
+                          liveStrings.closeFailed,
+                          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurface),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                        icon: const Icon(Icons.close_rounded, size: 16),
+                        onPressed: () => setState(() => _closeFailedBanner = false),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+            // Compact Connections search bar (kept outside Expanded list so keyboard focus never drops)
+            if (_showConnectionsTab)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+                child: TextField(
+                  key: const ValueKey('live_connections_search_field'),
+                  controller: _searchController,
+                  onChanged: (v) => setState(() => _searchQuery = v),
+                  textInputAction: TextInputAction.search,
+                  style: theme.textTheme.bodyMedium,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    hintText: liveStrings.searchHint,
+                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                    prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            key: const ValueKey('live_connections_search_clear_btn'),
+                            icon: const Icon(Icons.close_rounded, size: 16),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          )
+                        : null,
+                    suffixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                    filled: true,
+                    fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+
             const Gap(6),
             const Divider(height: 1),
 
             // Content body
             Expanded(
               child: _showConnectionsTab
-                  ? _buildConnectionsList(context, filteredConnections, t, semantic)
+                  ? _buildConnectionsList(context, filteredConnections, t, semantic, placeNameFor)
                   : _buildHubsList(context, filteredHubs, t, semantic, placeNameFor),
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -964,6 +1107,7 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
     List<LiveConnectionEntry> connections,
     Translations t,
     AppSemanticColors semantic,
+    String Function(String cc, String city) placeNameFor,
   ) {
     final liveStrings = t.pages.home.map.live;
     final theme = Theme.of(context);
@@ -976,12 +1120,17 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
       );
     }
 
+    final now = DateTime.now().toUtc();
+
     return ListView.separated(
       padding: const EdgeInsets.symmetric(vertical: 6),
       itemCount: connections.length,
       separatorBuilder: (_, _) => const Divider(height: 1, indent: 16),
       itemBuilder: (context, index) {
         final conn = connections[index];
+        final isExpanded = _expandedConnId == conn.id;
+        final isCopied = _copiedConnId == conn.id;
+        final isClosing = _closingIds.contains(conn.id);
         final routeColor = switch (conn.routeKind) {
           LiveRouteKind.proxy => semantic.success,
           LiveRouteKind.direct => semantic.info,
@@ -990,66 +1139,387 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
         final chainStr = conn.cleanChains.isNotEmpty
             ? conn.cleanChains.reversed.join(' → ')
             : conn.outboundTag;
+        final processLabel = conn.processLabel;
 
-        return ListTile(
-          dense: true,
-          title: Row(
-            children: [
-              if (conn.countryCode.length == 2) ...[
-                IPCountryFlag(countryCode: conn.countryCode),
-                const Gap(6),
-              ],
-              Expanded(
-                child: Text(
-                  conn.displayTarget,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                ),
+        final geoPlace = (conn.countryCode.isNotEmpty || conn.city.isNotEmpty)
+            ? placeNameFor(conn.countryCode, conn.city)
+            : '';
+        final targetMetaParts = <String>[
+          if (conn.destinationEndpoint.isNotEmpty && conn.destinationEndpoint != conn.displayTarget)
+            conn.destinationEndpoint,
+          if (geoPlace.isNotEmpty) geoPlace,
+          if (conn.org.isNotEmpty) conn.org,
+        ];
+        final sourceParts = <String>[
+          if (conn.inboundType.isNotEmpty) conn.inboundType,
+          if (conn.sourceEndpoint.isNotEmpty) conn.sourceEndpoint,
+        ];
+
+        return Column(
+          key: ValueKey('live_conn_row_${conn.id}'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              dense: true,
+              onTap: () => setState(() {
+                _expandedConnId = isExpanded ? null : conn.id;
+              }),
+              title: Row(
+                children: [
+                  if (conn.countryCode.length == 2) ...[
+                    IPCountryFlag(countryCode: conn.countryCode),
+                    const Gap(6),
+                  ],
+                  Expanded(
+                    child: Text(
+                      conn.displayTarget,
+                      textDirection: TextDirection.ltr,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  if (conn.network.isNotEmpty) ...[
+                    const Gap(6),
+                    Text(
+                      conn.network.toUpperCase(),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              if (conn.network.isNotEmpty) ...[
-                const Gap(6),
-                Text(
-                  conn.network.toUpperCase(),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
+              subtitle: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      [
+                        if (processLabel.isNotEmpty) processLabel,
+                        if (chainStr.isNotEmpty) chainStr,
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(color: routeColor.withValues(alpha: 0.9)),
+                    ),
+                  ),
+                  if (conn.rule.isNotEmpty) ...[
+                    const Gap(6),
+                    Flexible(
+                      flex: 0,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 112),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerHighest.withValues(alpha: 0.7),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            conn.rule,
+                            textDirection: TextDirection.ltr,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        '↓ ${conn.downloadBps > 0 ? conn.downloadBps.speed() : conn.downloadBytes.size()}',
+                        textDirection: TextDirection.ltr,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: semantic.success,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      Text(
+                        '↑ ${conn.uploadBps > 0 ? conn.uploadBps.speed() : conn.uploadBytes.size()}',
+                        textDirection: TextDirection.ltr,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: semantic.info,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Gap(4),
+                  AnimatedRotation(
+                    turns: isExpanded ? 0.5 : 0.0,
+                    duration: const Duration(milliseconds: 180),
+                    child: Icon(
+                      Icons.expand_more_rounded,
+                      size: 18,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Inline high-signal detail card (persists cleanly across periodic snapshot refreshes)
+            if (isExpanded)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: Container(
+                  key: ValueKey('live_conn_detail_${conn.id}'),
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.55)),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // 1. Destination IP:Port + Geo/ASN + FakeIP badge
+                      if (targetMetaParts.isNotEmpty || conn.isFakeIp)
+                        _DetailRow(
+                          label: liveStrings.destination,
+                          value: targetMetaParts.isNotEmpty
+                              ? targetMetaParts.join(' · ')
+                              : conn.destinationEndpoint,
+                          ltrValue: true,
+                          badge: conn.isFakeIp ? liveStrings.fakeIp : null,
+                          badgeColor: semantic.warning,
+                        ),
+
+                      // 2. Process / PID / Path (omitted cleanly when unavailable on core/iOS)
+                      if (processLabel.isNotEmpty || conn.processPath.isNotEmpty)
+                        _DetailRow(
+                          label: liveStrings.process,
+                          value: processLabel.isNotEmpty ? processLabel : conn.processPath,
+                          secondaryValue: (conn.processPath.isNotEmpty && conn.processPath != processLabel)
+                              ? conn.processPath
+                              : null,
+                          ltrValue: true,
+                        ),
+
+                      // 3. Inbound & Source IP:Port
+                      if (sourceParts.isNotEmpty)
+                        _DetailRow(
+                          label: liveStrings.source,
+                          value: sourceParts.join(' · '),
+                          ltrValue: true,
+                        ),
+
+                      // 4. Matched Rule & Full Outbound Chain
+                      if (conn.rule.isNotEmpty)
+                        _DetailRow(
+                          label: liveStrings.rule,
+                          value: conn.rule,
+                          ltrValue: true,
+                        ),
+                      if (chainStr.isNotEmpty)
+                        _DetailRow(
+                          label: liveStrings.chain,
+                          value: chainStr,
+                          valueColor: routeColor,
+                        ),
+
+                      // 5. Duration & Cumulative Traffic
+                      _DetailRow(
+                        label: liveStrings.duration,
+                        value: formatConnectionDuration(conn.startedAt, now: now),
+                        ltrValue: true,
+                        tabular: true,
+                      ),
+                      _DetailRow(
+                        label: liveStrings.traffic,
+                        value: '↑ ${conn.uploadBytes.size()}  ·  ↓ ${conn.downloadBytes.size()}',
+                        ltrValue: true,
+                        tabular: true,
+                      ),
+
+                      const Gap(8),
+
+                      // 6. Compact inline actions: Copy target + Close connection
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton.icon(
+                            key: ValueKey('live_conn_copy_${conn.id}'),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              foregroundColor: isCopied ? semantic.success : null,
+                            ),
+                            onPressed: () => _copyTarget(conn),
+                            icon: Icon(
+                              isCopied ? Icons.check_rounded : Icons.copy_rounded,
+                              size: 15,
+                            ),
+                            label: Text(isCopied ? liveStrings.copied : liveStrings.copy),
+                          ),
+                          const Gap(8),
+                          FilledButton.tonalIcon(
+                            key: ValueKey('live_conn_close_${conn.id}'),
+                            style: FilledButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              backgroundColor: semantic.danger.withValues(alpha: 0.14),
+                              foregroundColor: semantic.danger,
+                            ),
+                            onPressed: isClosing ? null : () => unawaited(_closeConnection(conn.id)),
+                            icon: isClosing
+                                ? SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 1.8,
+                                      color: semantic.danger,
+                                    ),
+                                  )
+                                : const Icon(Icons.close_rounded, size: 15),
+                            label: Text(liveStrings.closeConnection),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ],
-          ),
-          subtitle: Text(
-            [
-              if (conn.processName.isNotEmpty) conn.processName,
-              if (chainStr.isNotEmpty) chainStr,
-            ].join(' · '),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall?.copyWith(color: routeColor.withValues(alpha: 0.9)),
-          ),
-          trailing: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '↓ ${conn.downloadBps > 0 ? conn.downloadBps.speed() : conn.downloadBytes.size()}',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: semantic.success,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
               ),
-              Text(
-                '↑ ${conn.uploadBps > 0 ? conn.uploadBps.speed() : conn.uploadBytes.size()}',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: semantic.info,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
+          ],
         );
       },
+    );
+  }
+}
+
+/// Formats elapsed connection duration compactly (`12s`, `04:32`, `1h 12m`), clamping negatives to `0s`.
+String formatConnectionDuration(DateTime startedAt, {DateTime? now}) {
+  final current = (now ?? DateTime.now()).toUtc();
+  final diff = current.difference(startedAt.toUtc());
+  final totalSec = diff.isNegative ? 0 : diff.inSeconds;
+  if (totalSec < 60) return '${totalSec}s';
+  final hours = totalSec ~/ 3600;
+  final mins = (totalSec % 3600) ~/ 60;
+  final secs = totalSec % 60;
+  if (hours > 0) {
+    return '${hours}h ${mins}m';
+  }
+  final mm = mins.toString().padLeft(2, '0');
+  final ss = secs.toString().padLeft(2, '0');
+  return '$mm:$ss';
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({
+    required this.label,
+    required this.value,
+    this.secondaryValue,
+    this.ltrValue = false,
+    this.tabular = false,
+    this.valueColor,
+    this.badge,
+    this.badgeColor,
+  });
+
+  final String label;
+  final String value;
+  final String? secondaryValue;
+  final bool ltrValue;
+  final bool tabular;
+  final Color? valueColor;
+  final String? badge;
+  final Color? badgeColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final valueStyle = theme.textTheme.bodySmall?.copyWith(
+      color: valueColor ?? scheme.onSurface,
+      fontWeight: FontWeight.w500,
+      fontFeatures: tabular ? const [FontFeature.tabularFigures()] : null,
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2.5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 72,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
+          const Gap(8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        value,
+                        textDirection: ltrValue ? TextDirection.ltr : null,
+                        softWrap: true,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: valueStyle,
+                      ),
+                    ),
+                    if (badge != null && badge!.isNotEmpty) ...[
+                      const Gap(6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: (badgeColor ?? scheme.primary).withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          badge!,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: badgeColor ?? scheme.primary,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                if (secondaryValue != null && secondaryValue!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Text(
+                      secondaryValue!,
+                      textDirection: TextDirection.ltr,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

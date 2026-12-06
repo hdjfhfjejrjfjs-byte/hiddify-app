@@ -29,6 +29,12 @@ typedef ClashConnectionsFetcher = Future<ClashFetchResult> Function({
   required String secret,
 });
 
+typedef ClashConnectionCloser = Future<bool> Function({
+  required int port,
+  required String secret,
+  required String connectionId,
+});
+
 /// Lightweight loopback HTTP client for `GET http://127.0.0.1:<port>/connections`.
 ///
 /// Uses a single reusable `DIRECT` keep-alive `HttpClient` so loopback requests never
@@ -108,12 +114,55 @@ class ClashConnectionsClient {
     }
   }
 
+  /// Closes a single active connection via `DELETE http://127.0.0.1:<port>/connections/<id>`.
+  /// Treats `200`, `204`, and `404` (already closed on core) as closed; returns `false` on
+  /// authorization failure, server error, or transport error.
+  Future<bool> closeConnection({
+    required int port,
+    required String secret,
+    required String connectionId,
+  }) async {
+    final trimmedId = connectionId.trim();
+    if (_closed || kIsWeb || port <= 0 || port > 65535 || trimmedId.isEmpty) {
+      return false;
+    }
+
+    final uri = Uri(
+      scheme: 'http',
+      host: '127.0.0.1',
+      port: port,
+      pathSegments: ['connections', trimmedId],
+    );
+
+    try {
+      final client = _ensureClient();
+      final req = await client.deleteUrl(uri).timeout(_kRequestTimeout);
+      if (secret.isNotEmpty) {
+        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $secret');
+      }
+      final res = await req.close().timeout(_kRequestTimeout);
+      await res.drain<void>();
+      return res.statusCode == HttpStatus.noContent ||
+          res.statusCode == HttpStatus.ok ||
+          res.statusCode == HttpStatus.notFound;
+    } catch (_) {
+      return false;
+    }
+  }
+
   void close() {
     _closed = true;
     _client?.close(force: true);
     _client = null;
   }
 }
+
+/// Shared keep-alive client backing both `GET /connections` and `DELETE /connections/{id}`.
+final clashConnectionsClientProvider = Provider.autoDispose<ClashConnectionsClient>((ref) {
+  final client = ClashConnectionsClient();
+  ref.onDispose(client.close);
+  return client;
+});
 
 /// Injectable fetcher provider for live Clash API connections.
 /// Auto-stubbed to an empty no-op when `FLUTTER_TEST` is set so existing widget tests never open sockets.
@@ -122,7 +171,17 @@ final clashConnectionsFetcherProvider = Provider.autoDispose<ClashConnectionsFet
     return ({required int port, required String secret}) async =>
         const ClashFetchSuccess(RawClashConnectionsResponse.empty);
   }
-  final client = ClashConnectionsClient();
-  ref.onDispose(client.close);
+  final client = ref.watch(clashConnectionsClientProvider);
   return ({required int port, required String secret}) => client.fetch(port: port, secret: secret);
+});
+
+/// Injectable single-connection closer provider (`DELETE /connections/{id}`).
+/// Auto-stubbed during `FLUTTER_TEST`.
+final clashConnectionCloserProvider = Provider.autoDispose<ClashConnectionCloser>((ref) {
+  if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) {
+    return ({required int port, required String secret, required String connectionId}) async => true;
+  }
+  final client = ref.watch(clashConnectionsClientProvider);
+  return ({required int port, required String secret, required String connectionId}) =>
+      client.closeConnection(port: port, secret: secret, connectionId: connectionId);
 });

@@ -655,7 +655,9 @@ class TrafficSample {
       activeExitTag: activeExitTag,
     );
     final cleanChains = conn.chains.map(cleanChainTag).where((s) => s.isNotEmpty).toList(growable: false);
-    final processName = extractProcessName(conn.processPath);
+    final extractedName = extractProcessName(conn.processPath);
+    final processName = extractedName.isNotEmpty ? extractedName : conn.processName;
+    final fakeIp = isFakeIp(conn.destinationIp, dnsMode: conn.dnsMode);
 
     final geo = geoResolver.resolveSync(
       ip: conn.destinationIp,
@@ -692,17 +694,26 @@ class TrafficSample {
       host: conn.host,
       destinationIp: conn.destinationIp,
       destinationPort: conn.destinationPort,
+      sourceIp: conn.sourceIp,
+      sourcePort: conn.sourcePort,
+      inboundType: conn.inboundType,
+      dnsMode: conn.dnsMode,
       network: conn.network,
       processName: processName,
       processPath: conn.processPath,
+      processId: conn.processId,
+      uid: conn.uid,
       routeKind: routeKind,
       chains: conn.chains,
       cleanChains: cleanChains,
       outboundTag: outboundTag,
       rule: conn.rulePayload.isNotEmpty ? '${conn.rule}(${conn.rulePayload})' : conn.rule,
+      rulePayload: conn.rulePayload,
       countryCode: geo.countryCode,
       city: geo.city,
+      org: geo.org,
       isLocal: geo.isLocal,
+      isFakeIp: fakeIp,
       uploadBytes: conn.uploadBytes,
       downloadBytes: conn.downloadBytes,
       uploadBps: upBps,

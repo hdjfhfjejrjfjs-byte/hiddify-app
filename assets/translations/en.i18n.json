@@ -141,7 +141,19 @@
           "errorClashApiDisabled": "Clash API is disabled in Advanced settings",
           "errorUnauthorized": "Reconnect to authorize live connection view",
           "errorUnreachable": "Live connection data unavailable",
-          "unknownRegion": "Unknown region"
+          "unknownRegion": "Unknown region",
+          "searchHint": "Filter by domain, IP, app, PID, or rule…",
+          "destination": "Destination",
+          "process": "Process",
+          "source": "Source",
+          "rule": "Rule",
+          "duration": "Duration",
+          "traffic": "Traffic",
+          "fakeIp": "FakeIP",
+          "copy": "Copy",
+          "copied": "Copied",
+          "closeConnection": "Close",
+          "closeFailed": "Couldn't close connection"
         }
       }
     },

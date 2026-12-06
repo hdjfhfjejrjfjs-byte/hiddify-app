@@ -141,7 +141,19 @@
           "errorClashApiDisabled": "進階設定中未啟用 Clash API",
           "errorUnauthorized": "請重新連線以授權檢視即時連線",
           "errorUnreachable": "無法取得即時連線資料",
-          "unknownRegion": "未知地區"
+          "unknownRegion": "未知地區",
+          "searchHint": "搜尋網域、IP、程序、PID 或規則…",
+          "destination": "目標",
+          "process": "程序",
+          "source": "來源",
+          "rule": "規則",
+          "duration": "時長",
+          "traffic": "流量",
+          "fakeIp": "FakeIP",
+          "copy": "複製",
+          "copied": "已複製",
+          "closeConnection": "中斷連線",
+          "closeFailed": "無法中斷該連線"
         }
       }
     },

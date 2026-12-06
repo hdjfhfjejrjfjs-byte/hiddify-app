@@ -141,7 +141,19 @@
           "errorClashApiDisabled": "‏Clash API در تنظیمات پیشرفته غیرفعال است",
           "errorUnauthorized": "برای مشاهده اتصالات زنده، دوباره متصل شوید",
           "errorUnreachable": "داده‌های اتصالات زنده در دسترس نیست",
-          "unknownRegion": "منطقه ناشناخته"
+          "unknownRegion": "منطقه ناشناخته",
+          "searchHint": "جستجو بر اساس دامنه، IP، برنامه، PID یا قانون…",
+          "destination": "مقصد",
+          "process": "فرآیند",
+          "source": "منبع",
+          "rule": "قانون",
+          "duration": "مدت",
+          "traffic": "ترافیک",
+          "fakeIp": "FakeIP",
+          "copy": "کپی",
+          "copied": "کپی شد",
+          "closeConnection": "بستن اتصال",
+          "closeFailed": "بستن اتصال ممکن نشد"
         }
       }
     },

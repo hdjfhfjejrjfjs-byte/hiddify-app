@@ -61,33 +61,37 @@ class _StubOverviewNotifier extends ProxiesOverviewNotifier {
   Stream<OutboundGroup?> build() => Stream.value(null);
 }
 
-RawClashConnectionsResponse _sampleClashResponse() {
+RawClashConnectionsResponse _sampleClashResponse({bool includeFirst = true}) {
   return RawClashConnectionsResponse(
     downloadTotal: 50000,
     uploadTotal: 12000,
     connections: [
-      RawClashConnection(
-        id: 'conn-1',
-        network: 'tcp',
-        inboundType: 'tun/tun-in',
-        sourceIp: '172.19.0.1',
-        destinationIp: '198.52.10.5',
-        destinationPort: 443,
-        host: 'api.example.de',
-        dnsMode: 'normal',
-        processPath: '/Applications/Safari.app/Contents/MacOS/Safari',
-        chains: const ['🇯🇵 Tokyo 01 § 0', 'select'],
-        rule: 'final',
-        rulePayload: '',
-        uploadBytes: 4096,
-        downloadBytes: 24576,
-        startedAt: DateTime.utc(2026, 12, 6, 12),
-      ),
+      if (includeFirst)
+        RawClashConnection(
+          id: 'conn-1',
+          network: 'tcp',
+          inboundType: 'tun/tun-in',
+          sourceIp: '172.19.0.1',
+          sourcePort: 51234,
+          destinationIp: '198.52.10.5',
+          destinationPort: 443,
+          host: 'api.example.de',
+          dnsMode: 'normal',
+          processPath: '/Applications/Safari.app/Contents/MacOS/Safari',
+          processId: 4821,
+          chains: const ['🇯🇵 Tokyo 01 § 0', 'select'],
+          rule: 'domain_suffix',
+          rulePayload: 'example.de',
+          uploadBytes: 4096,
+          downloadBytes: 24576,
+          startedAt: DateTime.utc(2026, 12, 6, 12),
+        ),
       RawClashConnection(
         id: 'conn-2',
         network: 'udp',
         inboundType: 'tun/tun-in',
         sourceIp: '172.19.0.1',
+        sourcePort: 52345,
         destinationIp: '198.52.20.8',
         destinationPort: 443,
         host: 'news.yahoo.co.jp',
@@ -287,5 +291,134 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('Reconnect to authorize live connection view'), findsOneWidget);
+  });
+
+  testWidgets('LiveConnectionsSheet supports search, inline detail expansion with PID/source/rule, copy, and close', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1100, 760);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    SharedPreferences.setMockInitialValues({
+      'live_map_show_connections': true,
+      'live_map_refresh_enabled': false,
+      'reduce_animations': true,
+    });
+    final prefs = await SharedPreferences.getInstance();
+
+    var includeFirst = true;
+    final closedIds = <String>[];
+    var closerResult = true;
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+        translationsProvider.overrideWith((_) => AppLocale.en.build()),
+        connectionNotifierProvider.overrideWith(_ConnectedStubNotifier.new),
+        mainOutboundsNotifierProvider.overrideWith(_StubMainOutbounds.new),
+        proxiesOverviewNotifierProvider.overrideWith(_StubOverviewNotifier.new),
+        activeProfileProxiesProvider.overrideWith((_) => Future.value(const [])),
+        clashConnectionsFetcherProvider.overrideWithValue(({required int port, required String secret}) async {
+          return ClashFetchSuccess(_sampleClashResponse(includeFirst: includeFirst));
+        }),
+        clashConnectionCloserProvider.overrideWithValue(({
+          required int port,
+          required String secret,
+          required String connectionId,
+        }) async {
+          closedIds.add(connectionId);
+          if (closerResult && connectionId == 'conn-1') {
+            includeFirst = false;
+          }
+          return closerResult;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(sharedPreferencesProvider.future);
+    await container.read(translationsProvider.future);
+    final appTheme = AppTheme(AppThemeMode.system, 'en');
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: appTheme.lightTheme(null),
+          darkTheme: appTheme.darkTheme(null),
+          themeMode: ThemeMode.dark,
+          home: const Scaffold(body: SizedBox.expand(child: HomeGeoIpMap())),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Trigger manual refresh while dynamic refresh is OFF
+    await tester.tap(find.byKey(const ValueKey('map_live_manual_refresh_btn')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // Open Live Connections Inspector and switch to Connections tab
+    await tester.tap(find.byKey(const ValueKey('map_live_traffic_inspector_btn')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    await tester.tap(find.text('Connections'));
+    await tester.pump();
+
+    // Search by PID filters down to conn-1 only
+    await tester.enterText(find.byKey(const ValueKey('live_connections_search_field')), '4821');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('live_conn_row_conn-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('live_conn_row_conn-2')), findsNothing);
+
+    // Clear search restores both rows
+    await tester.tap(find.byKey(const ValueKey('live_connections_search_clear_btn')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('live_conn_row_conn-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('live_conn_row_conn-2')), findsOneWidget);
+
+    // Tap conn-1 row -> expands inline detail card with PID, destination IP:port, source, and rule
+    await tester.tap(find.byKey(const ValueKey('live_conn_row_conn-1')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('live_conn_detail_conn-1')), findsOneWidget);
+    expect(find.textContaining('Safari (PID 4821)'), findsWidgets);
+    expect(find.textContaining('198.52.10.5:443'), findsOneWidget);
+    expect(find.textContaining('172.19.0.1:51234'), findsOneWidget);
+
+    // Refreshing snapshot preserves expanded card
+    await tester.tap(find.byKey(const ValueKey('live_sheet_manual_refresh_btn')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const ValueKey('live_conn_detail_conn-1')), findsOneWidget);
+
+    // Tap Copy -> inline Copied confirmation
+    await tester.tap(find.byKey(const ValueKey('live_conn_copy_conn-1')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Copied'), findsOneWidget);
+    // Advance past 1.5s copy reset timer so no pending timer remains
+    await tester.pump(const Duration(seconds: 2));
+
+    // Failure case on Close surfaces inline error banner without hiding failure
+    closerResult = false;
+    await tester.tap(find.byKey(const ValueKey('live_conn_close_conn-1')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(closedIds, ['conn-1']);
+    expect(find.text("Couldn't close connection"), findsOneWidget);
+    expect(find.byKey(const ValueKey('live_conn_row_conn-1')), findsOneWidget);
+
+    // Success case on Close calls DELETE and refreshes conn-1 out of the list
+    closerResult = true;
+    await tester.ensureVisible(find.byKey(const ValueKey('live_conn_close_conn-1')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('live_conn_close_conn-1')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(closedIds, ['conn-1', 'conn-1']);
+    expect(find.byKey(const ValueKey('live_conn_row_conn-1')), findsNothing);
+    expect(find.byKey(const ValueKey('live_conn_row_conn-2')), findsOneWidget);
   });
 }

@@ -84,11 +84,15 @@ class RawClashConnection {
     required this.network,
     required this.inboundType,
     required this.sourceIp,
+    this.sourcePort = 0,
     required this.destinationIp,
     required this.destinationPort,
     required this.host,
     required this.dnsMode,
     required this.processPath,
+    this.processName = '',
+    this.processId,
+    this.uid,
     required this.chains,
     required this.rule,
     required this.rulePayload,
@@ -101,11 +105,15 @@ class RawClashConnection {
   final String network;
   final String inboundType;
   final String sourceIp;
+  final int sourcePort;
   final String destinationIp;
   final int destinationPort;
   final String host;
   final String dnsMode;
   final String processPath;
+  final String processName;
+  final int? processId;
+  final int? uid;
   final List<String> chains;
   final String rule;
   final String rulePayload;
@@ -144,16 +152,31 @@ class RawClashConnection {
       startedAt = DateTime.tryParse(_asString(json['start']))?.toUtc() ?? (fallbackNow ?? DateTime.now()).toUtc();
     }
 
+    final rawPid = _asIntOrNull(meta['processID'] ?? meta['processId'] ?? meta['pid'] ?? meta['process_id']);
+    final processId = (rawPid != null && rawPid > 0) ? rawPid : null;
+
+    // Preserve uid == 0 (root on Unix/macOS/Android), reject negative sentinel values.
+    final rawUid = _asIntOrNull(meta['uid'] ?? meta['userId'] ?? meta['user_id']);
+    final uid = (rawUid != null && rawUid >= 0) ? rawUid : null;
+
+    final metaProcessName = _asString(meta['process']).isNotEmpty
+        ? _asString(meta['process'])
+        : _asString(meta['processName']);
+
     return RawClashConnection(
       id: id,
       network: _asString(meta['network']).toLowerCase(),
       inboundType: _asString(meta['type']),
       sourceIp: _stripBrackets(_asString(meta['sourceIP'])),
+      sourcePort: _asInt(meta['sourcePort']),
       destinationIp: _stripBrackets(rawDestIp),
       destinationPort: _asInt(meta['destinationPort']),
       host: _asString(meta['host']),
       dnsMode: _asString(meta['dnsMode']),
       processPath: _asString(meta['processPath']),
+      processName: metaProcessName,
+      processId: processId,
+      uid: uid,
       chains: List.unmodifiable(chains),
       rule: _asString(json['rule']),
       rulePayload: _asString(json['rulePayload']),
@@ -209,17 +232,26 @@ class LiveConnectionEntry {
     required this.host,
     required this.destinationIp,
     required this.destinationPort,
+    this.sourceIp = '',
+    this.sourcePort = 0,
+    this.inboundType = '',
+    this.dnsMode = '',
     required this.network,
     required this.processName,
     required this.processPath,
+    this.processId,
+    this.uid,
     required this.routeKind,
     required this.chains,
     required this.cleanChains,
     required this.outboundTag,
     required this.rule,
+    this.rulePayload = '',
     required this.countryCode,
     required this.city,
+    this.org = '',
     required this.isLocal,
+    this.isFakeIp = false,
     required this.uploadBytes,
     required this.downloadBytes,
     required this.uploadBps,
@@ -231,17 +263,26 @@ class LiveConnectionEntry {
   final String host;
   final String destinationIp;
   final int destinationPort;
+  final String sourceIp;
+  final int sourcePort;
+  final String inboundType;
+  final String dnsMode;
   final String network;
   final String processName;
   final String processPath;
+  final int? processId;
+  final int? uid;
   final LiveRouteKind routeKind;
   final List<String> chains;
   final List<String> cleanChains;
   final String outboundTag;
   final String rule;
+  final String rulePayload;
   final String countryCode;
   final String city;
+  final String org;
   final bool isLocal;
+  final bool isFakeIp;
   final int uploadBytes;
   final int downloadBytes;
   final int uploadBps;
@@ -251,12 +292,28 @@ class LiveConnectionEntry {
   int get totalBytes => uploadBytes + downloadBytes;
   int get totalBps => uploadBps + downloadBps;
 
+  String get destinationEndpoint => _formatEndpoint(destinationIp, destinationPort);
+
+  String get sourceEndpoint => _formatEndpoint(sourceIp, sourcePort);
+
   String get displayTarget {
     if (host.isNotEmpty) return host;
-    if (destinationIp.isNotEmpty && destinationPort > 0) {
-      return destinationIp.contains(':') ? '[$destinationIp]:$destinationPort' : '$destinationIp:$destinationPort';
-    }
-    return destinationIp;
+    return destinationEndpoint;
+  }
+
+  /// Human-readable process identity (`Safari (PID 4821)`, `Safari`, `PID 4821`, or `UID 0`).
+  String get processLabel {
+    if (processName.isNotEmpty && processId != null) return '$processName (PID $processId)';
+    if (processName.isNotEmpty) return processName;
+    if (processId != null) return 'PID $processId';
+    if (uid != null) return 'UID $uid';
+    return '';
+  }
+
+  static String _formatEndpoint(String ip, int port) {
+    if (ip.isEmpty) return '';
+    if (port <= 0) return ip;
+    return ip.contains(':') ? '[$ip]:$port' : '$ip:$port';
   }
 }
 

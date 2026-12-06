@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/features/home/data/destination_geo_resolver.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
+import 'package:hiddify/features/home/widget/live_map_controls.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -388,6 +389,107 @@ void main() {
       // Must be excluded from public export & marked private.
       expect(ConfigOptions.privatePreferencesKeys.contains('web-secret'), isTrue);
       expect(ConfigOptions.preferences.containsKey('web-secret'), isFalse);
+    });
+  });
+
+  group('Process PID/UID, endpoint formatting & duration helpers', () {
+    test('normalizes PID <= 0 to null while preserving root UID 0 and IPv6 brackets', () {
+      final resp = RawClashConnectionsResponse.fromJson(const {
+        'connections': [
+          {
+            'id': 'pid-ok',
+            'metadata': {
+              'network': 'tcp',
+              'type': 'tun/tun-in',
+              'sourceIP': '[::1]',
+              'sourcePort': '54321',
+              'destinationIP': '198.18.0.42',
+              'destinationPort': '443',
+              'host': 'api.github.com',
+              'dnsMode': 'normal',
+              'processPath': '/Applications/Safari.app/Contents/MacOS/Safari',
+              'processID': 4821,
+              'uid': 0,
+            },
+            'upload': 1024,
+            'download': 4096,
+            'startTimeUnixMs': 1733451591000,
+            'chains': ['🇯🇵 Tokyo 01 §0§', 'select'],
+            'rule': 'domain_suffix',
+            'rulePayload': 'github.com',
+          },
+          {
+            'id': 'pid-zero',
+            'metadata': {
+              'network': 'udp',
+              'type': 'mixed/mixed-in',
+              'sourceIP': '127.0.0.1',
+              'sourcePort': 0,
+              'destinationIP': '2606:4700:4700::1111',
+              'destinationPort': 443,
+              'host': '',
+              'process': 'curl',
+              'processID': 0,
+              'uid': -1,
+            },
+            'upload': 0,
+            'download': 0,
+            'startTimeUnixMs': 1733451591000,
+            'chains': ['direct §hide§'],
+            'rule': 'final',
+            'rulePayload': '',
+          },
+        ],
+      });
+
+      final c1 = resp.connections[0];
+      expect(c1.processId, 4821);
+      expect(c1.uid, 0);
+      expect(c1.sourceIp, '::1');
+      expect(c1.sourcePort, 54321);
+
+      final c2 = resp.connections[1];
+      expect(c2.processId, isNull);
+      expect(c2.uid, isNull);
+      expect(c2.processName, 'curl');
+
+      final resolver = DestinationGeoResolver();
+      addTearDown(resolver.dispose);
+      resolver.putCache(
+        ipGeoCacheKey('2606:4700:4700::1111')!,
+        const DestinationGeo(countryCode: 'US', city: 'San Jose', org: 'Cloudflare, Inc.'),
+      );
+
+      final agg = aggregateLiveConnections(
+        response: resp,
+        prevTraffic: {},
+        geoResolver: resolver,
+        mapData: null,
+        activeExitTag: '🇯🇵 Tokyo 01',
+        globalChainActive: false,
+        clashApiPort: 16756,
+        mixedPort: 12334,
+      );
+
+      final e1 = agg.snapshot.connections.firstWhere((e) => e.id == 'pid-ok');
+      expect(e1.processLabel, 'Safari (PID 4821)');
+      expect(e1.uid, 0);
+      expect(e1.sourceEndpoint, '[::1]:54321');
+      expect(e1.isFakeIp, isTrue);
+
+      final e2 = agg.snapshot.connections.firstWhere((e) => e.id == 'pid-zero');
+      expect(e2.processLabel, 'curl');
+      expect(e2.sourceEndpoint, '127.0.0.1');
+      expect(e2.destinationEndpoint, '[2606:4700:4700::1111]:443');
+      expect(e2.org, 'Cloudflare, Inc.');
+    });
+
+    test('formats connection durations cleanly and clamps negative skew to 0s', () {
+      final now = DateTime.utc(2026, 12, 6, 12);
+      expect(formatConnectionDuration(now.add(const Duration(seconds: 5)), now: now), '0s');
+      expect(formatConnectionDuration(now.subtract(const Duration(seconds: 42)), now: now), '42s');
+      expect(formatConnectionDuration(now.subtract(const Duration(minutes: 4, seconds: 5)), now: now), '04:05');
+      expect(formatConnectionDuration(now.subtract(const Duration(hours: 2, minutes: 15)), now: now), '2h 15m');
     });
   });
 }
