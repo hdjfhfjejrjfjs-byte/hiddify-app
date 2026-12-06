@@ -6,6 +6,120 @@ import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
 import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
 
+/// Material 3 harmonized color palette for the home world map layers (ocean, land, borders, labels, and halos).
+@immutable
+class MapThemePalette {
+  const MapThemePalette({
+    required this.oceanBase,
+    required this.oceanHighlight,
+    required this.oceanEdge,
+    required this.landFill,
+    required this.landBorder,
+    required this.graticuleMinor,
+    required this.countryLabel,
+    required this.cityLabel,
+    required this.cityDot,
+    required this.labelHalo,
+    required this.beaconRing,
+    required this.beaconRingStroke,
+  });
+
+  factory MapThemePalette.fromColorScheme(ColorScheme scheme, {required bool trueBlack}) {
+    final isDark = scheme.brightness == Brightness.dark;
+    if (trueBlack) {
+      return MapThemePalette(
+        oceanBase: Colors.black,
+        oceanHighlight: Colors.black,
+        oceanEdge: Colors.black,
+        landFill: Color.lerp(scheme.surfaceContainerHigh, scheme.primary, 0.08) ?? const Color(0xFF1A222E),
+        landBorder: Color.lerp(scheme.outlineVariant, scheme.outline, 0.55)!.withValues(alpha: 0.84),
+        graticuleMinor: scheme.onSurfaceVariant.withValues(alpha: 0.06),
+        countryLabel: scheme.onSurfaceVariant.withValues(alpha: 0.80),
+        cityLabel: scheme.onSurface.withValues(alpha: 0.88),
+        cityDot: scheme.onSurfaceVariant.withValues(alpha: 0.78),
+        labelHalo: Colors.black.withValues(alpha: 0.90),
+        beaconRing: Colors.white.withValues(alpha: 0.94),
+        beaconRingStroke: Colors.black.withValues(alpha: 0.45),
+      );
+    }
+
+    final oceanBase = isDark
+        ? Color.lerp(scheme.surface, const Color(0xFF0E1420), 0.55)!
+        : Color.lerp(scheme.surface, const Color(0xFFEAF1FA), 0.55)!;
+    final oceanHighlight = isDark
+        ? Color.lerp(scheme.surfaceContainerHigh, scheme.primary, 0.08)!
+        : Color.lerp(scheme.surfaceContainerLowest, scheme.primary, 0.03)!;
+    final oceanEdge = isDark
+        ? Color.lerp(oceanBase, Colors.black, 0.22)!
+        : Color.lerp(oceanBase, scheme.surfaceContainerHigh, 0.45)!;
+    final landFill = isDark
+        ? Color.lerp(scheme.surfaceContainerHighest, scheme.primary, 0.09)!
+        : Color.lerp(scheme.surfaceContainerHigh, scheme.primary, 0.11)!;
+    final landBorder = Color.lerp(scheme.outlineVariant, scheme.outline, isDark ? 0.50 : 0.38)!
+        .withValues(alpha: isDark ? 0.80 : 0.84);
+
+    return MapThemePalette(
+      oceanBase: oceanBase,
+      oceanHighlight: oceanHighlight,
+      oceanEdge: oceanEdge,
+      landFill: landFill,
+      landBorder: landBorder,
+      graticuleMinor: scheme.onSurfaceVariant.withValues(alpha: isDark ? 0.06 : 0.075),
+      countryLabel: scheme.onSurfaceVariant.withValues(alpha: isDark ? 0.82 : 0.86),
+      cityLabel: scheme.onSurface.withValues(alpha: 0.88),
+      cityDot: scheme.onSurfaceVariant.withValues(alpha: 0.78),
+      labelHalo: oceanBase.withValues(alpha: isDark ? 0.84 : 0.92),
+      beaconRing: isDark ? Colors.white.withValues(alpha: 0.94) : scheme.surface,
+      beaconRingStroke: isDark ? Colors.black.withValues(alpha: 0.28) : scheme.outline.withValues(alpha: 0.32),
+    );
+  }
+
+  final Color oceanBase;
+  final Color oceanHighlight;
+  final Color oceanEdge;
+  final Color landFill;
+  final Color landBorder;
+  final Color graticuleMinor;
+  final Color countryLabel;
+  final Color cityLabel;
+  final Color cityDot;
+  final Color labelHalo;
+  final Color beaconRing;
+  final Color beaconRingStroke;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MapThemePalette &&
+      other.oceanBase == oceanBase &&
+      other.oceanHighlight == oceanHighlight &&
+      other.oceanEdge == oceanEdge &&
+      other.landFill == landFill &&
+      other.landBorder == landBorder &&
+      other.graticuleMinor == graticuleMinor &&
+      other.countryLabel == countryLabel &&
+      other.cityLabel == cityLabel &&
+      other.cityDot == cityDot &&
+      other.labelHalo == labelHalo &&
+      other.beaconRing == beaconRing &&
+      other.beaconRingStroke == beaconRingStroke;
+
+  @override
+  int get hashCode => Object.hash(
+        oceanBase,
+        oceanHighlight,
+        oceanEdge,
+        landFill,
+        landBorder,
+        graticuleMinor,
+        countryLabel,
+        cityLabel,
+        cityDot,
+        labelHalo,
+        beaconRing,
+        beaconRingStroke,
+      );
+}
+
 /// Static vector landmass & territory highlight layer.
 ///
 /// Mounted inside its own `RepaintBoundary` and NEVER driven by `pulseCtrl` so the 238 country
@@ -25,6 +139,7 @@ class VectorWorldLandmassPainter extends CustomPainter {
     required this.primaryColor,
     required this.successColor,
     this.destinationCountryColors = const {},
+    this.palette,
   });
 
   final WorldVectorMapData? mapData;
@@ -39,6 +154,7 @@ class VectorWorldLandmassPainter extends CustomPainter {
   final Color primaryColor;
   final Color successColor;
   final Map<String, Color> destinationCountryColors;
+  final MapThemePalette? palette;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -52,7 +168,8 @@ class VectorWorldLandmassPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 0.65 * inv
-        ..color = (isDark ? Colors.white : Colors.blueGrey.shade700).withValues(alpha: isDark ? 0.055 : 0.07),
+        ..color = palette?.graticuleMinor ??
+            (isDark ? Colors.white : Colors.blueGrey.shade700).withValues(alpha: isDark ? 0.055 : 0.07),
     );
     canvas.drawPath(
       data.graticuleMajorPath,
@@ -63,12 +180,14 @@ class VectorWorldLandmassPainter extends CustomPainter {
     );
 
     // 2. All 238 countries & islands landmass fill + crisp hairline borders
-    final landFill = trueBlack
-        ? const Color(0xFF1A222E)
-        : (isDark ? const Color(0xFF1E293B) : const Color(0xFFD5E1EF));
-    final borderColor = isDark
-        ? const Color(0xFF475569).withValues(alpha: 0.78)
-        : const Color(0xFF94A3B8).withValues(alpha: 0.85);
+    final landFill = palette?.landFill ??
+        (trueBlack
+            ? const Color(0xFF1A222E)
+            : (isDark ? const Color(0xFF1E293B) : const Color(0xFFD5E1EF)));
+    final borderColor = palette?.landBorder ??
+        (isDark
+            ? const Color(0xFF475569).withValues(alpha: 0.78)
+            : const Color(0xFF94A3B8).withValues(alpha: 0.85));
 
     canvas.drawPath(data.allLandPath, Paint()..color = landFill);
     canvas.drawPath(
@@ -205,6 +324,7 @@ class VectorWorldLandmassPainter extends CustomPainter {
       old.routeAlpha != routeAlpha ||
       old.primaryColor != primaryColor ||
       old.successColor != successColor ||
+      old.palette != palette ||
       !_sameStringSet(old.subscriptionCodes, subscriptionCodes) ||
       !_sameColorMap(old.destinationCountryColors, destinationCountryColors) ||
       !_sameRouteCountries(old.routeHops, routeHops);
@@ -1034,6 +1154,7 @@ class VectorMapLabelsPainter extends CustomPainter {
     required this.activeCountryCode,
     this.highlightedCountryCodes = const {},
     this.avoidPinCenters = const [],
+    this.palette,
   });
 
   final WorldVectorMapData mapData;
@@ -1046,6 +1167,7 @@ class VectorMapLabelsPainter extends CustomPainter {
   final String activeCountryCode;
   final Set<String> highlightedCountryCodes;
   final List<Offset> avoidPinCenters;
+  final MapThemePalette? palette;
 
   static const Set<String> _rtlLangs = {'ar', 'fa', 'he', 'ur'};
 
@@ -1065,12 +1187,14 @@ class VectorMapLabelsPainter extends CustomPainter {
         ? 5
         : 7;
 
-    final countryColor = isDark
-        ? const Color(0xFFCBD5E1).withValues(alpha: 0.72)
-        : const Color(0xFF334155).withValues(alpha: 0.76);
-    final haloColor = isDark
-        ? const Color(0xFF0E131B).withValues(alpha: 0.82)
-        : const Color(0xFFF1F5F9).withValues(alpha: 0.88);
+    final countryColor = palette?.countryLabel ??
+        (isDark
+            ? const Color(0xFFCBD5E1).withValues(alpha: 0.72)
+            : const Color(0xFF334155).withValues(alpha: 0.76));
+    final haloColor = palette?.labelHalo ??
+        (isDark
+            ? const Color(0xFF0E131B).withValues(alpha: 0.82)
+            : const Color(0xFFF1F5F9).withValues(alpha: 0.88));
 
     // 1. Country names
     for (final c in mapData.countries) {
@@ -1116,11 +1240,12 @@ class VectorMapLabelsPainter extends CustomPainter {
           : zoom < 4.8
           ? 2
           : 3;
-      final cityColor = isDark
-          ? const Color(0xFFE2E8F0).withValues(alpha: 0.88)
-          : const Color(0xFF1E293B).withValues(alpha: 0.88);
+      final cityColor = palette?.cityLabel ??
+          (isDark
+              ? const Color(0xFFE2E8F0).withValues(alpha: 0.88)
+              : const Color(0xFF1E293B).withValues(alpha: 0.88));
       final dotPaint = Paint()
-        ..color = isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569);
+        ..color = palette?.cityDot ?? (isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569));
 
       for (final city in mapData.cities) {
         final isHighlighted = city.iso2 == activeCountryCode || highlightedCountryCodes.contains(city.iso2);
@@ -1171,6 +1296,7 @@ class VectorMapLabelsPainter extends CustomPainter {
       old.ty != ty ||
       old.isDark != isDark ||
       old.activeCountryCode != activeCountryCode ||
+      old.palette != palette ||
       old.highlightedCountryCodes != highlightedCountryCodes ||
       old.avoidPinCenters.length != avoidPinCenters.length ||
       !_sameOffsets(old.avoidPinCenters, avoidPinCenters);
@@ -1184,10 +1310,17 @@ class VectorMapLabelsPainter extends CustomPainter {
 }
 
 class SonarRingsPainter extends CustomPainter {
-  const SonarRingsPainter({required this.phase, required this.color});
+  const SonarRingsPainter({
+    required this.phase,
+    required this.color,
+    this.ringColor,
+    this.ringStrokeColor,
+  });
 
   final double phase;
   final Color color;
+  final Color? ringColor;
+  final Color? ringStrokeColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1205,10 +1338,24 @@ class SonarRingsPainter extends CustomPainter {
           ..color = color.withValues(alpha: alpha),
       );
     }
-    canvas.drawCircle(c, 7.5, Paint()..color = Colors.white.withValues(alpha: 0.94));
+    canvas.drawCircle(c, 7.5, Paint()..color = ringColor ?? Colors.white.withValues(alpha: 0.94));
+    if (ringStrokeColor != null) {
+      canvas.drawCircle(
+        c,
+        7.5,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0
+          ..color = ringStrokeColor!,
+      );
+    }
     canvas.drawCircle(c, 5.5, Paint()..color = color);
   }
 
   @override
-  bool shouldRepaint(covariant SonarRingsPainter old) => old.phase != phase || old.color != color;
+  bool shouldRepaint(covariant SonarRingsPainter old) =>
+      old.phase != phase ||
+      old.color != color ||
+      old.ringColor != ringColor ||
+      old.ringStrokeColor != ringStrokeColor;
 }

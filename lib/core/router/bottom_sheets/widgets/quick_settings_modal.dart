@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/features/chain/overview/chain_quick_toggles.dart';
 import 'package:hiddify/features/firewall/widget/firewall_quick_widgets.dart';
@@ -43,6 +44,15 @@ class QuickSettingsModal extends HookConsumerWidget {
             ),
             const Divider(),
             const LanSharingPreferenceWidget(showLeading: false),
+            const Divider(),
+            SwitchListTile.adaptive(
+              key: const ValueKey('quick_settings_live_map_switch'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              title: Text(t.pages.home.map.live.showLiveArcs),
+              subtitle: Text(t.pages.home.map.live.showLiveArcsHint),
+              value: ref.watch(Preferences.liveMapShowConnections),
+              onChanged: (value) => ref.read(Preferences.liveMapShowConnections.notifier).update(value),
+            ),
             const Divider(),
             const FirewallQuickSection(),
             const Divider(),

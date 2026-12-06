@@ -1,17 +1,20 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gap/gap.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/locale_preferences.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
 import 'package:hiddify/features/home/notifier/live_connections_notifier.dart';
 import 'package:hiddify/features/home/notifier/quick_ip_blocklist_controller.dart';
+import 'package:hiddify/features/home/widget/home_map_overlays.dart';
 import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
 import 'package:hiddify/features/proxy/active/ip_widget.dart';
 import 'package:hiddify/utils/number_formatters.dart';
@@ -63,23 +66,12 @@ class MapLiveTrafficChip extends ConsumerWidget {
         ? liveStrings.pausedBadge
         : (refreshEnabled ? liveStrings.intervalSeconds(sec: intervalSec) : liveStrings.pausedBadge);
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(999),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: Material(
-          color: scheme.surfaceContainerLow.withValues(alpha: 0.88),
-          shape: StadiumBorder(
-            side: BorderSide(
-              color: hasError
-                  ? semantic.warning.withValues(alpha: 0.55)
-                  : scheme.outlineVariant.withValues(alpha: 0.78),
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: SizedBox(
-            height: 34,
-            child: Row(
+    return MapGlassSurface(
+      stadium: true,
+      borderColor: hasError ? semantic.warning.withValues(alpha: 0.55) : null,
+      child: SizedBox(
+        height: AppHudConst.pillHeight,
+        child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 // Left segment: Live dot + count -> opens Live Connections Inspector
@@ -212,9 +204,7 @@ class MapLiveTrafficChip extends ConsumerWidget {
               ],
             ),
           ),
-        ),
-      ),
-    );
+        );
   }
 }
 
@@ -245,18 +235,14 @@ class LiveHubHoverTooltip extends StatelessWidget {
     };
 
     return IgnorePointer(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 260),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 260),
+        child: MapGlassSurface(
+          borderRadius: AppRadius.input,
+          borderColor: routeColor.withValues(alpha: 0.50),
+          alpha: 0.92,
+          child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerLow.withValues(alpha: 0.92),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: routeColor.withValues(alpha: 0.5)),
-            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -738,11 +724,13 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
   String? _expandedConnId;
   String? _copiedConnId;
   Timer? _copyResetTimer;
+  Timer? _bannerAutoDismissTimer;
   final Set<String> _closingIds = {};
   final Set<String> _blockingIds = {};
   String? _bannerMessage;
   bool _bannerIsError = false;
   String? _bannerUndoCidr;
+  bool _bannerShowManageRule = false;
   bool _bannerUndoBusy = false;
 
   @override
@@ -770,6 +758,7 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
   @override
   void dispose() {
     _copyResetTimer?.cancel();
+    _bannerAutoDismissTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -802,9 +791,7 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
         }
       } else {
         setState(() {
-          _bannerMessage = t.pages.home.map.live.closeFailed;
-          _bannerIsError = true;
-          _bannerUndoCidr = null;
+          _showBanner(t.pages.home.map.live.closeFailed, isError: true);
         });
       }
     } finally {
@@ -815,9 +802,45 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
   }
 
   void _clearBanner() {
+    _bannerAutoDismissTimer?.cancel();
+    _bannerAutoDismissTimer = null;
     _bannerMessage = null;
     _bannerIsError = false;
     _bannerUndoCidr = null;
+    _bannerShowManageRule = false;
+  }
+
+  void _showBanner(
+    String message, {
+    bool isError = false,
+    String? undoCidr,
+    bool showManageRule = false,
+  }) {
+    _bannerAutoDismissTimer?.cancel();
+    _bannerAutoDismissTimer = null;
+    _bannerMessage = message;
+    _bannerIsError = isError;
+    _bannerUndoCidr = undoCidr;
+    _bannerShowManageRule = showManageRule;
+    if (!isError) {
+      _bannerAutoDismissTimer = Timer(const Duration(milliseconds: 4500), () {
+        if (mounted) {
+          setState(_clearBanner);
+        }
+      });
+    }
+  }
+
+  void _openRoutingRulesSettings() {
+    final router = GoRouter.maybeOf(context);
+    final isMobile = Breakpoint(context).isMobile();
+    Navigator.of(context).pop();
+    if (router == null) return;
+    if (isMobile) {
+      router.goNamed('routingOptions');
+    } else {
+      router.goNamed('settings', queryParameters: const {'section': 'routing'});
+    }
   }
 
   Future<void> _blockConnectionIp(LiveConnectionEntry conn, Translations t) async {
@@ -836,11 +859,12 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
       if (!mounted) return;
       if (!result.isSuccess || result.cidr == null) {
         setState(() {
-          _bannerMessage = result.status == QuickBlockIpStatus.fakeIp
-              ? liveStrings.blockIpFakeHint
-              : liveStrings.blockIpFailed;
-          _bannerIsError = true;
-          _bannerUndoCidr = null;
+          _showBanner(
+            result.status == QuickBlockIpStatus.fakeIp
+                ? liveStrings.blockIpFakeHint
+                : liveStrings.blockIpFailed,
+            isError: true,
+          );
         });
         return;
       }
@@ -869,9 +893,11 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
         if (_expandedConnId == conn.id) {
           _expandedConnId = null;
         }
-        _bannerMessage = liveStrings.blockIpAdded(ip: cidr);
-        _bannerIsError = false;
-        _bannerUndoCidr = result.status == QuickBlockIpStatus.blocked ? cidr : null;
+        _showBanner(
+          liveStrings.blockIpAdded(ip: cidr),
+          undoCidr: result.status == QuickBlockIpStatus.blocked ? cidr : null,
+          showManageRule: true,
+        );
       });
     } finally {
       if (mounted) {
@@ -896,16 +922,15 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
       if (!mounted) return;
       if (!result.isSuccess) {
         setState(() {
-          _bannerMessage = liveStrings.blockIpFailed;
-          _bannerIsError = true;
-          _bannerUndoCidr = null;
+          _showBanner(liveStrings.blockIpFailed, isError: true);
         });
         return;
       }
       setState(() {
-        _bannerMessage = liveStrings.blockIpRemoved(ip: result.cidr ?? rawIp);
-        _bannerIsError = false;
-        _bannerUndoCidr = null;
+        _showBanner(
+          liveStrings.blockIpRemoved(ip: result.cidr ?? rawIp),
+          showManageRule: true,
+        );
       });
     } finally {
       if (mounted) {
@@ -977,6 +1002,15 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
       }
       return true;
     }).toList(growable: false);
+
+    if (_expandedConnId != null && !filteredConnections.any((c) => c.id == _expandedConnId)) {
+      final staleId = _expandedConnId;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _expandedConnId == staleId) {
+          setState(() => _expandedConnId = null);
+        }
+      });
+    }
 
     String placeNameFor(String countryCode, String city) {
       final countryName = countryCode.length == 2
@@ -1267,6 +1301,20 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                           child: Text(liveStrings.blockIpUndo),
                         ),
                       ],
+                      if (_bannerShowManageRule) ...[
+                        const Gap(2),
+                        TextButton(
+                          key: const ValueKey('live_sheet_banner_manage_btn'),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: _openRoutingRulesSettings,
+                          child: Text(liveStrings.manageBlocklist),
+                        ),
+                      ],
                       IconButton(
                         visualDensity: VisualDensity.compact,
                         padding: EdgeInsets.zero,
@@ -1283,36 +1331,58 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
             if (_showConnectionsTab)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
-                child: TextField(
-                  key: const ValueKey('live_connections_search_field'),
-                  controller: _searchController,
-                  onChanged: (v) => setState(() => _searchQuery = v),
-                  textInputAction: TextInputAction.search,
-                  style: theme.textTheme.bodyMedium,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                    hintText: liveStrings.searchHint,
-                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                    prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            key: const ValueKey('live_connections_search_clear_btn'),
-                            icon: const Icon(Icons.close_rounded, size: 16),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                          )
-                        : null,
-                    suffixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                    filled: true,
-                    fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      key: const ValueKey('live_connections_search_field'),
+                      controller: _searchController,
+                      onChanged: (v) => setState(() => _searchQuery = v),
+                      textInputAction: TextInputAction.search,
+                      style: theme.textTheme.bodyMedium,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                        hintText: liveStrings.searchHint,
+                        prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                        prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                key: const ValueKey('live_connections_search_clear_btn'),
+                                icon: const Icon(Icons.close_rounded, size: 16),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        suffixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                        filled: true,
+                        fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                        border: const OutlineInputBorder(
+                          borderRadius: AppRadius.input,
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
                     ),
-                  ),
+                    if (snapshot.connections.isNotEmpty &&
+                        (query.isNotEmpty || filteredConnections.length != snapshot.connections.length))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 5, left: 4, right: 4),
+                        child: Text(
+                          liveStrings.filteredCount(
+                            shown: filteredConnections.length,
+                            total: snapshot.connections.length,
+                          ),
+                          key: const ValueKey('live_connections_filtered_count'),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
 

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
+import 'package:hiddify/features/home/notifier/quick_ip_blocklist_controller.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/route_rules/widget/setting_detail_chips.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -127,7 +128,10 @@ class RuleTile extends HookConsumerWidget {
                 ],
               ),
               subtitle: Text(
-                builtin?.present(t, region) ?? rule.name,
+                builtin?.present(t, region) ??
+                    (rule.name == kQuickIpBlocklistRuleName && rule.outbound == Outbound.block
+                        ? t.pages.home.map.live.ipBlocklistRuleName
+                        : rule.name),
                 style: theme.textTheme.bodyLarge,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

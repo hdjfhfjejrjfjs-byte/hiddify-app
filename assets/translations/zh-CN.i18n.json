@@ -162,7 +162,10 @@
           "blockIpRemoved": "已将 ${ip} 移出黑名单",
           "blockIpUndo": "撤销",
           "blockIpFakeHint": "FakeIP 为虚拟地址，不支持按 IP 拉黑",
-          "blockIpFailed": "更新 IP 黑名单失败"
+          "blockIpFailed": "更新 IP 黑名单失败",
+          "ipBlocklistRuleName": "IP 黑名单",
+          "manageBlocklist": "管理规则",
+          "filteredCount": "显示 ${shown} / ${total} 条"
         }
       }
     },

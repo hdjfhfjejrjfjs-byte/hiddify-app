@@ -162,7 +162,10 @@
           "blockIpRemoved": "已將 ${ip} 移出黑名單",
           "blockIpUndo": "復原",
           "blockIpFakeHint": "FakeIP 為虛擬位址，不支援依 IP 封鎖",
-          "blockIpFailed": "更新 IP 黑名單失敗"
+          "blockIpFailed": "更新 IP 黑名單失敗",
+          "ipBlocklistRuleName": "IP 黑名單",
+          "manageBlocklist": "管理規則",
+          "filteredCount": "顯示 ${shown} / ${total} 筆"
         }
       }
     },

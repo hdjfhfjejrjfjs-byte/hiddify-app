@@ -162,7 +162,10 @@
           "blockIpRemoved": "Removed ${ip} from IP Blocklist",
           "blockIpUndo": "Undo",
           "blockIpFakeHint": "FakeIP cannot be blocked by IP",
-          "blockIpFailed": "Couldn't update IP blocklist"
+          "blockIpFailed": "Couldn't update IP blocklist",
+          "ipBlocklistRuleName": "IP Blocklist",
+          "manageBlocklist": "Manage",
+          "filteredCount": "Showing ${shown} of ${total}"
         }
       }
     },

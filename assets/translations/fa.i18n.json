@@ -162,7 +162,10 @@
           "blockIpRemoved": "‏${ip} از لیست مسدود حذف شد",
           "blockIpUndo": "بازگردانی",
           "blockIpFakeHint": "‏FakeIP با IP قابل مسدودسازی نیست",
-          "blockIpFailed": "به‌روزرسانی لیست مسدود ممکن نشد"
+          "blockIpFailed": "به‌روزرسانی لیست مسدود ممکن نشد",
+          "ipBlocklistRuleName": "لیست مسدود IP",
+          "manageBlocklist": "مدیریت",
+          "filteredCount": "نمایش ${shown} از ${total}"
         }
       }
     },

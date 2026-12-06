@@ -430,19 +430,17 @@ class HomeGeoIpMap extends HookConsumerWidget {
       [isConnected, routeHops],
     );
 
+    final mapPalette = MapThemePalette.fromColorScheme(theme.colorScheme, trueBlack: trueBlack);
+
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: trueBlack
-            ? Colors.black
-            : (isDark ? const Color(0xFF0E131B) : const Color(0xFFEEF3F9)),
+        color: mapPalette.oceanBase,
         gradient: trueBlack
             ? null
             : RadialGradient(
                 center: const Alignment(0, -0.1),
                 radius: 1.05,
-                colors: isDark
-                    ? const [Color(0xFF162030), Color(0xFF0D121A)]
-                    : const [Color(0xFFF6F9FE), Color(0xFFE6EEF7)],
+                colors: [mapPalette.oceanHighlight, mapPalette.oceanEdge],
               ),
       ),
       child: LayoutBuilder(
@@ -682,6 +680,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
                                           routeAlpha: effectiveRouteAlpha,
                                           primaryColor: theme.colorScheme.primary,
                                           successColor: semantic.success,
+                                          palette: mapPalette,
                                         ),
                                       ),
                                     ),
@@ -779,6 +778,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
                                   activeCountryCode: isConnected ? rawCode : '',
                                   highlightedCountryCodes: highlightedLabelCodes,
                                   avoidPinCenters: avoidLabelCenters,
+                                  palette: mapPalette,
                                 ),
                               ),
                             ),
@@ -970,7 +970,10 @@ class HomeGeoIpMap extends HookConsumerWidget {
                             final minCenterX = math.min(viewW * 0.5, maxHudWidth * 0.5 + 14.0);
                             final maxCenterX = math.max(viewW * 0.5, viewW - maxHudWidth * 0.5 - 14.0);
                             final hudCenterX = pinScreen.dx.clamp(minCenterX, maxCenterX);
-                            final hudTop = (pinScreen.dy + 28.0).clamp(58.0, math.max(58.0, viewH - 120.0)).toDouble();
+                            final bottomClearance = hasSpeedPill ? 168.0 : 128.0;
+                            final hudTop = (pinScreen.dy + 28.0)
+                                .clamp(58.0, math.max(58.0, viewH - bottomClearance))
+                                .toDouble();
 
                             return Stack(
                               children: [
@@ -996,6 +999,8 @@ class HomeGeoIpMap extends HookConsumerWidget {
                                               painter: SonarRingsPainter(
                                                 phase: pulseCtrl.value,
                                                 color: semantic.success,
+                                                ringColor: mapPalette.beaconRing,
+                                                ringStrokeColor: mapPalette.beaconRingStroke,
                                               ),
                                             ),
                                           ),
@@ -1064,7 +1069,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
                       if (isConnected)
                         PositionedDirectional(
                           start: 16,
-                          bottom: hasSpeedPill ? 56 : 16,
+                          bottom: hasSpeedPill ? 58 : 16,
                           child: MapLiveTrafficChip(
                             showLiveConnections: showLiveConnections,
                             snapshot: liveSnapshot,

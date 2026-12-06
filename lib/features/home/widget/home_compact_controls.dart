@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
@@ -14,9 +12,11 @@ import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/firewall/model/firewall_models.dart';
+import 'package:hiddify/features/home/widget/home_map_overlays.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_top.dart';
+import 'package:hiddify/features/proxy/model/connection_health.dart';
 import 'package:hiddify/features/proxy/model/proxy_entity.dart';
 import 'package:hiddify/features/proxy/overview/offline_proxies_provider.dart';
 import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
@@ -62,11 +62,11 @@ class HomeDualMicroPill extends ConsumerWidget {
           onTap: () => context.goNamed('proxies'),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minHeight: 36,
+              minHeight: AppHudConst.pillHeight,
               maxWidth: (MediaQuery.sizeOf(context).width - 40).clamp(160.0, 320.0),
             ),
             child: SizedBox(
-              height: 36,
+              height: AppHudConst.pillHeight,
               child: Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 10, 0),
                 child: Row(
@@ -98,7 +98,8 @@ class HomeDualMicroPill extends ConsumerWidget {
   }
 }
 
-/// Top-right connected status & one-click disconnect capsule (`[ ● Connected · Disconnect ]`).
+/// Top-right connected status, health diagnostic trigger & one-click disconnect capsule.
+/// Reflects [connectionHealthProvider] degraded / hop-pending states and adapts cleanly on narrow screens.
 class HomeTopBarConnectedAction extends ConsumerWidget {
   const HomeTopBarConnectedAction({super.key});
 
@@ -112,68 +113,144 @@ class HomeTopBarConnectedAction extends ConsumerWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final semantic = AppSemanticColors.of(context);
-    final green = semantic.success;
     final danger = semantic.danger;
     final delay = ref.watch(activeProxyNotifierProvider.select((p) => p.value?.urlTestDelay ?? 0));
     final validDelay = ConnectionConst.isValidDelay(delay);
+    final health = ref.watch(connectionHealthProvider);
+    final degraded = status is Connected && (health?.degraded ?? false);
+    final hopPending = status is Connected && (health?.hopPending ?? false);
+    final chainName = health?.chain?.present(t) ?? '';
     final screenWidth = MediaQuery.sizeOf(context).width;
+    final compactDisconnect = screenWidth < 440;
+    final showDelay = validDelay && screenWidth >= 480 && !degraded && !hopPending && status is! HotReloading;
+
+    final statusColor = degraded
+        ? semantic.warning
+        : (hopPending || status is HotReloading)
+            ? scheme.primary
+            : semantic.success;
+    final statusText = switch (status) {
+      HotReloading() => t.connection.hotReloading,
+      _ when degraded => health!.pick == HealthState.failed
+          ? t.connection.health.pickDead
+          : t.connection.health.hopFailed(chain: chainName),
+      _ when hopPending => t.connection.health.hopPending(chain: chainName),
+      _ => t.connection.connected,
+    };
 
     return Container(
-      height: 34,
-      padding: const EdgeInsetsDirectional.fromSTEB(11, 0, 4, 0),
+      key: const ValueKey('home_topbar_connected_capsule'),
+      height: AppHudConst.pillHeight,
       decoration: ShapeDecoration(
-        color: Color.alphaBlend(green.withValues(alpha: 0.14), scheme.surfaceContainerLow),
-        shape: StadiumBorder(side: BorderSide(color: green.withValues(alpha: 0.48))),
+        color: Color.alphaBlend(statusColor.withValues(alpha: 0.14), scheme.surfaceContainerLow),
+        shape: StadiumBorder(side: BorderSide(color: statusColor.withValues(alpha: 0.48))),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: green,
-              shape: BoxShape.circle,
-              boxShadow: [BoxShadow(color: green.withValues(alpha: 0.6), blurRadius: 6)],
-            ),
-          ),
-          const Gap(7),
-          Text(
-            status is HotReloading
-                ? t.connection.hotReloading
-                : (validDelay && screenWidth >= 400
-                      ? '${t.connection.connected} · ${delay}ms'
-                      : t.connection.connected),
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: green,
-              fontWeight: FontWeight.w600,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          const Gap(8),
-          Material(
-            color: danger.withValues(alpha: 0.20),
-            shape: const StadiumBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => ref.read(connectionNotifierProvider.notifier).toggleConnection(),
-              child: SizedBox(
-                height: 26,
+          Tooltip(
+            message: t.connection.health.title,
+            child: Semantics(
+              button: true,
+              label: statusText,
+              child: InkWell(
+                key: const ValueKey('home_topbar_health_btn'),
+                onTap: () => ref.read(bottomSheetsNotifierProvider.notifier).showConnectionHealth(),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.power_settings_new_rounded, size: 13, color: danger),
-                      const Gap(4),
-                      Text(
-                        t.connection.disconnect,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: danger,
-                          fontWeight: FontWeight.w600,
+                  padding: EdgeInsetsDirectional.fromSTEB(11, 0, compactDisconnect ? 6 : 8, 0),
+                  child: SizedBox(
+                    height: AppHudConst.pillHeight,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (hopPending || status is HotReloading)
+                          SizedBox.square(
+                            dimension: 11,
+                            child: CircularProgressIndicator(strokeWidth: 1.8, color: statusColor),
+                          )
+                        else if (degraded)
+                          Icon(Icons.warning_amber_rounded, size: 14, color: statusColor)
+                        else
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: statusColor,
+                              shape: BoxShape.circle,
+                              boxShadow: [BoxShadow(color: statusColor.withValues(alpha: 0.6), blurRadius: 6)],
+                            ),
+                          ),
+                        const Gap(6),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: compactDisconnect ? 96 : 168),
+                          child: Text(
+                            statusText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: statusColor,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (showDelay) ...[
+                          Text(
+                            ' · ',
+                            style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                          Text(
+                            '${delay}ms',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: semantic.delayColor(delay),
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 4),
+            child: Tooltip(
+              message: t.connection.disconnect,
+              child: Semantics(
+                button: true,
+                label: t.connection.disconnect,
+                child: Material(
+                  color: danger.withValues(alpha: 0.20),
+                  shape: const StadiumBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: const ValueKey('home_topbar_disconnect_btn'),
+                    onTap: () => ref.read(connectionNotifierProvider.notifier).toggleConnection(),
+                    child: SizedBox(
+                      height: 26,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: compactDisconnect ? 8 : 10),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.power_settings_new_rounded, size: 14, color: danger),
+                            if (!compactDisconnect) ...[
+                              const Gap(4),
+                              Text(
+                                t.connection.disconnect,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: danger,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -185,7 +262,7 @@ class HomeTopBarConnectedAction extends ConsumerWidget {
   }
 }
 
-/// Top-right Quick Settings slider icon button with status dot when special mode/chain is active.
+/// Top-right Quick Settings slider icon button with distinct semantic status dot when special mode/chain is active.
 class HomeQuickSettingsIconButton extends ConsumerWidget {
   const HomeQuickSettingsIconButton({super.key});
 
@@ -196,6 +273,7 @@ class HomeQuickSettingsIconButton extends ConsumerWidget {
 
     final t = ref.watch(translationsProvider).requireValue;
     final scheme = Theme.of(context).colorScheme;
+    final semantic = AppSemanticColors.of(context);
     final serviceMode = ref.watch(ConfigOptions.serviceMode);
     final chainStatus = ref.watch(ConfigOptions.chainStatus);
     final lanSharing = ref.watch(ConfigOptions.allowConnectionFromLan);
@@ -206,14 +284,26 @@ class HomeQuickSettingsIconButton extends ConsumerWidget {
         lanSharing ||
         killSwitchMode.isEnabled;
     final badgeColor = serviceMode == ServiceMode.proxy || killSwitchMode == KillSwitchMode.strict
-        ? scheme.error
-        : ChainConst.warpColor;
+        ? semantic.danger
+        : (killSwitchMode == KillSwitchMode.soft || lanSharing)
+            ? semantic.warning
+            : ChainConst.warpColor;
+
+    final activeHints = <String>[
+      if (serviceMode == ServiceMode.proxy) serviceMode.presentShort(t),
+      if (killSwitchMode.isEnabled) '${t.pages.settings.firewall.title}: ${killSwitchMode.presentShort(t)}',
+      if (lanSharing) t.pages.settings.inbound.lanSharing,
+      if (chainStatus != ChainStatus.off) t.pages.settings.chain.title,
+    ];
+    final tooltipText = activeHints.isEmpty
+        ? t.pages.home.quickSettings
+        : '${t.pages.home.quickSettings} (${activeHints.join(' · ')})';
 
     return Semantics(
       key: const ValueKey('home_quick_settings_button'),
-      label: t.pages.home.quickSettings,
+      label: tooltipText,
       child: IconButton(
-        tooltip: t.pages.home.quickSettings,
+        tooltip: tooltipText,
         onPressed: () => ref.read(bottomSheetsNotifierProvider.notifier).showQuickSettings(),
         icon: Stack(
           clipBehavior: Clip.none,
@@ -276,20 +366,14 @@ class AutoFallbackSpeedPill extends ConsumerWidget {
     );
 
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final semantic = AppSemanticColors.of(context);
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(999),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: Container(
-          height: 32,
+    return MapGlassSurface(
+      stadium: true,
+      child: SizedBox(
+        height: AppHudConst.pillHeight,
+        child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: ShapeDecoration(
-            color: scheme.surfaceContainerLow.withValues(alpha: 0.86),
-            shape: StadiumBorder(side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.75))),
-          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [

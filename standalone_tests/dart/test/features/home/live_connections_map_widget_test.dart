@@ -3,10 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/core/theme/app_theme.dart';
 import 'package:hiddify/core/theme/app_theme_mode.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/widget/ambient_motion.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
@@ -14,10 +17,13 @@ import 'package:hiddify/features/home/data/clash_connections_client.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
 import 'package:hiddify/features/home/notifier/live_connections_notifier.dart';
 import 'package:hiddify/features/home/notifier/quick_ip_blocklist_controller.dart';
+import 'package:hiddify/features/home/widget/home_compact_controls.dart';
 import 'package:hiddify/features/home/widget/home_geo_ip_map.dart';
+import 'package:hiddify/features/home/widget/home_map_overlays.dart';
 import 'package:hiddify/features/home/widget/world_map_painters.dart';
 import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
+import 'package:hiddify/features/proxy/model/connection_health.dart';
 import 'package:hiddify/features/proxy/overview/offline_proxies_provider.dart';
 import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
@@ -953,13 +959,25 @@ void main() {
       expect(closedIds, containsAll(<String>['conn-a1', 'conn-a2']));
       expect(find.text('Blocked 198.52.10.5/32 (added to IP Blocklist)'), findsOneWidget);
       expect(find.byKey(const ValueKey('live_sheet_banner_undo_btn')), findsOneWidget);
+      expect(find.byKey(const ValueKey('live_sheet_banner_manage_btn')), findsOneWidget);
 
-      // 3. Tapping Undo removes 198.52.10.5/32 from IP Blocklist immediately.
+      // 3. Tapping Undo removes 198.52.10.5/32 from IP Blocklist immediately, and banner auto-dismisses after 4.5s.
       await tester.tap(find.byKey(const ValueKey('live_sheet_banner_undo_btn')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(quickBlocked, isNot(contains('198.52.10.5/32')));
       expect(find.text('Removed 198.52.10.5/32 from IP Blocklist'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 4600));
+      expect(find.byKey(const ValueKey('live_sheet_action_banner')), findsNothing);
+
+      // 3b. Search query shows explicit filtered count ("Showing 1 of 2").
+      await tester.enterText(find.byKey(const ValueKey('live_connections_search_field')), 'fakeip');
+      await tester.pump();
+      expect(find.byKey(const ValueKey('live_connections_filtered_count')), findsOneWidget);
+      expect(find.text('Showing 1 of 2'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('live_connections_search_clear_btn')));
+      await tester.pump();
 
       // 4. FakeIP connection shows disabled Block IP button (never allows blocking 198.18.x.x).
       await tester.tap(find.text('fakeip.example.com'));
@@ -989,6 +1007,8 @@ void main() {
       );
     },
   );
+
+  _registerAuditPolishTests();
 }
 
 class _FakeQuickBlocklistController implements QuickIpBlocklistController {
@@ -1006,4 +1026,158 @@ class _FakeQuickBlocklistController implements QuickIpBlocklistController {
 
   @override
   Future<QuickBlockIpResult> unblockIp(String rawIp, {bool isFake = false, String dnsMode = ''}) => onUnblock(rawIp);
+}
+
+class _SpyBottomSheetsNotifier extends BottomSheetsNotifier {
+  int healthSheetOpened = 0;
+
+  @override
+  Future<void> showConnectionHealth() async {
+    healthSheetOpened++;
+  }
+}
+
+void _registerAuditPolishTests() {
+  testWidgets(
+    'UI audit fixes: ExitBeaconHud semantic delay colors, 44dp mobile map controls, and top-bar health & narrow mode',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final appTheme = AppTheme(AppThemeMode.system, 'en');
+      final darkTheme = appTheme.darkTheme(null);
+      final darkSemantic = darkTheme.extension<AppSemanticColors>()!;
+
+      // 1. ExitBeaconHud colors high latency with danger instead of hardcoded success green.
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+          ],
+          child: MaterialApp(
+            theme: darkTheme,
+            home: const Scaffold(
+              body: Center(
+                child: ExitBeaconHud(
+                  maxCardWidth: 300,
+                  identityKey: 'high-delay',
+                  countryCode: '',
+                  organization: '',
+                  nodeHeadline: 'Tokyo 01',
+                  subtitleText: 'Tokyo · Japan',
+                  delayMs: 1850,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final delayWidget = tester.widget<Text>(find.text('1850 ms'));
+      expect(delayWidget.style?.color, darkSemantic.danger);
+
+      // 2. MapControlsOverlay uses 44x44 touch target on narrow/mobile and 36x34 on desktop.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: darkTheme,
+          home: Scaffold(
+            body: Center(
+              child: MapControlsOverlay(
+                detached: false,
+                zoom: 2.0,
+                touchFriendly: true,
+                onZoomIn: () {},
+                onZoomOut: () {},
+                onRecenter: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.getSize(find.byKey(const ValueKey('map_zoom_in_btn'))),
+        AppHudConst.mobileControlSize,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: darkTheme,
+          home: Scaffold(
+            body: Center(
+              child: MapControlsOverlay(
+                detached: false,
+                zoom: 2.0,
+                touchFriendly: false,
+                onZoomIn: () {},
+                onZoomOut: () {},
+                onRecenter: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.getSize(find.byKey(const ValueKey('map_zoom_in_btn'))),
+        AppHudConst.desktopControlSize,
+      );
+
+      // 3. HomeTopBarConnectedAction shows degraded health warning, opens health sheet on tap, and collapses
+      // disconnect label to compact icon on narrow (<440px) screens.
+      final spySheets = _SpyBottomSheetsNotifier();
+      tester.view.physicalSize = const Size(380, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+          translationsProvider.overrideWith((_) => AppLocale.en.build()),
+          connectionNotifierProvider.overrideWith(_ConnectedStubNotifier.new),
+          activeProxyNotifierProvider.overrideWith(_StubHighDelayActiveProxy.new),
+          connectionHealthProvider.overrideWithValue(
+            ConnectionHealth(
+              status: const Connected(),
+              mainGroup: 'select',
+              pickTag: 'Tokyo 01',
+              server: OutboundInfo(tag: 'Tokyo 01', urlTestDelay: 65535),
+              fastest: null,
+              hop: null,
+              chain: null,
+            ),
+          ),
+          bottomSheetsNotifierProvider.overrideWith(() => spySheets),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(sharedPreferencesProvider.future);
+      await container.read(translationsProvider.future);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: darkTheme,
+            home: const Scaffold(
+              body: Center(child: HomeTopBarConnectedAction()),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
+      expect(find.text('Disconnect'), findsNothing); // Collapsed to icon on 380px narrow viewport
+      await tester.tap(find.byKey(const ValueKey('home_topbar_health_btn')));
+      await tester.pump();
+      expect(spySheets.healthSheetOpened, 1);
+    },
+  );
+}
+
+class _StubHighDelayActiveProxy extends ActiveProxyNotifier {
+  @override
+  AsyncValue<OutboundInfo> build() => AsyncData(
+        OutboundInfo(
+          tag: 'Tokyo 01',
+          urlTestDelay: 1850,
+        ),
+      );
 }
