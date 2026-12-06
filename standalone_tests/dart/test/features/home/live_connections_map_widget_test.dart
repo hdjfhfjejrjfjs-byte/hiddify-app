@@ -13,6 +13,7 @@ import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/data/clash_connections_client.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
 import 'package:hiddify/features/home/notifier/live_connections_notifier.dart';
+import 'package:hiddify/features/home/notifier/quick_ip_blocklist_controller.dart';
 import 'package:hiddify/features/home/widget/home_geo_ip_map.dart';
 import 'package:hiddify/features/home/widget/world_map_painters.dart';
 import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
@@ -731,4 +732,278 @@ void main() {
       expect(find.text('alpha.example.de'), findsNothing);
     },
   );
+
+  testWidgets(
+    'connection detail quick-blocks IP, closes matching active sockets, supports Undo/Unblock, and guards FakeIP',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1100, 960));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      SharedPreferences.setMockInitialValues({
+        'live_map_show_connections': true,
+        'live_map_refresh_enabled': false,
+        'reduce_animations': true,
+      });
+      final prefs = await SharedPreferences.getInstance();
+
+      final quickBlocked = <String>{};
+      final otherBlocked = <String>{'203.0.113.99/32'};
+      final blockStateRevision = ValueNotifier<int>(0);
+      addTearDown(blockStateRevision.dispose);
+      final closedIds = <String>[];
+      var failNextBlock = false;
+
+      final fakeController = _FakeQuickBlocklistController(
+        onBlock: (rawIp, {required isFake, required dnsMode}) async {
+          final check = validateBlockableIp(rawIp, isFake: isFake, dnsMode: dnsMode);
+          if (check.rejection != null || check.cidr == null) {
+            return QuickBlockIpResult(status: check.rejection ?? QuickBlockIpStatus.invalidIp);
+          }
+          if (failNextBlock) {
+            failNextBlock = false;
+            return QuickBlockIpResult(status: QuickBlockIpStatus.failed, cidr: check.cidr);
+          }
+          final added = quickBlocked.add(check.cidr!);
+          blockStateRevision.value++;
+          return QuickBlockIpResult(
+            status: added ? QuickBlockIpStatus.blocked : QuickBlockIpStatus.alreadyBlocked,
+            cidr: check.cidr,
+          );
+        },
+        onUnblock: (rawIp) async {
+          final norm = normalizeSingleIpCidrEntry(rawIp);
+          if (norm == null) return const QuickBlockIpResult(status: QuickBlockIpStatus.invalidIp);
+          quickBlocked.remove(norm);
+          blockStateRevision.value++;
+          return QuickBlockIpResult(status: QuickBlockIpStatus.unblocked, cidr: norm);
+        },
+      );
+
+      final response = RawClashConnectionsResponse(
+        downloadTotal: 80000,
+        uploadTotal: 20000,
+        connections: [
+          RawClashConnection(
+            id: 'conn-a1',
+            network: 'tcp',
+            inboundType: 'tun/tun-in',
+            sourceIp: '172.19.0.1',
+            sourcePort: 51001,
+            destinationIp: '198.52.10.5',
+            destinationPort: 443,
+            host: 'target.example.de',
+            dnsMode: 'normal',
+            processPath: '/Applications/Safari.app/Contents/MacOS/Safari',
+            processId: 4821,
+            chains: const ['🇯🇵 Tokyo 01 § 0', 'select'],
+            rule: 'domain_suffix',
+            rulePayload: 'example.de',
+            uploadBytes: 4096,
+            downloadBytes: 24576,
+            startedAt: DateTime.utc(2026, 12, 6, 12),
+          ),
+          RawClashConnection(
+            id: 'conn-a2',
+            network: 'udp',
+            inboundType: 'tun/tun-in',
+            sourceIp: '172.19.0.1',
+            sourcePort: 51002,
+            destinationIp: '198.52.10.5',
+            destinationPort: 443,
+            host: 'cdn.example.de',
+            dnsMode: 'normal',
+            processPath: '/Applications/Safari.app/Contents/MacOS/Safari',
+            processId: 4821,
+            chains: const ['🇯🇵 Tokyo 01 § 0', 'select'],
+            rule: 'domain_suffix',
+            rulePayload: 'example.de',
+            uploadBytes: 1024,
+            downloadBytes: 4096,
+            startedAt: DateTime.utc(2026, 12, 6, 12),
+          ),
+          RawClashConnection(
+            id: 'conn-fake',
+            network: 'tcp',
+            inboundType: 'tun/tun-in',
+            sourceIp: '172.19.0.1',
+            sourcePort: 51003,
+            destinationIp: '198.18.0.12',
+            destinationPort: 443,
+            host: 'fakeip.example.com',
+            dnsMode: 'fake-ip',
+            processPath: '/usr/bin/curl',
+            processId: 9001,
+            chains: const ['🇯🇵 Tokyo 01 § 0', 'select'],
+            rule: 'final',
+            rulePayload: '',
+            uploadBytes: 512,
+            downloadBytes: 1024,
+            startedAt: DateTime.utc(2026, 12, 6, 12),
+          ),
+          RawClashConnection(
+            id: 'conn-other-blocked',
+            network: 'tcp',
+            inboundType: 'tun/tun-in',
+            sourceIp: '172.19.0.1',
+            sourcePort: 51004,
+            destinationIp: '203.0.113.99',
+            destinationPort: 443,
+            host: 'already-custom.example.org',
+            dnsMode: 'normal',
+            processPath: '/usr/bin/curl',
+            processId: 9002,
+            chains: const ['block'],
+            rule: 'ip_cidr',
+            rulePayload: '203.0.113.99/32',
+            uploadBytes: 0,
+            downloadBytes: 0,
+            startedAt: DateTime.utc(2026, 12, 6, 12),
+          ),
+        ],
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+          translationsProvider.overrideWith((_) => AppLocale.en.build()),
+          connectionNotifierProvider.overrideWith(_ConnectedStubNotifier.new),
+          mainOutboundsNotifierProvider.overrideWith(_StubMainOutbounds.new),
+          proxiesOverviewNotifierProvider.overrideWith(_StubOverviewNotifier.new),
+          activeProfileProxiesProvider.overrideWith((_) => Future.value(const [])),
+          clashConnectionsFetcherProvider.overrideWithValue(
+            ({required int port, required String secret}) async => ClashFetchSuccess(
+              RawClashConnectionsResponse(
+                downloadTotal: response.downloadTotal,
+                uploadTotal: response.uploadTotal,
+                connections: response.connections.where((c) => !closedIds.contains(c.id)).toList(),
+              ),
+            ),
+          ),
+          clashConnectionCloserProvider.overrideWithValue(
+            ({required int port, required String secret, required String connectionId}) async {
+              closedIds.add(connectionId);
+              return true;
+            },
+          ),
+          quickIpBlocklistControllerProvider.overrideWithValue(fakeController),
+          quickBlockedIpsProvider.overrideWith((ref) {
+            void listener() => ref.invalidateSelf();
+            blockStateRevision.addListener(listener);
+            ref.onDispose(() => blockStateRevision.removeListener(listener));
+            return QuickBlocklistState(
+              quickBlockedCidrs: Set<String>.unmodifiable(quickBlocked),
+              otherBlockedCidrs: otherBlocked,
+            );
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(sharedPreferencesProvider.future);
+      await container.read(translationsProvider.future);
+      final appTheme = AppTheme(AppThemeMode.system, 'en');
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: appTheme.lightTheme(null),
+            darkTheme: appTheme.darkTheme(null),
+            themeMode: ThemeMode.dark,
+            home: const Scaffold(body: SizedBox.expand(child: HomeGeoIpMap())),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      // Open live connections sheet, trigger one-shot refresh, and switch to Connections tab.
+      await tester.tap(find.byKey(const ValueKey('map_live_traffic_inspector_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.byKey(const ValueKey('live_sheet_manual_refresh_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('Connections'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // 1. Failure surfaces inline error banner without closing sockets.
+      failNextBlock = true;
+      await tester.tap(find.text('target.example.de'));
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const ValueKey('live_conn_block_ip_conn-a1')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('live_conn_block_ip_conn-a1')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byKey(const ValueKey('live_sheet_action_banner')), findsOneWidget);
+      expect(find.text("Couldn't update IP blocklist"), findsOneWidget);
+      expect(closedIds, isEmpty);
+
+      // 2. Blocking 198.52.10.5 adds 198.52.10.5/32, closes BOTH active sockets for that IP, and offers Undo.
+      await tester.ensureVisible(find.byKey(const ValueKey('live_conn_block_ip_conn-a1')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('live_conn_block_ip_conn-a1')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(quickBlocked, contains('198.52.10.5/32'));
+      expect(closedIds, containsAll(<String>['conn-a1', 'conn-a2']));
+      expect(find.text('Blocked 198.52.10.5/32 (added to IP Blocklist)'), findsOneWidget);
+      expect(find.byKey(const ValueKey('live_sheet_banner_undo_btn')), findsOneWidget);
+
+      // 3. Tapping Undo removes 198.52.10.5/32 from IP Blocklist immediately.
+      await tester.tap(find.byKey(const ValueKey('live_sheet_banner_undo_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(quickBlocked, isNot(contains('198.52.10.5/32')));
+      expect(find.text('Removed 198.52.10.5/32 from IP Blocklist'), findsOneWidget);
+
+      // 4. FakeIP connection shows disabled Block IP button (never allows blocking 198.18.x.x).
+      await tester.tap(find.text('fakeip.example.com'));
+      await tester.pump();
+      final fakeBtn = tester.widget<OutlinedButton>(
+        find.byKey(const ValueKey('live_conn_block_ip_conn-fake')),
+      );
+      expect(fakeBtn.onPressed, isNull);
+      await tester.tap(find.text('fakeip.example.com'));
+      await tester.pump();
+
+      // 5. Connection already blocked by another custom rule shows disabled "Blocked" button.
+      await tester.tap(find.text('already-custom.example.org'));
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const ValueKey('live_conn_block_ip_conn-other-blocked')));
+      await tester.pump();
+      final otherBtn = tester.widget<OutlinedButton>(
+        find.byKey(const ValueKey('live_conn_block_ip_conn-other-blocked')),
+      );
+      expect(otherBtn.onPressed, isNull);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('live_conn_block_ip_conn-other-blocked')),
+          matching: find.text('Blocked'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+}
+
+class _FakeQuickBlocklistController implements QuickIpBlocklistController {
+  _FakeQuickBlocklistController({
+    required this.onBlock,
+    required this.onUnblock,
+  });
+
+  final Future<QuickBlockIpResult> Function(String rawIp, {required bool isFake, required String dnsMode}) onBlock;
+  final Future<QuickBlockIpResult> Function(String rawIp) onUnblock;
+
+  @override
+  Future<QuickBlockIpResult> blockIp(String rawIp, {bool isFake = false, String dnsMode = ''}) =>
+      onBlock(rawIp, isFake: isFake, dnsMode: dnsMode);
+
+  @override
+  Future<QuickBlockIpResult> unblockIp(String rawIp, {bool isFake = false, String dnsMode = ''}) => onUnblock(rawIp);
 }

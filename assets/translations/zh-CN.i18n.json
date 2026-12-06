@@ -154,7 +154,15 @@
           "copied": "已复制",
           "closeConnection": "断开连接",
           "closeFailed": "无法断开该连接",
-          "selectRouteTitle": "选择重合链路"
+          "selectRouteTitle": "选择重合链路",
+          "blockIp": "拉黑 IP",
+          "unblockIp": "移出黑名单",
+          "ipBlockedBadge": "已在黑名单",
+          "blockIpAdded": "已将 ${ip} 加入黑名单",
+          "blockIpRemoved": "已将 ${ip} 移出黑名单",
+          "blockIpUndo": "撤销",
+          "blockIpFakeHint": "FakeIP 为虚拟地址，不支持按 IP 拉黑",
+          "blockIpFailed": "更新 IP 黑名单失败"
         }
       }
     },

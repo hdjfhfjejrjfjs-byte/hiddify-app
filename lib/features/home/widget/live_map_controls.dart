@@ -11,6 +11,7 @@ import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
 import 'package:hiddify/features/home/notifier/live_connections_notifier.dart';
+import 'package:hiddify/features/home/notifier/quick_ip_blocklist_controller.dart';
 import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
 import 'package:hiddify/features/proxy/active/ip_widget.dart';
 import 'package:hiddify/utils/number_formatters.dart';
@@ -738,7 +739,11 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
   String? _copiedConnId;
   Timer? _copyResetTimer;
   final Set<String> _closingIds = {};
-  bool _closeFailedBanner = false;
+  final Set<String> _blockingIds = {};
+  String? _bannerMessage;
+  bool _bannerIsError = false;
+  String? _bannerUndoCidr;
+  bool _bannerUndoBusy = false;
 
   @override
   void initState() {
@@ -782,11 +787,11 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
     });
   }
 
-  Future<void> _closeConnection(String connId) async {
+  Future<void> _closeConnection(String connId, Translations t) async {
     if (_closingIds.contains(connId)) return;
     setState(() {
       _closingIds.add(connId);
-      _closeFailedBanner = false;
+      _clearBanner();
     });
     try {
       final ok = await ref.read(liveConnectionsNotifierProvider.notifier).closeConnection(connId);
@@ -796,11 +801,121 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
           setState(() => _expandedConnId = null);
         }
       } else {
-        setState(() => _closeFailedBanner = true);
+        setState(() {
+          _bannerMessage = t.pages.home.map.live.closeFailed;
+          _bannerIsError = true;
+          _bannerUndoCidr = null;
+        });
       }
     } finally {
       if (mounted) {
         setState(() => _closingIds.remove(connId));
+      }
+    }
+  }
+
+  void _clearBanner() {
+    _bannerMessage = null;
+    _bannerIsError = false;
+    _bannerUndoCidr = null;
+  }
+
+  Future<void> _blockConnectionIp(LiveConnectionEntry conn, Translations t) async {
+    if (_blockingIds.contains(conn.id)) return;
+    final liveStrings = t.pages.home.map.live;
+    setState(() {
+      _blockingIds.add(conn.id);
+      _clearBanner();
+    });
+    try {
+      final result = await ref.read(quickIpBlocklistControllerProvider).blockIp(
+            conn.destinationIp,
+            isFake: conn.isFakeIp,
+            dnsMode: conn.dnsMode,
+          );
+      if (!mounted) return;
+      if (!result.isSuccess || result.cidr == null) {
+        setState(() {
+          _bannerMessage = result.status == QuickBlockIpStatus.fakeIp
+              ? liveStrings.blockIpFakeHint
+              : liveStrings.blockIpFailed;
+          _bannerIsError = true;
+          _bannerUndoCidr = null;
+        });
+        return;
+      }
+
+      final cidr = result.cidr!;
+      // Immediately sever active sockets targeting this blocked IP so the block takes effect right away.
+      final activeConnections = ref.read(liveConnectionsNotifierProvider).connections;
+      final idsToClose = <String>{conn.id};
+      for (final item in activeConnections) {
+        if (item.id == conn.id) continue;
+        final itemCheck = validateBlockableIp(
+          item.destinationIp,
+          isFake: item.isFakeIp,
+          dnsMode: item.dnsMode,
+        );
+        if (itemCheck.cidr == cidr) {
+          idsToClose.add(item.id);
+        }
+      }
+      final liveNotifier = ref.read(liveConnectionsNotifierProvider.notifier);
+      await Future.wait(
+        idsToClose.map((id) => liveNotifier.closeConnection(id).catchError((_) => false)),
+      );
+      if (!mounted) return;
+      setState(() {
+        if (_expandedConnId == conn.id) {
+          _expandedConnId = null;
+        }
+        _bannerMessage = liveStrings.blockIpAdded(ip: cidr);
+        _bannerIsError = false;
+        _bannerUndoCidr = result.status == QuickBlockIpStatus.blocked ? cidr : null;
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _blockingIds.remove(conn.id));
+      }
+    }
+  }
+
+  Future<void> _unblockIp(String rawIp, {String? connId, required Translations t}) async {
+    if (connId != null && _blockingIds.contains(connId)) return;
+    if (connId == null && _bannerUndoBusy) return;
+    final liveStrings = t.pages.home.map.live;
+    setState(() {
+      if (connId != null) {
+        _blockingIds.add(connId);
+      } else {
+        _bannerUndoBusy = true;
+      }
+    });
+    try {
+      final result = await ref.read(quickIpBlocklistControllerProvider).unblockIp(rawIp);
+      if (!mounted) return;
+      if (!result.isSuccess) {
+        setState(() {
+          _bannerMessage = liveStrings.blockIpFailed;
+          _bannerIsError = true;
+          _bannerUndoCidr = null;
+        });
+        return;
+      }
+      setState(() {
+        _bannerMessage = liveStrings.blockIpRemoved(ip: result.cidr ?? rawIp);
+        _bannerIsError = false;
+        _bannerUndoCidr = null;
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          if (connId != null) {
+            _blockingIds.remove(connId);
+          } else {
+            _bannerUndoBusy = false;
+          }
+        });
       }
     }
   }
@@ -1108,33 +1223,56 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                 ),
               ),
 
-            // Inline close-connection failure banner (always visible inside modal sheet)
-            if (_closeFailedBanner)
+            // Inline action feedback banner (always visible inside modal sheet, with optional Undo)
+            if (_bannerMessage != null && _bannerMessage!.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
                 child: Container(
+                  key: const ValueKey('live_sheet_action_banner'),
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
-                    color: semantic.danger.withValues(alpha: 0.12),
+                    color: (_bannerIsError ? semantic.danger : semantic.success).withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: semantic.danger.withValues(alpha: 0.35)),
+                    border: Border.all(
+                      color: (_bannerIsError ? semantic.danger : semantic.success).withValues(alpha: 0.35),
+                    ),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.warning_amber_rounded, size: 16, color: semantic.danger),
+                      Icon(
+                        _bannerIsError ? Icons.warning_amber_rounded : Icons.check_circle_outline_rounded,
+                        size: 16,
+                        color: _bannerIsError ? semantic.danger : semantic.success,
+                      ),
                       const Gap(6),
                       Expanded(
                         child: Text(
-                          liveStrings.closeFailed,
+                          _bannerMessage!,
                           style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurface),
                         ),
                       ),
+                      if (_bannerUndoCidr != null) ...[
+                        const Gap(4),
+                        TextButton(
+                          key: const ValueKey('live_sheet_banner_undo_btn'),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: _bannerUndoBusy
+                              ? null
+                              : () => unawaited(_unblockIp(_bannerUndoCidr!, t: t)),
+                          child: Text(liveStrings.blockIpUndo),
+                        ),
+                      ],
                       IconButton(
                         visualDensity: VisualDensity.compact,
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
                         icon: const Icon(Icons.close_rounded, size: 16),
-                        onPressed: () => setState(() => _closeFailedBanner = false),
+                        onPressed: () => setState(_clearBanner),
                       ),
                     ],
                   ),
@@ -1328,6 +1466,7 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
     }
 
     final now = DateTime.now().toUtc();
+    final blocklistState = ref.watch(quickBlockedIpsProvider);
 
     return ListView.separated(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -1338,6 +1477,16 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
         final isExpanded = _expandedConnId == conn.id;
         final isCopied = _copiedConnId == conn.id;
         final isClosing = _closingIds.contains(conn.id);
+        final isBlocking = _blockingIds.contains(conn.id);
+        final ipCheck = validateBlockableIp(
+          conn.destinationIp,
+          isFake: conn.isFakeIp,
+          dnsMode: conn.dnsMode,
+        );
+        final blockCidr = ipCheck.cidr;
+        final isQuickBlocked = blockCidr != null && blocklistState.isQuickBlocked(blockCidr);
+        final isBlockedByOther = blockCidr != null && !isQuickBlocked && blocklistState.isBlockedByOtherRule(blockCidr);
+        final isIpBlocked = isQuickBlocked || isBlockedByOther;
         final routeColor = switch (conn.routeKind) {
           LiveRouteKind.proxy => semantic.success,
           LiveRouteKind.direct => semantic.info,
@@ -1494,16 +1643,18 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // 1. Destination IP:Port + Geo/ASN + FakeIP badge
-                      if (targetMetaParts.isNotEmpty || conn.isFakeIp)
+                      // 1. Destination IP:Port + Geo/ASN + FakeIP / Blocked badge
+                      if (targetMetaParts.isNotEmpty || conn.isFakeIp || isIpBlocked)
                         _DetailRow(
                           label: liveStrings.destination,
                           value: targetMetaParts.isNotEmpty
                               ? targetMetaParts.join(' · ')
                               : conn.destinationEndpoint,
                           ltrValue: true,
-                          badge: conn.isFakeIp ? liveStrings.fakeIp : null,
-                          badgeColor: semantic.warning,
+                          badge: conn.isFakeIp
+                              ? liveStrings.fakeIp
+                              : (isIpBlocked ? liveStrings.ipBlockedBadge : null),
+                          badgeColor: conn.isFakeIp ? semantic.warning : semantic.danger,
                         ),
 
                       // 2. Process / PID / Path (omitted cleanly when unavailable on core/iOS)
@@ -1555,47 +1706,110 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
 
                       const Gap(8),
 
-                      // 6. Compact inline actions: Copy target + Close connection
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          TextButton.icon(
-                            key: ValueKey('live_conn_copy_${conn.id}'),
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              foregroundColor: isCopied ? semantic.success : null,
+                      // 6. Compact inline actions: Copy target + Quick Block/Unblock IP + Close connection
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: Wrap(
+                          alignment: WrapAlignment.end,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            TextButton.icon(
+                              key: ValueKey('live_conn_copy_${conn.id}'),
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                foregroundColor: isCopied ? semantic.success : null,
+                              ),
+                              onPressed: () => _copyTarget(conn),
+                              icon: Icon(
+                                isCopied ? Icons.check_rounded : Icons.copy_rounded,
+                                size: 15,
+                              ),
+                              label: Text(isCopied ? liveStrings.copied : liveStrings.copy),
                             ),
-                            onPressed: () => _copyTarget(conn),
-                            icon: Icon(
-                              isCopied ? Icons.check_rounded : Icons.copy_rounded,
-                              size: 15,
+                            if (blockCidr != null)
+                              OutlinedButton.icon(
+                                key: ValueKey('live_conn_block_ip_${conn.id}'),
+                                style: OutlinedButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  foregroundColor: isQuickBlocked
+                                      ? semantic.success
+                                      : (isBlockedByOther ? scheme.onSurfaceVariant : semantic.danger),
+                                  side: BorderSide(
+                                    color: (isQuickBlocked
+                                            ? semantic.success
+                                            : (isBlockedByOther ? scheme.outlineVariant : semantic.danger))
+                                        .withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                onPressed: (isBlocking || isBlockedByOther)
+                                    ? null
+                                    : () => unawaited(
+                                          isQuickBlocked
+                                              ? _unblockIp(blockCidr, connId: conn.id, t: t)
+                                              : _blockConnectionIp(conn, t),
+                                        ),
+                                icon: isBlocking
+                                    ? SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 1.8,
+                                          color: isQuickBlocked ? semantic.success : semantic.danger,
+                                        ),
+                                      )
+                                    : Icon(
+                                        isQuickBlocked
+                                            ? Icons.remove_circle_outline_rounded
+                                            : Icons.block_rounded,
+                                        size: 15,
+                                      ),
+                                label: Text(
+                                  isQuickBlocked
+                                      ? liveStrings.unblockIp
+                                      : (isBlockedByOther ? liveStrings.ipBlockedBadge : liveStrings.blockIp),
+                                ),
+                              )
+                            else if (ipCheck.rejection == QuickBlockIpStatus.fakeIp)
+                              Tooltip(
+                                message: liveStrings.blockIpFakeHint,
+                                child: OutlinedButton.icon(
+                                  key: ValueKey('live_conn_block_ip_${conn.id}'),
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  ),
+                                  onPressed: null,
+                                  icon: const Icon(Icons.block_rounded, size: 15),
+                                  label: Text(liveStrings.blockIp),
+                                ),
+                              ),
+                            FilledButton.tonalIcon(
+                              key: ValueKey('live_conn_close_${conn.id}'),
+                              style: FilledButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                backgroundColor: semantic.danger.withValues(alpha: 0.14),
+                                foregroundColor: semantic.danger,
+                              ),
+                              onPressed: isClosing ? null : () => unawaited(_closeConnection(conn.id, t)),
+                              icon: isClosing
+                                  ? SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 1.8,
+                                        color: semantic.danger,
+                                      ),
+                                    )
+                                  : const Icon(Icons.close_rounded, size: 15),
+                              label: Text(liveStrings.closeConnection),
                             ),
-                            label: Text(isCopied ? liveStrings.copied : liveStrings.copy),
-                          ),
-                          const Gap(8),
-                          FilledButton.tonalIcon(
-                            key: ValueKey('live_conn_close_${conn.id}'),
-                            style: FilledButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              backgroundColor: semantic.danger.withValues(alpha: 0.14),
-                              foregroundColor: semantic.danger,
-                            ),
-                            onPressed: isClosing ? null : () => unawaited(_closeConnection(conn.id)),
-                            icon: isClosing
-                                ? SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 1.8,
-                                      color: semantic.danger,
-                                    ),
-                                  )
-                                : const Icon(Icons.close_rounded, size: 15),
-                            label: Text(liveStrings.closeConnection),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ],
                   ),

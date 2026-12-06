@@ -154,7 +154,15 @@
           "copied": "Copied",
           "closeConnection": "Close",
           "closeFailed": "Couldn't close connection",
-          "selectRouteTitle": "Select route"
+          "selectRouteTitle": "Select route",
+          "blockIp": "Block IP",
+          "unblockIp": "Unblock IP",
+          "ipBlockedBadge": "Blocked",
+          "blockIpAdded": "Blocked ${ip} (added to IP Blocklist)",
+          "blockIpRemoved": "Removed ${ip} from IP Blocklist",
+          "blockIpUndo": "Undo",
+          "blockIpFakeHint": "FakeIP cannot be blocked by IP",
+          "blockIpFailed": "Couldn't update IP blocklist"
         }
       }
     },

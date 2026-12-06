@@ -154,7 +154,15 @@
           "copied": "کپی شد",
           "closeConnection": "بستن اتصال",
           "closeFailed": "بستن اتصال ممکن نشد",
-          "selectRouteTitle": "انتخاب مسیر"
+          "selectRouteTitle": "انتخاب مسیر",
+          "blockIp": "مسدود کردن IP",
+          "unblockIp": "رفع مسدودیت IP",
+          "ipBlockedBadge": "مسدود شده",
+          "blockIpAdded": "‏${ip} به لیست مسدود اضافه شد",
+          "blockIpRemoved": "‏${ip} از لیست مسدود حذف شد",
+          "blockIpUndo": "بازگردانی",
+          "blockIpFakeHint": "‏FakeIP با IP قابل مسدودسازی نیست",
+          "blockIpFailed": "به‌روزرسانی لیست مسدود ممکن نشد"
         }
       }
     },

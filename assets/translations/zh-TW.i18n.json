@@ -154,7 +154,15 @@
           "copied": "已複製",
           "closeConnection": "中斷連線",
           "closeFailed": "無法中斷該連線",
-          "selectRouteTitle": "選擇重合鏈路"
+          "selectRouteTitle": "選擇重合鏈路",
+          "blockIp": "封鎖 IP",
+          "unblockIp": "移出黑名單",
+          "ipBlockedBadge": "已在黑名單",
+          "blockIpAdded": "已將 ${ip} 加入黑名單",
+          "blockIpRemoved": "已將 ${ip} 移出黑名單",
+          "blockIpUndo": "復原",
+          "blockIpFakeHint": "FakeIP 為虛擬位址，不支援依 IP 封鎖",
+          "blockIpFailed": "更新 IP 黑名單失敗"
         }
       }
     },

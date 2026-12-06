@@ -6,9 +6,11 @@ import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/features/home/data/destination_geo_resolver.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
+import 'package:hiddify/features/home/notifier/quick_ip_blocklist_controller.dart';
 import 'package:hiddify/features/home/widget/live_map_controls.dart';
 import 'package:hiddify/features/home/widget/world_map_painters.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/hiddifycore/generated/v2/config/route_rule.pb.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -669,6 +671,138 @@ void main() {
       expect(withPrimary.overlapsPrimaryRoute, isTrue);
       // Bows to opposite (-normal) side when overlapping primary tunnel!
       expect(withPrimary.controlPoint.dx, lessThan(src.dx - 40.0));
+    });
+  });
+
+  group('Quick IP blocklist validation and rule mutations', () {
+    test('normalizes valid IPv4/IPv6/mapped IPs and rejects FakeIP, loopback, unspecified, invalid', () {
+      expect(validateBlockableIp('198.52.10.5'), (cidr: '198.52.10.5/32', rejection: null));
+      expect(validateBlockableIp(' 192.168.1.50 '), (cidr: '192.168.1.50/32', rejection: null));
+      expect(
+        validateBlockableIp('[2606:4700:4700::1111%en0]'),
+        (cidr: '2606:4700:4700::1111/128', rejection: null),
+      );
+      expect(
+        validateBlockableIp('::ffff:198.52.10.5'),
+        (cidr: '198.52.10.5/32', rejection: null),
+      );
+
+      // Synthetic FakeIPs must never be blocked by IP.
+      expect(validateBlockableIp('198.18.0.12').rejection, QuickBlockIpStatus.fakeIp);
+      expect(validateBlockableIp('198.19.255.1').rejection, QuickBlockIpStatus.fakeIp);
+      expect(validateBlockableIp('fc00::12').rejection, QuickBlockIpStatus.fakeIp);
+      expect(validateBlockableIp('1.1.1.1', isFake: true).rejection, QuickBlockIpStatus.fakeIp);
+      expect(validateBlockableIp('1.1.1.1', dnsMode: 'fake-ip').rejection, QuickBlockIpStatus.fakeIp);
+
+      // Loopback and unspecified addresses are rejected.
+      expect(validateBlockableIp('127.0.0.1').rejection, QuickBlockIpStatus.loopbackIp);
+      expect(validateBlockableIp('::1').rejection, QuickBlockIpStatus.loopbackIp);
+      expect(validateBlockableIp('::ffff:127.0.0.1').rejection, QuickBlockIpStatus.loopbackIp);
+      expect(validateBlockableIp('0.0.0.0').rejection, QuickBlockIpStatus.loopbackIp);
+      expect(validateBlockableIp('::').rejection, QuickBlockIpStatus.loopbackIp);
+
+      // Empty and unparseable values are rejected.
+      expect(validateBlockableIp('').rejection, QuickBlockIpStatus.invalidIp);
+      expect(validateBlockableIp('example.com').rejection, QuickBlockIpStatus.invalidIp);
+    });
+
+    test('normalizeSingleIpCidrEntry matches host CIDRs and ignores wider subnets', () {
+      expect(normalizeSingleIpCidrEntry('198.52.10.5'), '198.52.10.5/32');
+      expect(normalizeSingleIpCidrEntry('198.52.10.5/32'), '198.52.10.5/32');
+      expect(normalizeSingleIpCidrEntry('2606:4700::1'), '2606:4700::1/128');
+      expect(normalizeSingleIpCidrEntry('2606:4700::1/128'), '2606:4700::1/128');
+      expect(normalizeSingleIpCidrEntry('198.52.10.0/24'), isNull);
+      expect(normalizeSingleIpCidrEntry('2606:4700::/48'), isNull);
+      expect(normalizeSingleIpCidrEntry('not-an-ip'), isNull);
+    });
+
+    test('creates, deduplicates, re-enables, and cleans up the IP Blocklist rule without mutating originals', () {
+      final created = buildQuickIpBlocklistRule('198.52.10.5/32');
+      expect(created.name, kQuickIpBlocklistRuleName);
+      expect(created.outbound, Outbound.block);
+      expect(created.enabled, isTrue);
+      expect(created.ipCidrs, ['198.52.10.5/32']);
+
+      // Deduplicates bare IP vs /32 and does not mutate existing instance.
+      final existingBare = Rule(
+        name: kQuickIpBlocklistRuleName,
+        enabled: true,
+        outbound: Outbound.block,
+        network: Network.all,
+        ipCidrs: ['198.52.10.5'],
+      );
+      final dup = addCidrToQuickBlocklistRule(existingBare, '198.52.10.5/32');
+      expect(dup.added, isFalse);
+      expect(dup.updatedRule.ipCidrs, ['198.52.10.5']);
+
+      // Re-enables a disabled IP Blocklist rule even if the CIDR was already listed.
+      final disabled = Rule(
+        name: kQuickIpBlocklistRuleName,
+        enabled: false,
+        outbound: Outbound.block,
+        network: Network.all,
+        ipCidrs: ['198.52.10.5/32'],
+      );
+      final reenabled = addCidrToQuickBlocklistRule(disabled, '198.52.10.5/32');
+      expect(reenabled.added, isTrue);
+      expect(reenabled.updatedRule.enabled, isTrue);
+      expect(disabled.enabled, isFalse);
+
+      // Removing last IP from a pure IP Blocklist rule requests deletion.
+      final deleted = removeCidrFromQuickBlocklistRule(created, '198.52.10.5/32');
+      expect(deleted.removed, isTrue);
+      expect(deleted.shouldDelete, isTrue);
+      expect(deleted.updatedRule, isNull);
+      expect(created.ipCidrs, ['198.52.10.5/32']);
+
+      // Removing an IP when other conditions exist preserves the rule.
+      final mixed = Rule(
+        name: kQuickIpBlocklistRuleName,
+        enabled: true,
+        outbound: Outbound.block,
+        network: Network.all,
+        ipCidrs: ['198.52.10.5/32'],
+        domains: ['ads.example.com'],
+      );
+      final kept = removeCidrFromQuickBlocklistRule(mixed, '198.52.10.5/32');
+      expect(kept.removed, isTrue);
+      expect(kept.shouldDelete, isFalse);
+      expect(kept.updatedRule?.ipCidrs, isEmpty);
+      expect(kept.updatedRule?.domains, ['ads.example.com']);
+    });
+
+    test('extractQuickBlocklistState separates quick-blocklist from custom block rules and skips disabled/direct', () {
+      final state = extractQuickBlocklistState([
+        Rule(
+          name: kQuickIpBlocklistRuleName,
+          enabled: true,
+          outbound: Outbound.block,
+          ipCidrs: ['198.52.10.5/32', '198.52.10.0/24'],
+        ),
+        Rule(
+          name: 'Custom Block',
+          enabled: true,
+          outbound: Outbound.block,
+          ipCidrs: ['203.0.113.9'],
+        ),
+        Rule(
+          name: 'Disabled Block',
+          enabled: false,
+          outbound: Outbound.block,
+          ipCidrs: ['203.0.113.88/32'],
+        ),
+        Rule(
+          name: 'Direct Rule',
+          enabled: true,
+          outbound: Outbound.direct,
+          ipCidrs: ['203.0.113.77/32'],
+        ),
+      ]);
+
+      expect(state.isQuickBlocked('198.52.10.5/32'), isTrue);
+      expect(state.isBlockedByOtherRule('203.0.113.9/32'), isTrue);
+      expect(state.isBlocked('203.0.113.88/32'), isFalse);
+      expect(state.isBlocked('203.0.113.77/32'), isFalse);
     });
   });
 }
