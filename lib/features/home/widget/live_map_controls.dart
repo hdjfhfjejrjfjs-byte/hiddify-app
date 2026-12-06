@@ -295,10 +295,12 @@ class LiveHubHoverTooltip extends StatelessWidget {
                 const Gap(3),
                 Text(
                   [
+                    if (hub.routeKind == LiveRouteKind.proxy && hub.outboundTag.isNotEmpty) hub.outboundTag,
                     connectionCountLabel,
                     if (hub.totalBps > 0) '↓ ${hub.downloadBps.speed()}',
                     if (hub.topHosts.isNotEmpty) hub.topHosts.first,
                   ].join(' · '),
+                  textDirection: TextDirection.ltr,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -309,6 +311,186 @@ class LiveHubHoverTooltip extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact modal route selector shown when tapping a co-located destination cluster where
+/// multiple overlapping arcs converge on the same geographic coordinate.
+Future<LiveDestinationHub?> showOverlappingHubsPickerSheet(
+  BuildContext context, {
+  required List<LiveDestinationHub> hubs,
+  required String placeLabel,
+}) {
+  return showModalBottomSheet<LiveDestinationHub>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    constraints: const BoxConstraints(maxWidth: 460),
+    builder: (_) => _OverlappingHubsPickerSheet(
+      hubs: hubs,
+      placeLabel: placeLabel,
+    ),
+  );
+}
+
+class _OverlappingHubsPickerSheet extends ConsumerWidget {
+  const _OverlappingHubsPickerSheet({
+    required this.hubs,
+    required this.placeLabel,
+  });
+
+  final List<LiveDestinationHub> hubs;
+  final String placeLabel;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(translationsProvider).requireValue;
+    final liveStrings = t.pages.home.map.live;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final semantic = AppSemanticColors.of(context);
+    final primaryCountry = hubs.isNotEmpty ? hubs.first.countryCode : '';
+
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.56),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 16, 10),
+              child: Row(
+                children: [
+                  if (primaryCountry.length == 2) ...[
+                    IPCountryFlag(countryCode: primaryCountry, size: 24),
+                    const Gap(10),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          liveStrings.selectRouteTitle,
+                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        if (placeLabel.isNotEmpty)
+                          Text(
+                            placeLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                itemCount: hubs.length,
+                separatorBuilder: (_, _) => const Divider(height: 1, indent: 16),
+                itemBuilder: (context, index) {
+                  final hub = hubs[index];
+                  final routeColor = switch (hub.routeKind) {
+                    LiveRouteKind.proxy => semantic.success,
+                    LiveRouteKind.direct => semantic.info,
+                    LiveRouteKind.block => semantic.danger,
+                  };
+                  final routeLabel = switch (hub.routeKind) {
+                    LiveRouteKind.proxy => liveStrings.routeProxy,
+                    LiveRouteKind.direct => liveStrings.routeDirect,
+                    LiveRouteKind.block => liveStrings.routeBlock,
+                  };
+                  final titleText = (hub.routeKind == LiveRouteKind.proxy && hub.outboundTag.isNotEmpty)
+                      ? hub.outboundTag
+                      : routeLabel;
+
+                  return ListTile(
+                    key: ValueKey('live_overlap_hub_${hub.id}'),
+                    dense: true,
+                    leading: Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: hub.routeKind == LiveRouteKind.proxy ? routeColor : Colors.transparent,
+                        border: Border.all(color: routeColor, width: 2),
+                      ),
+                    ),
+                    title: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            titleText,
+                            textDirection: TextDirection.ltr,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        const Gap(6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: routeColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            routeLabel,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: routeColor,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    subtitle: Text(
+                      [
+                        liveStrings.connectionCount(n: hub.connectionCount),
+                        if (hub.topHosts.isNotEmpty) hub.topHosts.take(2).join(', '),
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                    trailing: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          '↓ ${hub.downloadBps > 0 ? hub.downloadBps.speed() : hub.totalBytes.size()}',
+                          textDirection: TextDirection.ltr,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: semantic.success,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        if (hub.uploadBps > 0)
+                          Text(
+                            '↑ ${hub.uploadBps.speed()}',
+                            textDirection: TextDirection.ltr,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: semantic.info,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                      ],
+                    ),
+                    onTap: () => Navigator.of(context).pop(hub),
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -548,6 +730,7 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
   LiveRouteKind? _routeFilter;
   String? _destinationCountryFilter;
   String? _destinationCityFilter;
+  String? _outboundTagFilter;
   String? _destinationLabelFilter;
   bool _showConnectionsTab = false;
   bool _showIntervalBar = false;
@@ -565,9 +748,16 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
       _routeFilter = hub.routeKind;
       _destinationCountryFilter = hub.countryCode;
       _destinationCityFilter = hub.city;
-      _destinationLabelFilter = hub.city.isNotEmpty
+      _outboundTagFilter = (hub.routeKind == LiveRouteKind.proxy && hub.outboundTag.isNotEmpty)
+          ? hub.outboundTag
+          : null;
+      final basePlace = hub.city.isNotEmpty
           ? (hub.countryCode.isNotEmpty ? '${hub.city} · ${hub.countryCode}' : hub.city)
           : hub.countryCode;
+      _destinationLabelFilter = [
+        if (basePlace.isNotEmpty) basePlace,
+        if (_outboundTagFilter != null) _outboundTagFilter!,
+      ].join(' · ');
       _showConnectionsTab = true;
     }
   }
@@ -632,6 +822,11 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
     final filteredHubs = snapshot.hubs.where((h) {
       if (_routeFilter != null && h.routeKind != _routeFilter) return false;
       if (_destinationCountryFilter != null && h.countryCode != _destinationCountryFilter) return false;
+      if (_outboundTagFilter != null &&
+          _outboundTagFilter!.isNotEmpty &&
+          h.outboundTag != _outboundTagFilter) {
+        return false;
+      }
       return true;
     }).toList(growable: false);
 
@@ -642,6 +837,11 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
       if (_destinationCityFilter != null &&
           _destinationCityFilter!.isNotEmpty &&
           c.city.toLowerCase() != _destinationCityFilter!.toLowerCase()) {
+        return false;
+      }
+      if (_outboundTagFilter != null &&
+          _outboundTagFilter!.isNotEmpty &&
+          c.outboundTag != _outboundTagFilter) {
         return false;
       }
       if (query.isNotEmpty) {
@@ -845,25 +1045,30 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                           visualDensity: VisualDensity.compact,
                           label: Text('${liveStrings.allRoutes} (${snapshot.totalActiveCount})'),
                           selected: _routeFilter == null,
-                          onSelected: (_) => setState(() => _routeFilter = null),
+                          onSelected: (_) => setState(() {
+                            _routeFilter = null;
+                            _outboundTagFilter = null;
+                          }),
                         ),
                         const Gap(6),
                         FilterChip(
                           visualDensity: VisualDensity.compact,
                           label: Text('${liveStrings.routeProxy} (${snapshot.proxyCount})'),
                           selected: _routeFilter == LiveRouteKind.proxy,
-                          onSelected: (_) => setState(
-                            () => _routeFilter = _routeFilter == LiveRouteKind.proxy ? null : LiveRouteKind.proxy,
-                          ),
+                          onSelected: (_) => setState(() {
+                            _routeFilter = _routeFilter == LiveRouteKind.proxy ? null : LiveRouteKind.proxy;
+                            if (_routeFilter != LiveRouteKind.proxy) _outboundTagFilter = null;
+                          }),
                         ),
                         const Gap(6),
                         FilterChip(
                           visualDensity: VisualDensity.compact,
                           label: Text('${liveStrings.routeDirect} (${snapshot.directCount})'),
                           selected: _routeFilter == LiveRouteKind.direct,
-                          onSelected: (_) => setState(
-                            () => _routeFilter = _routeFilter == LiveRouteKind.direct ? null : LiveRouteKind.direct,
-                          ),
+                          onSelected: (_) => setState(() {
+                            _routeFilter = _routeFilter == LiveRouteKind.direct ? null : LiveRouteKind.direct;
+                            _outboundTagFilter = null;
+                          }),
                         ),
                         if (snapshot.blockCount > 0) ...[
                           const Gap(6),
@@ -871,9 +1076,10 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                             visualDensity: VisualDensity.compact,
                             label: Text('${liveStrings.routeBlock} (${snapshot.blockCount})'),
                             selected: _routeFilter == LiveRouteKind.block,
-                            onSelected: (_) => setState(
-                              () => _routeFilter = _routeFilter == LiveRouteKind.block ? null : LiveRouteKind.block,
-                            ),
+                            onSelected: (_) => setState(() {
+                              _routeFilter = _routeFilter == LiveRouteKind.block ? null : LiveRouteKind.block;
+                              _outboundTagFilter = null;
+                            }),
                           ),
                         ],
                       ],
@@ -895,6 +1101,7 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                     onDeleted: () => setState(() {
                       _destinationCountryFilter = null;
                       _destinationCityFilter = null;
+                      _outboundTagFilter = null;
                       _destinationLabelFilter = null;
                     }),
                   ),

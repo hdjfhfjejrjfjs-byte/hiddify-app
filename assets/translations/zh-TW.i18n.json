@@ -153,7 +153,8 @@
           "copy": "複製",
           "copied": "已複製",
           "closeConnection": "中斷連線",
-          "closeFailed": "無法中斷該連線"
+          "closeFailed": "無法中斷該連線",
+          "selectRouteTitle": "選擇重合鏈路"
         }
       }
     },

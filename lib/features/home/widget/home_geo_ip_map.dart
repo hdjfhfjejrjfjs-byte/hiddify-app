@@ -316,6 +316,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
     final userDetached = useState<bool>(false);
     final isDragging = useState<bool>(false);
     final hoveredHubId = useState<String?>(null);
+    final hoveredAnchorPos = useState<Offset?>(null);
     final selectedHubId = useState<String?>(null);
     final lastViewportSize = useRef<Size>(const Size(1000, 650));
 
@@ -563,31 +564,44 @@ class HomeGeoIpMap extends HookConsumerWidget {
                 };
               }
 
-              LiveDestinationHub? hitTestLiveHub(Offset localPos) {
-                if (visibleLiveHubs.isEmpty) return null;
-                LiveDestinationHub? closest;
-                var bestDist = 22.0;
-                for (final hub in visibleLiveHubs) {
-                  final pos = hub.worldPos;
-                  if (pos == null) continue;
-                  final screenPt = worldToScreen(pos);
-                  final dist = (screenPt - localPos).distance;
-                  if (dist <= bestDist) {
-                    bestDist = dist;
-                    closest = hub;
-                  }
-                }
-                return closest;
-              }
+              final effectiveRouteHops = isConnected
+                  ? routeHops
+                  : [if (originHop != null && !originHop.isEstimated) originHop];
+              final effectiveRouteAlpha = isConnected
+                  ? connBlend
+                  : (originHop != null && !originHop.isEstimated ? 0.85 : 0.0);
+              final animateLiveFlow =
+                  shouldTickAnimations && showLiveConnections && liveRefreshEnabled;
+              final animatePrimaryRoute = shouldTickAnimations;
 
-              LiveDestinationHub? hoveredHub;
+              // Shared deterministic arc geometries for BOTH LiveTrafficArcsPainter AND pointer hit-testing.
+              final liveArcGeometries = computeLiveArcGeometries(
+                hubs: visibleLiveHubs,
+                originPos: originHop?.worldPos,
+                exitPos: targetWorld,
+                scale: s,
+                primaryRouteHops: effectiveRouteHops,
+              );
+
+              LiveArcGeometry? hoveredGeom;
               if (hoveredHubId.value != null) {
-                for (final h in visibleLiveHubs) {
-                  if (h.id == hoveredHubId.value) {
-                    hoveredHub = h;
+                for (final g in liveArcGeometries) {
+                  if (g.hub.id == hoveredHubId.value) {
+                    hoveredGeom = g;
                     break;
                   }
                 }
+              }
+
+              String hubPlaceLabel(LiveDestinationHub hub) {
+                final countryName = hub.countryCode.length == 2
+                    ? localizedCountryLabel(hub.countryCode, langCode: langCode, mapData: mapData)
+                    : '';
+                final place = [
+                  if (hub.city.isNotEmpty) hub.city,
+                  if (countryName.isNotEmpty) countryName,
+                ].join(' · ');
+                return place.isNotEmpty ? place : mapStrings.live.unknownRegion;
               }
 
               void openInspector({LiveDestinationHub? initialHub}) {
@@ -611,15 +625,21 @@ class HomeGeoIpMap extends HookConsumerWidget {
                 );
               }
 
-              final effectiveRouteHops = isConnected
-                  ? routeHops
-                  : [if (originHop != null && !originHop.isEstimated) originHop];
-              final effectiveRouteAlpha = isConnected
-                  ? connBlend
-                  : (originHop != null && !originHop.isEstimated ? 0.85 : 0.0);
-              final animateLiveFlow =
-                  shouldTickAnimations && showLiveConnections && liveRefreshEnabled;
-              final animatePrimaryRoute = shouldTickAnimations;
+              Future<void> handleLiveArcHit(LiveArcHitResult hit) async {
+                if (!hit.isAmbiguous) {
+                  openInspector(initialHub: hit.primary.hub);
+                  return;
+                }
+                final matchedHubs = [for (final g in hit.matches) g.hub];
+                final picked = await showOverlappingHubsPickerSheet(
+                  context,
+                  hubs: matchedHubs,
+                  placeLabel: hubPlaceLabel(matchedHubs.first),
+                );
+                if (picked != null && context.mounted) {
+                  openInspector(initialHub: picked);
+                }
+              }
 
               return ClipRect(
                 child: SizedBox(
@@ -668,7 +688,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
                                   ),
 
                                   // Layer 1b: Live connection fan-out arcs (animated ONLY when refresh ON & !reduceAnimations)
-                                  if (visibleLiveHubs.isNotEmpty)
+                                  if (liveArcGeometries.isNotEmpty)
                                     Positioned.fill(
                                       child: RepaintBoundary(
                                         key: const ValueKey('home_live_traffic_arcs_layer'),
@@ -677,9 +697,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
                                                 animation: pulseCtrl,
                                                 builder: (context, _) => CustomPaint(
                                                   painter: LiveTrafficArcsPainter(
-                                                    hubs: visibleLiveHubs,
-                                                    originPos: originHop?.worldPos,
-                                                    exitPos: targetWorld,
+                                                    geometries: liveArcGeometries,
                                                     scale: s,
                                                     phase: pulseCtrl.value,
                                                     animateFlow: true,
@@ -695,9 +713,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
                                               )
                                             : CustomPaint(
                                                 painter: LiveTrafficArcsPainter(
-                                                  hubs: visibleLiveHubs,
-                                                  originPos: originHop?.worldPos,
-                                                  exitPos: targetWorld,
+                                                  geometries: liveArcGeometries,
                                                   scale: s,
                                                   phase: 0.0,
                                                   animateFlow: false,
@@ -769,21 +785,32 @@ class HomeGeoIpMap extends HookConsumerWidget {
                           ),
                         ),
 
-                      // 3. Interactive Pan / Wheel / Trackpad / Pinch / Double-Tap / Live Hub Hit-Test Surface
+                      // 3. Interactive Pan / Wheel / Trackpad / Pinch / Double-Tap / Live Arc & Hub Hit-Test Surface
                       Positioned.fill(
                         child: MouseRegion(
                           cursor: isDragging.value
                               ? SystemMouseCursors.grabbing
-                              : (hoveredHub != null ? SystemMouseCursors.click : SystemMouseCursors.grab),
+                              : (hoveredGeom != null ? SystemMouseCursors.click : SystemMouseCursors.grab),
                           onHover: (event) {
                             if (isDragging.value) return;
-                            final hit = hitTestLiveHub(event.localPosition);
-                            if (hoveredHubId.value != hit?.id) {
-                              hoveredHubId.value = hit?.id;
+                            final hit = hitTestLiveArcs(
+                              localPos: event.localPosition,
+                              geometries: liveArcGeometries,
+                              worldToScreen: worldToScreen,
+                            );
+                            final nextId = hit?.primary.hub.id;
+                            if (hoveredHubId.value != nextId) {
+                              hoveredHubId.value = nextId;
+                            }
+                            if (hit != null) {
+                              hoveredAnchorPos.value = hit.anchorScreenPos;
+                            } else if (hoveredAnchorPos.value != null) {
+                              hoveredAnchorPos.value = null;
                             }
                           },
                           onExit: (_) {
                             if (hoveredHubId.value != null) hoveredHubId.value = null;
+                            if (hoveredAnchorPos.value != null) hoveredAnchorPos.value = null;
                           },
                           child: Listener(
                             behavior: HitTestBehavior.opaque,
@@ -817,9 +844,13 @@ class HomeGeoIpMap extends HookConsumerWidget {
                               key: const ValueKey('map_interactive_surface'),
                               behavior: HitTestBehavior.opaque,
                               onTapUp: (details) {
-                                final hit = hitTestLiveHub(details.localPosition);
+                                final hit = hitTestLiveArcs(
+                                  localPos: details.localPosition,
+                                  geometries: liveArcGeometries,
+                                  worldToScreen: worldToScreen,
+                                );
                                 if (hit != null) {
-                                  openInspector(initialHub: hit);
+                                  unawaited(handleLiveArcHit(hit));
                                 }
                               },
                               onDoubleTapDown: (details) {
@@ -1046,33 +1077,35 @@ class HomeGeoIpMap extends HookConsumerWidget {
                           ),
                         ),
 
-                      // 8b. Single Floating Desktop Hover Tooltip for Hovered Live Destination Hub
-                      if (hoveredHub != null && hoveredHub.worldPos != null)
+                      // 8b. Single Floating Desktop Hover Tooltip for Hovered Live Arc / Destination Hub
+                      if (hoveredGeom != null)
                         Builder(
                           builder: (context) {
-                            final pt = worldToScreen(hoveredHub!.worldPos!);
-                            final countryName = hoveredHub.countryCode.length == 2
-                                ? localizedCountryLabel(hoveredHub.countryCode, langCode: langCode, mapData: mapData)
-                                : '';
-                            final place = [
-                              if (hoveredHub.city.isNotEmpty) hoveredHub.city,
-                              if (countryName.isNotEmpty) countryName,
-                            ].join(' · ');
-                            final routeLabel = switch (hoveredHub.routeKind) {
+                            final hub = hoveredGeom!.hub;
+                            final pt = hoveredAnchorPos.value ?? worldToScreen(hoveredGeom.destPos);
+                            final flipBelow = pt.dy < 120.0;
+                            final clampedX = pt.dx.clamp(136.0, math.max(136.0, viewW - 136.0)).toDouble();
+                            final clampedY = (flipBelow
+                                    ? (pt.dy + 16.0).clamp(64.0, math.max(64.0, viewH - 96.0))
+                                    : (pt.dy - 14.0).clamp(64.0, math.max(64.0, viewH - 96.0)))
+                                .toDouble();
+                            final routeLabel = switch (hub.routeKind) {
                               LiveRouteKind.proxy => mapStrings.live.routeProxy,
                               LiveRouteKind.direct => mapStrings.live.routeDirect,
                               LiveRouteKind.block => mapStrings.live.routeBlock,
                             };
                             return Positioned(
-                              left: pt.dx.clamp(136.0, math.max(136.0, viewW - 136.0)),
-                              top: (pt.dy - 14.0).clamp(62.0, math.max(62.0, viewH - 64.0)),
-                              child: FractionalTranslation(
-                                translation: const Offset(-0.5, -1.0),
-                                child: LiveHubHoverTooltip(
-                                  hub: hoveredHub,
-                                  placeLabel: place.isNotEmpty ? place : mapStrings.live.unknownRegion,
-                                  routeLabel: routeLabel,
-                                  connectionCountLabel: mapStrings.live.connectionCount(n: hoveredHub.connectionCount),
+                              left: clampedX,
+                              top: clampedY,
+                              child: IgnorePointer(
+                                child: FractionalTranslation(
+                                  translation: Offset(-0.5, flipBelow ? 0.0 : -1.0),
+                                  child: LiveHubHoverTooltip(
+                                    hub: hub,
+                                    placeLabel: hubPlaceLabel(hub),
+                                    routeLabel: routeLabel,
+                                    connectionCountLabel: mapStrings.live.connectionCount(n: hub.connectionCount),
+                                  ),
                                 ),
                               ),
                             );

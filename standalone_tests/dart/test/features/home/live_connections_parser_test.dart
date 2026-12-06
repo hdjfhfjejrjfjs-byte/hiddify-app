@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/features/home/data/destination_geo_resolver.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
 import 'package:hiddify/features/home/widget/live_map_controls.dart';
+import 'package:hiddify/features/home/widget/world_map_painters.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -529,6 +532,143 @@ void main() {
       expect(notifyCount, 0);
       expect(resolver.hasPendingTimers, isFalse);
       expect(resolver.resolveSync(ip: '198.52.1.25', host: '').city, 'Frankfurt');
+    });
+  });
+
+  group('Parallel arc separation & curve hit-testing', () {
+    LiveDestinationHub makeHub({
+      required String id,
+      required LiveRouteKind kind,
+      required Offset pos,
+      required String outboundTag,
+    }) {
+      return LiveDestinationHub(
+        id: id,
+        routeKind: kind,
+        isChained: false,
+        countryCode: 'DE',
+        city: 'Frankfurt',
+        latitude: 50.11,
+        longitude: 8.68,
+        worldPos: pos,
+        outboundTag: outboundTag,
+        chainTags: [outboundTag],
+        connectionCount: 3,
+        uploadBps: 500,
+        downloadBps: 2000,
+        totalBytes: 10000,
+        topHosts: const ['example.de'],
+        topApps: const ['Safari'],
+      );
+    }
+
+    test('separates same-source/same-dest parallel arcs symmetrically and deterministically', () {
+      const origin = Offset(1600, 420);
+      const exit = Offset(1600, 420);
+      const dest = Offset(1080, 320);
+
+      final hubA = makeHub(id: 'proxy:DE:frankfurt:Node-A', kind: LiveRouteKind.proxy, pos: dest, outboundTag: 'Node-A');
+      final hubB = makeHub(id: 'proxy:DE:frankfurt:Node-B', kind: LiveRouteKind.proxy, pos: dest, outboundTag: 'Node-B');
+
+      // Order 1: [A, B]
+      final g1 = computeLiveArcGeometries(
+        hubs: [hubA, hubB],
+        originPos: origin,
+        exitPos: exit,
+        scale: 1.0,
+      );
+      // Order 2: [B, A] — must produce identical deterministic slots per hub.id!
+      final g2 = computeLiveArcGeometries(
+        hubs: [hubB, hubA],
+        originPos: origin,
+        exitPos: exit,
+        scale: 1.0,
+      );
+
+      final g1A = g1.firstWhere((g) => g.hub.id == hubA.id);
+      final g1B = g1.firstWhere((g) => g.hub.id == hubB.id);
+      final g2A = g2.firstWhere((g) => g.hub.id == hubA.id);
+      final g2B = g2.firstWhere((g) => g.hub.id == hubB.id);
+
+      expect(g1A.bundleSize, 2);
+      expect(g1B.bundleSize, 2);
+      expect(g1A.clusterSize, 2);
+      expect(g1A.controlPoint, g2A.controlPoint);
+      expect(g1B.controlPoint, g2B.controlPoint);
+
+      // Control points sit on opposite sides of the chord with wide visual separation.
+      expect((g1A.controlPoint - g1B.controlPoint).distance, greaterThan(150.0));
+      // Micro-spread destination dots are distinct too.
+      expect((g1A.destPos - g1B.destPos).distance, greaterThan(8.0));
+
+      // Independent curve hit-testing at each arc's midpoint selects the exact respective hub.
+      final midA = evaluateQuadBezier(g1A.sourcePos, g1A.controlPoint, g1A.destPos, 0.5);
+      final midB = evaluateQuadBezier(g1B.sourcePos, g1B.controlPoint, g1B.destPos, 0.5);
+
+      final hitA = hitTestLiveArcs(localPos: midA, geometries: g1, worldToScreen: (p) => p);
+      final hitB = hitTestLiveArcs(localPos: midB, geometries: g1, worldToScreen: (p) => p);
+      expect(hitA, isNotNull);
+      expect(hitA!.isAmbiguous, isFalse);
+      expect(hitA.isCurveHit, isTrue);
+      expect(hitA.primary.hub.id, hubA.id);
+
+      expect(hitB, isNotNull);
+      expect(hitB!.isAmbiguous, isFalse);
+      expect(hitB.isCurveHit, isTrue);
+      expect(hitB.primary.hub.id, hubB.id);
+
+      // Tapping right on the shared destination cluster returns BOTH overlapping hubs.
+      final hitCluster = hitTestLiveArcs(localPos: dest, geometries: g1, worldToScreen: (p) => p);
+      expect(hitCluster, isNotNull);
+      expect(hitCluster!.isAmbiguous, isTrue);
+      expect(hitCluster.matches.map((m) => m.hub.id).toSet(), {hubA.id, hubB.id});
+    });
+
+    test('bends pure vertical chords horizontally and shifts live arc away from primary tunnel', () {
+      const src = Offset(1500, 300);
+      const dst = Offset(1500, 620); // pure vertical chord (dx == 0)
+
+      final hub = makeHub(id: 'proxy:AU::Tokyo-01', kind: LiveRouteKind.proxy, pos: dst, outboundTag: 'Tokyo-01');
+      final noOverlap = computeLiveArcGeometries(
+        hubs: [hub],
+        originPos: src,
+        exitPos: src,
+        scale: 1.0,
+      ).single;
+      // Canonical normal for vertical chord points rightward (+1, 0).
+      expect(noOverlap.controlPoint.dx, greaterThan(src.dx + 40.0));
+
+      final withPrimary = computeLiveArcGeometries(
+        hubs: [hub],
+        originPos: src,
+        exitPos: src,
+        scale: 1.0,
+        primaryRouteHops: const [
+          MapRouteHop(
+            role: MapHopRole.origin,
+            stepIndex: 0,
+            id: 'origin',
+            title: 'Origin',
+            placeLabel: 'Origin',
+            countryCode: 'JP',
+            worldPos: src,
+            accentColor: Colors.blue,
+          ),
+          MapRouteHop(
+            role: MapHopRole.exit,
+            stepIndex: 1,
+            id: 'exit',
+            title: 'Exit',
+            placeLabel: 'Exit',
+            countryCode: 'AU',
+            worldPos: dst,
+            accentColor: Colors.green,
+          ),
+        ],
+      ).single;
+      expect(withPrimary.overlapsPrimaryRoute, isTrue);
+      // Bows to opposite (-normal) side when overlapping primary tunnel!
+      expect(withPrimary.controlPoint.dx, lessThan(src.dx - 40.0));
     });
   });
 }

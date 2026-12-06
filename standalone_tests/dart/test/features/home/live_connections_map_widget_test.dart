@@ -14,6 +14,7 @@ import 'package:hiddify/features/home/data/clash_connections_client.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
 import 'package:hiddify/features/home/notifier/live_connections_notifier.dart';
 import 'package:hiddify/features/home/widget/home_geo_ip_map.dart';
+import 'package:hiddify/features/home/widget/world_map_painters.dart';
 import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/proxy/overview/offline_proxies_provider.dart';
@@ -562,6 +563,172 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(fetchCount, countWhenPaused);
       expect(find.text('2'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Overlapping same-source/same-dest routes can be tapped distinctly mid-arc and via co-located overlap picker',
+    (tester) async {
+      tester.view.physicalSize = const Size(1100, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      SharedPreferences.setMockInitialValues({
+        'live_map_show_connections': true,
+        'live_map_refresh_enabled': true,
+        'reduce_animations': true,
+      });
+      final prefs = await SharedPreferences.getInstance();
+
+      // Two distinct proxy routes sharing the exact same exitPos (Tokyo) AND destination (DE centroid).
+      final overlappingResponse = RawClashConnectionsResponse(
+        downloadTotal: 40000,
+        uploadTotal: 10000,
+        connections: [
+          RawClashConnection(
+            id: 'ov-a',
+            network: 'tcp',
+            inboundType: 'tun/tun-in',
+            sourceIp: '172.19.0.1',
+            destinationIp: '198.52.30.10',
+            destinationPort: 443,
+            host: 'alpha.example.de',
+            dnsMode: 'normal',
+            processPath: '/Applications/Safari.app/Contents/MacOS/Safari',
+            chains: const ['🇯🇵 Tokyo 01 § 0', 'select'],
+            rule: 'final',
+            rulePayload: '',
+            uploadBytes: 2048,
+            downloadBytes: 12000,
+            startedAt: DateTime.utc(2026, 12, 6, 12),
+          ),
+          RawClashConnection(
+            id: 'ov-b',
+            network: 'tcp',
+            inboundType: 'tun/tun-in',
+            sourceIp: '172.19.0.1',
+            destinationIp: '198.52.31.10',
+            destinationPort: 443,
+            host: 'beta.example.de',
+            dnsMode: 'normal',
+            processPath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+            chains: const ['🇸🇬 SG 02 § 1', 'select'],
+            rule: 'final',
+            rulePayload: '',
+            uploadBytes: 1024,
+            downloadBytes: 9000,
+            startedAt: DateTime.utc(2026, 12, 6, 12),
+          ),
+        ],
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+          translationsProvider.overrideWith((_) => AppLocale.en.build()),
+          connectionNotifierProvider.overrideWith(_ConnectedStubNotifier.new),
+          mainOutboundsNotifierProvider.overrideWith(_StubMainOutbounds.new),
+          proxiesOverviewNotifierProvider.overrideWith(_StubOverviewNotifier.new),
+          activeProfileProxiesProvider.overrideWith((_) => Future.value(const [])),
+          clashConnectionsFetcherProvider.overrideWithValue(
+            ({required int port, required String secret}) async => ClashFetchSuccess(overlappingResponse),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(sharedPreferencesProvider.future);
+      await container.read(translationsProvider.future);
+      final appTheme = AppTheme(AppThemeMode.system, 'en');
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: appTheme.lightTheme(null),
+            darkTheme: appTheme.darkTheme(null),
+            themeMode: ThemeMode.dark,
+            home: const Scaffold(body: SizedBox.expand(child: HomeGeoIpMap())),
+          ),
+        ),
+      );
+
+      // Settle camera and initial poll.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 950));
+
+      // Zoom out and drag open map space so both Tokyo exit and Germany destination sit squarely inside the viewport.
+      await tester.tap(find.byKey(const ValueKey('map_zoom_out_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const ValueKey('map_zoom_out_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.dragFrom(const Offset(120, 120), const Offset(360, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final stageBox = tester.renderObject<RenderBox>(find.byKey(const ValueKey('home_geo_map_stage_box')));
+      final painterWidget = tester.widget<CustomPaint>(
+        find.descendant(
+          of: find.byKey(const ValueKey('home_live_traffic_arcs_layer')),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      final arcPainter = painterWidget.painter! as LiveTrafficArcsPainter;
+      expect(arcPainter.geometries.length, 2);
+
+      final geomA = arcPainter.geometries.firstWhere((g) => g.hub.outboundTag == '🇯🇵 Tokyo 01');
+      final geomB = arcPainter.geometries.firstWhere((g) => g.hub.outboundTag == '🇸🇬 SG 02');
+      expect(geomA.bundleSize, 2);
+      expect(geomB.bundleSize, 2);
+
+      final midA = stageBox.localToGlobal(
+        evaluateQuadBezier(geomA.sourcePos, geomA.controlPoint, geomA.destPos, 0.5),
+      );
+      final midB = stageBox.localToGlobal(
+        evaluateQuadBezier(geomB.sourcePos, geomB.controlPoint, geomB.destPos, 0.5),
+      );
+      final sharedDest = stageBox.localToGlobal(geomA.clusterCenter);
+      expect(sharedDest.dx, inInclusiveRange(20.0, 1080.0));
+      expect(sharedDest.dy, inInclusiveRange(20.0, 740.0));
+
+      // 1. Tap mid-arc of Route A -> opens inspector filtered strictly to Tokyo 01 (alpha.example.de only).
+      await tester.tapAt(midA);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('alpha.example.de'), findsOneWidget);
+      expect(find.text('beta.example.de'), findsNothing);
+      Navigator.of(tester.element(find.text('alpha.example.de'))).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      // 2. Tap mid-arc of Route B -> opens inspector filtered strictly to SG 02 (beta.example.de only).
+      await tester.tapAt(midB);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('beta.example.de'), findsOneWidget);
+      expect(find.text('alpha.example.de'), findsNothing);
+      Navigator.of(tester.element(find.text('beta.example.de'))).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      // 3. Tap shared destination cluster -> opens overlapping route picker listing BOTH routes.
+      await tester.tapAt(sharedDest);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Select route'), findsOneWidget);
+      expect(find.byKey(ValueKey('live_overlap_hub_${geomA.hub.id}')), findsOneWidget);
+      expect(find.byKey(ValueKey('live_overlap_hub_${geomB.hub.id}')), findsOneWidget);
+
+      // Choose Route B from picker -> opens inspector filtered strictly to beta.example.de.
+      await tester.tap(find.byKey(ValueKey('live_overlap_hub_${geomB.hub.id}')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('beta.example.de'), findsOneWidget);
+      expect(find.text('alpha.example.de'), findsNothing);
     },
   );
 }

@@ -153,7 +153,8 @@
           "copy": "复制",
           "copied": "已复制",
           "closeConnection": "断开连接",
-          "closeFailed": "无法断开该连接"
+          "closeFailed": "无法断开该连接",
+          "selectRouteTitle": "选择重合链路"
         }
       }
     },

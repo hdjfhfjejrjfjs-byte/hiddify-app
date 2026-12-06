@@ -238,16 +238,379 @@ class VectorWorldLandmassPainter extends CustomPainter {
   }
 }
 
+/// Precomputed world-space geometry for a single live connection arc & destination dot.
+///
+/// Shared between [LiveTrafficArcsPainter] and [hitTestLiveArcs] so rendered curves and
+/// pointer hit-testing always match 1:1.
+@immutable
+class LiveArcGeometry {
+  const LiveArcGeometry({
+    required this.hub,
+    required this.sourcePos,
+    required this.rawDestPos,
+    required this.destPos,
+    required this.controlPoint,
+    required this.bundleIndex,
+    required this.bundleSize,
+    required this.clusterCenter,
+    required this.clusterSize,
+    required this.isShortDistance,
+    required this.overlapsPrimaryRoute,
+  });
+
+  final LiveDestinationHub hub;
+  final Offset sourcePos;
+  final Offset rawDestPos;
+  final Offset destPos;
+  final Offset controlPoint;
+  final int bundleIndex;
+  final int bundleSize;
+  final Offset clusterCenter;
+  final int clusterSize;
+  final bool isShortDistance;
+  final bool overlapsPrimaryRoute;
+}
+
+/// Result of pointer hit-testing against live arcs & destination dots in screen coordinates.
+@immutable
+class LiveArcHitResult {
+  const LiveArcHitResult({
+    required this.matches,
+    required this.anchorScreenPos,
+    required this.isCurveHit,
+  });
+
+  /// Matched geometries ordered by proximity (1 item for unambiguous arc/dot hit;
+  /// `>= 2` items when tapping a co-located destination cluster).
+  final List<LiveArcGeometry> matches;
+  final Offset anchorScreenPos;
+  final bool isCurveHit;
+
+  LiveArcGeometry get primary => matches.first;
+  bool get isAmbiguous => matches.length >= 2;
+}
+
+/// Evaluates a quadratic Bézier curve `B(t) = (1-t)^2 P0 + 2(1-t)t P1 + t^2 P2`.
+Offset evaluateQuadBezier(Offset p0, Offset p1, Offset p2, double t) {
+  final u = 1.0 - t;
+  final uu = u * u;
+  final tt = t * t;
+  final twoUt = 2.0 * u * t;
+  return Offset(
+    uu * p0.dx + twoUt * p1.dx + tt * p2.dx,
+    uu * p0.dy + twoUt * p1.dy + tt * p2.dy,
+  );
+}
+
+double _distancePointToSegment(Offset p, Offset a, Offset b) {
+  final ab = b - a;
+  final lenSq = ab.dx * ab.dx + ab.dy * ab.dy;
+  if (lenSq < 1e-6) return (p - a).distance;
+  final t = (((p.dx - a.dx) * ab.dx + (p.dy - a.dy) * ab.dy) / lenSq).clamp(0.0, 1.0);
+  final proj = Offset(a.dx + ab.dx * t, a.dy + ab.dy * t);
+  return (p - proj).distance;
+}
+
+/// Minimum Euclidean distance from [point] to the quadratic Bézier curve `[p0, p1, p2]`
+/// sampled across `[tStart, tEnd]` (default `tStart = 0.10` avoids false positives right
+/// on top of the shared exit/origin anchor).
+double distancePointToQuadBezier(
+  Offset point,
+  Offset p0,
+  Offset p1,
+  Offset p2, {
+  int segments = 12,
+  double tStart = 0.10,
+  double tEnd = 1.0,
+}) {
+  var minDist = double.infinity;
+  var prev = evaluateQuadBezier(p0, p1, p2, tStart);
+  final span = tEnd - tStart;
+  for (var i = 1; i <= segments; i++) {
+    final t = tStart + span * (i / segments);
+    final curr = evaluateQuadBezier(p0, p1, p2, t);
+    final d = _distancePointToSegment(point, prev, curr);
+    if (d < minDist) minDist = d;
+    prev = curr;
+  }
+  return minDist;
+}
+
+/// Computes deterministic, non-overlapping world-space geometry for all plottable live hubs:
+/// - World-space parallel chord bundling (`<= 8.0` world units, direction-agnostic `(A->B)/(B->A)`),
+///   sorted deterministically by `hub.id` so live throughput changes never swap arc lanes.
+/// - Canonical perpendicular normal fan-out (handles vertical chords like Tokyo->Sydney cleanly,
+///   and automatically bows away from overlapping primary tunnel segments).
+/// - Screen-space micro-ring spread (`6.5 * inv`) for co-located destination endpoints.
+List<LiveArcGeometry> computeLiveArcGeometries({
+  required List<LiveDestinationHub> hubs,
+  required Offset? originPos,
+  required Offset exitPos,
+  required double scale,
+  List<MapRouteHop> primaryRouteHops = const [],
+}) {
+  final plottable = hubs.where((h) => h.worldPos != null).toList(growable: false);
+  if (plottable.isEmpty) return const [];
+
+  final inv = 1.0 / math.max(0.2, scale);
+  final n = plottable.length;
+
+  final sources = List<Offset>.generate(
+    n,
+    (i) => switch (plottable[i].routeKind) {
+      LiveRouteKind.proxy => exitPos,
+      LiveRouteKind.direct || LiveRouteKind.block => originPos ?? exitPos,
+    },
+    growable: false,
+  );
+  final rawDests = List<Offset>.generate(n, (i) => plottable[i].worldPos!, growable: false);
+
+  // 1. Co-located destination endpoint clustering (screen-space ~10px tolerance) for micro-ring spread.
+  final destClusterTol = 10.0 * inv;
+  final destAssigned = List<bool>.filled(n, false);
+  final destOffsets = List<Offset>.from(rawDests, growable: false);
+  final clusterCenters = List<Offset>.from(rawDests, growable: false);
+  final clusterSizes = List<int>.filled(n, 1);
+
+  for (var i = 0; i < n; i++) {
+    if (destAssigned[i]) continue;
+    final members = <int>[i];
+    destAssigned[i] = true;
+    for (var j = i + 1; j < n; j++) {
+      if (destAssigned[j]) continue;
+      if ((rawDests[j] - rawDests[i]).distance <= destClusterTol) {
+        destAssigned[j] = true;
+        members.add(j);
+      }
+    }
+    if (members.length > 1) {
+      // Deterministic ordering by hub.id so micro-ring slots never swap between polls.
+      members.sort((a, b) => plottable[a].id.compareTo(plottable[b].id));
+      var sumX = 0.0;
+      var sumY = 0.0;
+      for (final idx in members) {
+        sumX += rawDests[idx].dx;
+        sumY += rawDests[idx].dy;
+      }
+      final center = Offset(sumX / members.length, sumY / members.length);
+      final ringR = (6.5 * inv).clamp(0.0, 26.0);
+      for (var k = 0; k < members.length; k++) {
+        final idx = members[k];
+        final angle = (-math.pi * 0.5) + (2.0 * math.pi * k / members.length);
+        final spread = Offset(
+          (center.dx + math.cos(angle) * ringR).clamp(6.0, kMapWorldW - 6.0),
+          (center.dy + math.sin(angle) * ringR).clamp(6.0, kMapWorldH - 6.0),
+        );
+        destOffsets[idx] = spread;
+        clusterCenters[idx] = center;
+        clusterSizes[idx] = members.length;
+      }
+    }
+  }
+
+  // 2. Fixed world-space parallel chord bundling (<= 8.0 world units, direction-agnostic)
+  //    so zooming never re-buckets arcs or causes lanes to jump.
+  const bundleWorldTol = 8.0;
+  final bundleAssigned = List<bool>.filled(n, false);
+  final bundleIndex = List<int>.filled(n, 0);
+  final bundleSize = List<int>.filled(n, 1);
+  final bundleOverlapsPrimary = List<bool>.filled(n, false);
+
+  bool sameChord(Offset s1, Offset d1, Offset s2, Offset d2) {
+    final forward = (s1 - s2).distance <= bundleWorldTol && (d1 - d2).distance <= bundleWorldTol;
+    if (forward) return true;
+    return (s1 - d2).distance <= bundleWorldTol && (d1 - s2).distance <= bundleWorldTol;
+  }
+
+  bool overlapsPrimaryTunnel(Offset s, Offset d) {
+    for (var k = 0; k + 1 < primaryRouteHops.length; k++) {
+      final a = primaryRouteHops[k].worldPos;
+      final b = primaryRouteHops[k + 1].worldPos;
+      if ((b - a).distance < 4.0) continue;
+      if (sameChord(s, d, a, b)) return true;
+    }
+    return false;
+  }
+
+  for (var i = 0; i < n; i++) {
+    if (bundleAssigned[i]) continue;
+    final members = <int>[i];
+    bundleAssigned[i] = true;
+    for (var j = i + 1; j < n; j++) {
+      if (bundleAssigned[j]) continue;
+      if (sameChord(sources[i], rawDests[i], sources[j], rawDests[j])) {
+        bundleAssigned[j] = true;
+        members.add(j);
+      }
+    }
+    members.sort((a, b) => plottable[a].id.compareTo(plottable[b].id));
+    final overlaps = overlapsPrimaryTunnel(sources[i], rawDests[i]);
+    for (var k = 0; k < members.length; k++) {
+      final idx = members[k];
+      bundleIndex[idx] = k;
+      bundleSize[idx] = members.length;
+      bundleOverlapsPrimary[idx] = overlaps;
+    }
+  }
+
+  // 3. Compute canonical perpendicular normal fan-out control points.
+  final out = <LiveArcGeometry>[];
+  for (var i = 0; i < n; i++) {
+    final src = sources[i];
+    final dst = destOffsets[i];
+    final delta = dst - src;
+    final dist = delta.distance;
+    final isShort = dist < 8.0;
+
+    Offset ctrl;
+    if (isShort || dist < 1e-6) {
+      ctrl = Offset((src.dx + dst.dx) * 0.5, (src.dy + dst.dy) * 0.5);
+    } else {
+      // Canonical normal: points upward (ny <= 0), or rightward (+1, 0) for pure vertical chords.
+      var nx = -delta.dy / dist;
+      var ny = delta.dx / dist;
+      if (ny > 1e-6 || (ny.abs() <= 1e-6 && nx < 0)) {
+        nx = -nx;
+        ny = -ny;
+      }
+
+      final baseAlt = math.max(16.0 * inv, dist * 0.18);
+      final step = math.max(24.0 * inv, dist * 0.13);
+      final m = bundleSize[i];
+      final k = bundleIndex[i];
+      final overlapsPrimary = bundleOverlapsPrimary[i];
+
+      double signedBow;
+      if (overlapsPrimary) {
+        // Primary tunnel arches on +normal side: alternate -normal first, then higher +normal.
+        if (k == 0) {
+          signedBow = -baseAlt;
+        } else if (k.isOdd) {
+          final tier = (k + 1) ~/ 2;
+          signedBow = baseAlt + step * tier;
+        } else {
+          final tier = k ~/ 2;
+          signedBow = -(baseAlt + step * tier);
+        }
+      } else if (m == 1) {
+        signedBow = baseAlt;
+      } else if (m == 2) {
+        // Clean symmetric upper / lower bow separation for 2 parallel routes.
+        final mag = baseAlt + step * 0.35;
+        signedBow = k == 0 ? mag : -mag;
+      } else {
+        // 3+ parallel routes: center upper bow + alternating symmetric lower/upper lanes.
+        if (k == 0) {
+          signedBow = baseAlt;
+        } else if (k.isOdd) {
+          final tier = (k + 1) ~/ 2;
+          signedBow = -(baseAlt + step * (tier - 0.35));
+        } else {
+          final tier = k ~/ 2;
+          signedBow = baseAlt + step * tier;
+        }
+      }
+
+      final maxBow = 240.0 * inv;
+      signedBow = signedBow.clamp(-maxBow, maxBow);
+
+      final mid = Offset((src.dx + dst.dx) * 0.5, (src.dy + dst.dy) * 0.5);
+      ctrl = Offset(
+        (mid.dx + nx * signedBow).clamp(4.0, kMapWorldW - 4.0),
+        (mid.dy + ny * signedBow).clamp(8.0, kMapWorldH - 8.0),
+      );
+    }
+
+    out.add(
+      LiveArcGeometry(
+        hub: plottable[i],
+        sourcePos: src,
+        rawDestPos: rawDests[i],
+        destPos: dst,
+        controlPoint: ctrl,
+        bundleIndex: bundleIndex[i],
+        bundleSize: bundleSize[i],
+        clusterCenter: clusterCenters[i],
+        clusterSize: clusterSizes[i],
+        isShortDistance: isShort,
+        overlapsPrimaryRoute: bundleOverlapsPrimary[i],
+      ),
+    );
+  }
+
+  return out;
+}
+
+/// Screen-space hit-testing against both destination dots and whole separated Bézier curves.
+///
+/// Priority:
+/// 1. Destination endpoint dots within [endpointRadius] px (if multiple co-located dots fall
+///    within [endpointRadius], all are returned ordered by distance so a tap opens the overlap picker).
+/// 2. Whole quadratic Bézier curves over `t ∈ [0.10, 1.0]` within [curveRadius] px (returns the
+///    single closest arc so separated parallel lines are independently hoverable & clickable).
+LiveArcHitResult? hitTestLiveArcs({
+  required Offset localPos,
+  required List<LiveArcGeometry> geometries,
+  required Offset Function(Offset world) worldToScreen,
+  double endpointRadius = 20.0,
+  double curveRadius = 15.0,
+}) {
+  if (geometries.isEmpty) return null;
+
+  // 1. Check destination endpoint dots first (collect all co-located dots inside threshold).
+  final dotHits = <(LiveArcGeometry geom, double dist, Offset screenPos)>[];
+  for (final g in geometries) {
+    final screenDest = worldToScreen(g.destPos);
+    final d = (screenDest - localPos).distance;
+    if (d <= endpointRadius) {
+      dotHits.add((g, d, screenDest));
+    }
+  }
+  if (dotHits.isNotEmpty) {
+    dotHits.sort((a, b) {
+      final cmp = a.$2.compareTo(b.$2);
+      return cmp != 0 ? cmp : a.$1.hub.id.compareTo(b.$1.hub.id);
+    });
+    return LiveArcHitResult(
+      matches: [for (final h in dotHits) h.$1],
+      anchorScreenPos: dotHits.first.$3,
+      isCurveHit: false,
+    );
+  }
+
+  // 2. Check separated Bézier curves in screen space over t ∈ [0.10, 1.0].
+  LiveArcGeometry? bestCurve;
+  var bestDist = curveRadius;
+  for (final g in geometries) {
+    if (g.isShortDistance) continue;
+    final p0 = worldToScreen(g.sourcePos);
+    final p1 = worldToScreen(g.controlPoint);
+    final p2 = worldToScreen(g.destPos);
+    final d = distancePointToQuadBezier(localPos, p0, p1, p2);
+    if (d <= bestDist) {
+      bestDist = d;
+      bestCurve = g;
+    }
+  }
+  if (bestCurve != null) {
+    return LiveArcHitResult(
+      matches: [bestCurve],
+      anchorScreenPos: localPos,
+      isCurveHit: true,
+    );
+  }
+
+  return null;
+}
+
 /// Live connection fan-out arcs & destination hubs layer (`Exit -> Destination` for Proxy,
 /// `Origin -> Destination` for Direct/Blocked).
 ///
-/// Uses closed-form O(1) quadratic Bézier math (`B(t)`) for traveling comets and dashed direct
-/// arcs — zero `path.computeMetrics()` allocations per frame.
+/// Consumes precomputed [LiveArcGeometry] so parallel arcs fan out cleanly and match pointer
+/// hit-testing 1:1. Uses closed-form O(1) quadratic Bézier math (`B(t)`) — zero `computeMetrics()`.
 class LiveTrafficArcsPainter extends CustomPainter {
   LiveTrafficArcsPainter({
-    required this.hubs,
-    required this.originPos,
-    required this.exitPos,
+    required this.geometries,
     required this.scale,
     required this.phase,
     required this.animateFlow,
@@ -260,9 +623,7 @@ class LiveTrafficArcsPainter extends CustomPainter {
     this.selectedHubId,
   });
 
-  final List<LiveDestinationHub> hubs;
-  final Offset? originPos;
-  final Offset exitPos;
+  final List<LiveArcGeometry> geometries;
   final double scale;
   final double phase;
   final bool animateFlow;
@@ -276,36 +637,60 @@ class LiveTrafficArcsPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (hubs.isEmpty) return;
+    if (geometries.isEmpty) return;
     final inv = 1.0 / math.max(0.2, scale);
     final focusId = hoveredHubId ?? selectedHubId;
     final darkBoost = (isDark || trueBlack) ? 0.07 : 0.0;
 
     // Precompute logarithmic traffic scores so stroke widths & opacities scale smoothly.
     var maxScore = 1.0;
-    final scores = List<double>.filled(hubs.length, 0.0);
-    for (var i = 0; i < hubs.length; i++) {
-      final h = hubs[i];
+    final scores = List<double>.filled(geometries.length, 0.0);
+    for (var i = 0; i < geometries.length; i++) {
+      final h = geometries[i].hub;
       final raw = math.log(1.0 + h.totalBps / 1024.0 + h.connectionCount * 4.0) / math.ln10;
       scores[i] = raw;
       if (raw > maxScore) maxScore = raw;
     }
 
+    // Subtle shared ring around co-located multi-route destination clusters so micro-spread reads intentionally.
+    final drawnClusters = <Offset>{};
+    for (final g in geometries) {
+      if (g.clusterSize < 2) continue;
+      if (!drawnClusters.add(g.clusterCenter)) continue;
+      canvas.drawCircle(
+        g.clusterCenter,
+        10.5 * inv,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0 * inv
+          ..color = (isDark ? Colors.white : Colors.blueGrey.shade700).withValues(alpha: 0.16),
+      );
+    }
+
     final proxyEndColor = Color.lerp(successColor, infoColor, 0.45) ?? successColor;
 
-    for (var i = 0; i < hubs.length; i++) {
-      final hub = hubs[i];
-      final destPos = hub.worldPos;
-      if (destPos == null) continue;
+    // Paint non-focused arcs first and focused arc LAST so highlight renders cleanly on top.
+    final paintOrder = <int>[];
+    int? focusedIdx;
+    for (var i = 0; i < geometries.length; i++) {
+      if (focusId != null && geometries[i].hub.id == focusId) {
+        focusedIdx = i;
+      } else {
+        paintOrder.add(i);
+      }
+    }
+    if (focusedIdx != null) paintOrder.add(focusedIdx);
+
+    for (final i in paintOrder) {
+      final g = geometries[i];
+      final hub = g.hub;
+      final sourcePos = g.sourcePos;
+      final destPos = g.destPos;
+      final ctrl = g.controlPoint;
 
       final w = (scores[i] / maxScore).clamp(0.0, 1.0);
       final isFocused = focusId != null && hub.id == focusId;
       final isDimmed = focusId != null && !isFocused;
-
-      final sourcePos = switch (hub.routeKind) {
-        LiveRouteKind.proxy => exitPos,
-        LiveRouteKind.direct || LiveRouteKind.block => originPos ?? exitPos,
-      };
 
       final baseColor = switch (hub.routeKind) {
         LiveRouteKind.proxy => successColor,
@@ -324,17 +709,10 @@ class LiveTrafficArcsPainter extends CustomPainter {
       final effectiveAlpha = isFocused ? 0.96 : (isDimmed ? 0.16 : baseAlpha);
       final strokeW = hub.routeKind == LiveRouteKind.block
           ? 1.0 * inv
-          : ((lerpDouble(1.0, 2.35, w) ?? 1.4) + (isFocused ? 0.65 : 0.0)) * inv;
+          : ((lerpDouble(1.0, 2.35, w) ?? 1.4) + (isFocused ? 0.8 : 0.0)) * inv;
 
-      final dist = (destPos - sourcePos).distance;
-      // Short-distance guard: avoid degenerate Bezier curve & comet when source ≈ destination.
-      if (dist >= 8.0) {
-        final altitudeFactor = 0.16 + (i % 5) * 0.022;
-        final ctrl = Offset(
-          (sourcePos.dx + destPos.dx) * 0.5,
-          math.min(sourcePos.dy, destPos.dy) - math.max(14.0 * inv, dist * altitudeFactor),
-        );
-
+      if (!g.isShortDistance) {
+        final dist = (destPos - sourcePos).distance;
         if (hub.routeKind == LiveRouteKind.direct) {
           // Distinct short-dashed arc for Direct traffic (color-blind safe, O(1) parametric segments).
           _drawDashedQuadBezier(
@@ -362,7 +740,7 @@ class LiveTrafficArcsPainter extends CustomPainter {
                 baseColor.withValues(alpha: effectiveAlpha * 0.55),
                 endColor.withValues(alpha: effectiveAlpha),
               ],
-            ).createShader(Rect.fromPoints(sourcePos, destPos));
+            ).createShader(Rect.fromPoints(sourcePos, destPos).inflate(1.0));
           canvas.drawPath(path, paint);
         }
 
@@ -370,7 +748,7 @@ class LiveTrafficArcsPainter extends CustomPainter {
         if (animateFlow && !isDimmed && hub.routeKind != LiveRouteKind.block) {
           final offset = ((hub.id.hashCode & 0x7fffffff) % 997) / 997.0;
           final t = (phase + offset) % 1.0;
-          final pt = _evalQuadBezier(sourcePos, ctrl, destPos, t);
+          final pt = evaluateQuadBezier(sourcePos, ctrl, destPos, t);
           final cometColor = Color.lerp(baseColor, endColor, t) ?? endColor;
           canvas.drawCircle(
             pt,
@@ -430,17 +808,6 @@ class LiveTrafficArcsPainter extends CustomPainter {
     }
   }
 
-  static Offset _evalQuadBezier(Offset p0, Offset p1, Offset p2, double t) {
-    final u = 1.0 - t;
-    final uu = u * u;
-    final tt = t * t;
-    final twoUt = 2.0 * u * t;
-    return Offset(
-      uu * p0.dx + twoUt * p1.dx + tt * p2.dx,
-      uu * p0.dy + twoUt * p1.dy + tt * p2.dy,
-    );
-  }
-
   static void _drawDashedQuadBezier(
     Canvas canvas,
     Offset p0,
@@ -453,8 +820,8 @@ class LiveTrafficArcsPainter extends CustomPainter {
     for (var i = 0; i < dashCount; i++) {
       final t0 = i * step;
       final t1 = math.min(1.0, t0 + step * 0.56);
-      final a = _evalQuadBezier(p0, p1, p2, t0);
-      final b = _evalQuadBezier(p0, p1, p2, t1);
+      final a = evaluateQuadBezier(p0, p1, p2, t0);
+      final b = evaluateQuadBezier(p0, p1, p2, t1);
       canvas.drawLine(a, b, paint);
     }
   }
@@ -464,8 +831,6 @@ class LiveTrafficArcsPainter extends CustomPainter {
       (animateFlow && old.phase != phase) ||
       old.animateFlow != animateFlow ||
       old.scale != scale ||
-      old.originPos != originPos ||
-      old.exitPos != exitPos ||
       old.isDark != isDark ||
       old.trueBlack != trueBlack ||
       old.hoveredHubId != hoveredHubId ||
@@ -473,17 +838,23 @@ class LiveTrafficArcsPainter extends CustomPainter {
       old.successColor != successColor ||
       old.infoColor != infoColor ||
       old.dangerColor != dangerColor ||
-      !_sameHubs(old.hubs, hubs);
+      !_sameGeometries(old.geometries, geometries);
 
-  static bool _sameHubs(List<LiveDestinationHub> a, List<LiveDestinationHub> b) {
+  static bool _sameGeometries(List<LiveArcGeometry> a, List<LiveArcGeometry> b) {
     if (identical(a, b)) return true;
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
-      if (a[i].id != b[i].id ||
-          a[i].worldPos != b[i].worldPos ||
-          a[i].connectionCount != b[i].connectionCount ||
-          a[i].totalBps != b[i].totalBps ||
-          a[i].routeKind != b[i].routeKind) {
+      final ga = a[i];
+      final gb = b[i];
+      if (ga.hub.id != gb.hub.id ||
+          ga.sourcePos != gb.sourcePos ||
+          ga.destPos != gb.destPos ||
+          ga.controlPoint != gb.controlPoint ||
+          ga.isShortDistance != gb.isShortDistance ||
+          ga.clusterSize != gb.clusterSize ||
+          ga.hub.connectionCount != gb.hub.connectionCount ||
+          ga.hub.totalBps != gb.hub.totalBps ||
+          ga.hub.routeKind != gb.hub.routeKind) {
         return false;
       }
     }
