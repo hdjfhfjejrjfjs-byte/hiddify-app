@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/features/home/data/destination_geo_resolver.dart';
@@ -490,6 +492,43 @@ void main() {
       expect(formatConnectionDuration(now.subtract(const Duration(seconds: 42)), now: now), '42s');
       expect(formatConnectionDuration(now.subtract(const Duration(minutes: 4, seconds: 5)), now: now), '04:05');
       expect(formatConnectionDuration(now.subtract(const Duration(hours: 2, minutes: 15)), now: now), '2h 15m');
+    });
+
+    test('DestinationGeoResolver.pause stops queued lookups and prevents in-flight completion from re-arming timers', () async {
+      final resolver = DestinationGeoResolver(
+        maxConcurrent: 1,
+        minSpacing: Duration.zero,
+      );
+      addTearDown(resolver.dispose);
+
+      final completer = Completer<DestinationGeo?>();
+      final requestedIps = <String>[];
+      var notifyCount = 0;
+
+      resolver.scheduleLookups(
+        const ['198.52.1.10', '198.52.2.10'],
+        allowRemote: true,
+        fetcher: (ip) {
+          requestedIps.add(ip);
+          return completer.future;
+        },
+        onResolved: () => notifyCount++,
+      );
+
+      expect(requestedIps, ['198.52.1.10']);
+
+      // Pause while first lookup is in flight and second is queued.
+      resolver.pause();
+      expect(resolver.isPaused, isTrue);
+
+      // Complete first lookup while paused: result is cached, but second lookup is NOT started and no timers arm.
+      completer.complete(const DestinationGeo(countryCode: 'DE', city: 'Frankfurt'));
+      await Future<void>.delayed(Duration.zero);
+
+      expect(requestedIps, ['198.52.1.10']);
+      expect(notifyCount, 0);
+      expect(resolver.hasPendingTimers, isFalse);
+      expect(resolver.resolveSync(ip: '198.52.1.25', host: '').city, 'Frankfurt');
     });
   });
 }

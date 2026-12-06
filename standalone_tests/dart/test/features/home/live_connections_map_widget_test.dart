@@ -7,10 +7,12 @@ import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/theme/app_theme.dart';
 import 'package:hiddify/core/theme/app_theme_mode.dart';
+import 'package:hiddify/core/widget/ambient_motion.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/data/clash_connections_client.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
+import 'package:hiddify/features/home/notifier/live_connections_notifier.dart';
 import 'package:hiddify/features/home/widget/home_geo_ip_map.dart';
 import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
@@ -421,4 +423,145 @@ void main() {
     expect(find.byKey(const ValueKey('live_conn_row_conn-1')), findsNothing);
     expect(find.byKey(const ValueKey('live_conn_row_conn-2')), findsOneWidget);
   });
+
+  testWidgets(
+    'Lazy visibility optimization: pauses polling off-tab (TickerMode=false), on app hidden, and throttles when desktop unfocused',
+    (tester) async {
+      tester.view.physicalSize = const Size(1100, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      // Always restore global visibility notifiers before mutating them.
+      addTearDown(() {
+        windowFocused.value = true;
+        seeLifecycle(AppLifecycleState.resumed);
+        seeWindow(hidden: false);
+      });
+      windowFocused.value = true;
+      seeLifecycle(AppLifecycleState.resumed);
+      seeWindow(hidden: false);
+
+      SharedPreferences.setMockInitialValues({
+        'live_map_show_connections': true,
+        'live_map_refresh_enabled': true,
+        'live_map_refresh_interval_seconds': 2,
+      });
+      final prefs = await SharedPreferences.getInstance();
+
+      var fakeNow = DateTime.utc(2026, 12, 6, 12);
+      var fetchCount = 0;
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+          translationsProvider.overrideWith((_) => AppLocale.en.build()),
+          connectionNotifierProvider.overrideWith(_ConnectedStubNotifier.new),
+          mainOutboundsNotifierProvider.overrideWith(_StubMainOutbounds.new),
+          proxiesOverviewNotifierProvider.overrideWith(_StubOverviewNotifier.new),
+          activeProfileProxiesProvider.overrideWith((_) => Future.value(const [])),
+          liveConnectionsClockProvider.overrideWithValue(() => fakeNow),
+          clashConnectionsFetcherProvider.overrideWithValue(({required int port, required String secret}) async {
+            fetchCount++;
+            return ClashFetchSuccess(_sampleClashResponse());
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(sharedPreferencesProvider.future);
+      await container.read(translationsProvider.future);
+      final appTheme = AppTheme(AppThemeMode.system, 'en');
+      final tabActive = ValueNotifier<bool>(true);
+      addTearDown(tabActive.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: appTheme.lightTheme(null),
+            darkTheme: appTheme.darkTheme(null),
+            themeMode: ThemeMode.dark,
+            home: Scaffold(
+              body: ValueListenableBuilder<bool>(
+                valueListenable: tabActive,
+                builder: (_, active, child) => TickerMode(enabled: active, child: child!),
+                child: const SizedBox.expand(child: HomeGeoIpMap()),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // 1. Visible Home tab performs initial fetch.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(fetchCount, 1);
+      expect(find.text('2'), findsOneWidget);
+
+      // 2. Switching to another tab (TickerMode=false, as in StatefulShellRoute.indexedStack)
+      //    must stop ALL polling immediately (0 fetches over 10 seconds).
+      tabActive.value = false;
+      await tester.pump();
+      final countWhenOffTab = fetchCount;
+      fakeNow = fakeNow.add(const Duration(seconds: 10));
+      await tester.pump(const Duration(seconds: 10));
+      expect(fetchCount, countWhenOffTab);
+
+      // 3. Returning to Home tab preserves snapshot without 0-flash and triggers immediate catch-up fetch.
+      tabActive.value = true;
+      await tester.pump();
+      expect(find.text('2'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(fetchCount, countWhenOffTab + 1);
+
+      // 4. Minimizing / hiding desktop window (appSeen=false) stops polling completely.
+      seeWindow(hidden: true);
+      await tester.pump();
+      final countWhenHidden = fetchCount;
+      fakeNow = fakeNow.add(const Duration(seconds: 10));
+      await tester.pump(const Duration(seconds: 10));
+      expect(fetchCount, countWhenHidden);
+
+      // Restoring window resumes and catches up immediately.
+      seeWindow(hidden: false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(fetchCount, countWhenHidden + 1);
+
+      // 5. Desktop window unfocused (windowFocused=false) throttles 2s cadence to >=10s.
+      windowFocused.value = false;
+      await tester.pump();
+      final countWhenBlurred = fetchCount;
+      fakeNow = fakeNow.add(const Duration(seconds: 6));
+      await tester.pump(const Duration(seconds: 6));
+      expect(fetchCount, countWhenBlurred);
+
+      // After 10s total unfocused, throttled tick fires once.
+      fakeNow = fakeNow.add(const Duration(seconds: 4));
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(fetchCount, countWhenBlurred + 1);
+
+      // Refocusing after staleness triggers catch-up and restores 2s cadence.
+      fakeNow = fakeNow.add(const Duration(seconds: 3));
+      windowFocused.value = true;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(fetchCount, countWhenBlurred + 2);
+
+      // 6. Turning Dynamic Refresh OFF, switching off-tab and back must NOT trigger any auto-fetch.
+      await container.read(Preferences.liveMapRefreshEnabled.notifier).update(false);
+      await tester.pump();
+      final countWhenPaused = fetchCount;
+      tabActive.value = false;
+      await tester.pump();
+      fakeNow = fakeNow.add(const Duration(seconds: 10));
+      await tester.pump(const Duration(seconds: 10));
+      tabActive.value = true;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(fetchCount, countWhenPaused);
+      expect(find.text('2'), findsOneWidget);
+    },
+  );
 }

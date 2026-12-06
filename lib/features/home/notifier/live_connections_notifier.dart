@@ -13,9 +13,15 @@ import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
+import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:hooks_riverpod/misc.dart';
 
 const _kHotReloadSettleDelay = Duration(milliseconds: 300);
+const _kDesktopUnfocusedMinIntervalSec = 10;
+
+/// Injectable clock for staleness & delta calculations (enables deterministic FakeAsync tests).
+final liveConnectionsClockProvider = Provider<DateTime Function()>((_) => DateTime.now);
 
 enum _ConnPhase { disconnected, hotReloading, connected }
 
@@ -36,6 +42,7 @@ final liveConnectionsNotifierProvider =
 class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with AppLogger {
   Timer? _pollTimer;
   Timer? _settleTimer;
+  KeepAliveLink? _connectedKeepAlive;
   bool _inFlight = false;
   bool _pendingRefresh = false;
   bool _hasListeners = true;
@@ -49,29 +56,80 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
   DateTime? _lastPollAt;
   late DestinationGeoResolver _geoResolver;
 
+  DateTime _nowUtc() => ref.read(liveConnectionsClockProvider)().toUtc();
+
+  bool get _isDesktopUnfocused => PlatformUtils.isDesktop && !windowFocused.value;
+
+  bool get _isSnapshotStale {
+    final last = _lastPollAt;
+    if (last == null) return true;
+    final baseSec = ref.read(Preferences.liveMapRefreshIntervalSeconds).clamp(1, 60);
+    return _nowUtc().difference(last) >= Duration(seconds: baseSec);
+  }
+
+  void _syncKeepAlive() {
+    final shouldKeep = _phase != _ConnPhase.disconnected && ref.read(Preferences.liveMapShowConnections);
+    if (shouldKeep) {
+      _connectedKeepAlive ??= ref.keepAlive();
+    } else {
+      _connectedKeepAlive?.close();
+      _connectedKeepAlive = null;
+    }
+  }
+
   @override
   LiveConnectionsSnapshot build() {
-    _geoResolver = DestinationGeoResolver();
+    _geoResolver = ref.watch(destinationGeoResolverProvider);
 
     void onAppSeenChanged() {
-      if (!ref.mounted) return;
-      _syncPolling(triggerImmediate: appSeen.value);
+      if (!ref.mounted || !_hasListeners) return;
+      if (!appSeen.value) {
+        _cancelTimers();
+        _geoResolver.pause();
+      } else {
+        if (!_isDesktopUnfocused) _geoResolver.resume();
+        _syncPolling(triggerImmediate: _isSnapshotStale);
+      }
+    }
+
+    void onWindowFocusedChanged() {
+      if (!ref.mounted || !_hasListeners || !PlatformUtils.isDesktop) return;
+      if (!windowFocused.value) {
+        _geoResolver.pause();
+        // Reschedule existing timer cleanly to the throttled >=10s unfocused cadence without fetching.
+        _syncPolling(triggerImmediate: false);
+      } else if (appSeen.value) {
+        _geoResolver.resume();
+        _syncPolling(triggerImmediate: _isSnapshotStale);
+      }
     }
 
     appSeen.addListener(onAppSeenChanged);
+    windowFocused.addListener(onWindowFocusedChanged);
     _hasListeners = true;
     ref.onCancel(() {
       _hasListeners = false;
       _cancelTimers();
+      _geoResolver.pause();
     });
     ref.onResume(() {
       _hasListeners = true;
-      if (ref.mounted) _syncPolling(triggerImmediate: false);
+      // Riverpod forbids calling ref.read() synchronously inside onResume (runs during widget build).
+      Future<void>.microtask(() {
+        if (!ref.mounted || !_hasListeners) return;
+        if (appSeen.value && !_isDesktopUnfocused) {
+          _geoResolver.resume();
+        }
+        _syncPolling(triggerImmediate: _isSnapshotStale);
+      });
     });
     ref.onDispose(() {
       appSeen.removeListener(onAppSeenChanged);
+      windowFocused.removeListener(onWindowFocusedChanged);
+      _connectedKeepAlive?.close();
+      _connectedKeepAlive = null;
       _cancelTimers();
-      _geoResolver.dispose();
+      _geoResolver.pause();
       _prevTraffic.clear();
       _lastSpeeds.clear();
       _lastRaw = null;
@@ -83,12 +141,19 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
       _handleConnectionPhase(_phaseOf(next.value));
     });
 
+    // When the user disables live connections on the map, release keepAlive so autoDispose tears down.
+    ref.listen<bool>(Preferences.liveMapShowConnections, (_, _) {
+      _syncKeepAlive();
+    });
+
     // Dynamic refresh toggle: turning OFF cancels timer immediately while keeping frozen snapshot.
     ref.listen<bool>(Preferences.liveMapRefreshEnabled, (_, enabled) {
       if (!enabled) {
         _cancelTimers();
+        _geoResolver.pause();
       } else {
         _consecutiveFailures = 0;
+        if (appSeen.value && !_isDesktopUnfocused) _geoResolver.resume();
         _syncPolling(triggerImmediate: true);
       }
     });
@@ -102,6 +167,7 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
     ref.listen<bool>(ConfigOptions.enableClashApi, (_, enabled) {
       if (!enabled) {
         _cancelTimers();
+        _geoResolver.pause();
         if (_phase == _ConnPhase.connected) {
           state = state.copyWith(
             isRefreshing: false,
@@ -111,6 +177,7 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
       } else {
         _unauthorizedLatched = false;
         _consecutiveFailures = 0;
+        if (appSeen.value && !_isDesktopUnfocused) _geoResolver.resume();
         _syncPolling(triggerImmediate: true);
       }
     });
@@ -127,11 +194,17 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
 
     // Initialize current connection phase.
     _phase = _phaseOf(ref.read(connectionNotifierProvider).value);
+    _syncKeepAlive();
     if (_phase == _ConnPhase.connected) {
       if (!ref.read(ConfigOptions.enableClashApi)) {
         return const LiveConnectionsSnapshot(error: LiveConnectionsError.clashApiDisabled);
       }
       if (ref.read(Preferences.liveMapRefreshEnabled) && appSeen.value) {
+        if (!_isDesktopUnfocused) {
+          _geoResolver.resume();
+        } else {
+          _geoResolver.pause();
+        }
         Future<void>.microtask(() {
           if (!ref.mounted) return;
           _syncPolling(triggerImmediate: true);
@@ -151,10 +224,12 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
   void _handleConnectionPhase(_ConnPhase next) {
     final prev = _phase;
     _phase = next;
+    _syncKeepAlive();
 
     switch (next) {
       case _ConnPhase.disconnected:
         _cancelTimers();
+        _geoResolver.pause();
         _prevTraffic.clear();
         _lastSpeeds.clear();
         _lastRaw = null;
@@ -172,15 +247,19 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
         _consecutiveFailures = 0;
         if (!ref.read(ConfigOptions.enableClashApi)) {
           _cancelTimers();
+          _geoResolver.pause();
           state = state.copyWith(
             isRefreshing: false,
             error: LiveConnectionsError.clashApiDisabled,
           );
           return;
         }
+        if (appSeen.value && !_isDesktopUnfocused) {
+          _geoResolver.resume();
+        }
         if (prev == _ConnPhase.hotReloading) {
           _cancelTimers();
-          if (ref.read(Preferences.liveMapRefreshEnabled) && appSeen.value) {
+          if (ref.read(Preferences.liveMapRefreshEnabled) && appSeen.value && _hasListeners) {
             _settleTimer = Timer(_kHotReloadSettleDelay, () {
               _settleTimer = null;
               if (ref.mounted) _syncPolling(triggerImmediate: true);
@@ -202,12 +281,15 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
 
   Duration _currentInterval() {
     final baseSec = ref.read(Preferences.liveMapRefreshIntervalSeconds).clamp(1, 60);
+    final effectiveBase = _isDesktopUnfocused
+        ? math.max(baseSec, _kDesktopUnfocusedMinIntervalSec)
+        : baseSec;
     if (_consecutiveFailures < 3) {
-      return Duration(seconds: baseSec);
+      return Duration(seconds: effectiveBase);
     }
     final shift = math.min(_consecutiveFailures - 2, 3);
-    final backedOff = math.min(10, baseSec * (1 << shift));
-    return Duration(seconds: math.max(baseSec, backedOff));
+    final backedOff = math.min(10, effectiveBase * (1 << shift));
+    return Duration(seconds: math.max(effectiveBase, backedOff));
   }
 
   void _syncPolling({required bool triggerImmediate}) {
@@ -347,7 +429,7 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
     final clashApiPort = ref.read(ConfigOptions.clashApiPort);
     final mixedPort = ref.read(ConfigOptions.mixedPort);
 
-    final now = allowGeoSchedule ? DateTime.now().toUtc() : (_lastPollAt ?? DateTime.now().toUtc());
+    final now = allowGeoSchedule ? _nowUtc() : (_lastPollAt ?? _nowUtc());
     if (allowGeoSchedule) {
       _lastPollAt = now;
     }
@@ -368,9 +450,13 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
 
     state = aggregated.snapshot;
 
-    if (allowGeoSchedule && aggregated.unresolvedPublicIps.isNotEmpty) {
+    if (allowGeoSchedule &&
+        aggregated.unresolvedPublicIps.isNotEmpty &&
+        appSeen.value &&
+        !_isDesktopUnfocused) {
       final allowRemote = ref.read(Preferences.autoCheckIp);
       if (allowRemote) {
+        _geoResolver.resume();
         final mode = ref.read(ConfigOptions.serviceMode);
         final isTun = mode == ServiceMode.tun || mode == ServiceMode.router;
         final enableMixed = ref.read(ConfigOptions.enableMixedPort);

@@ -15,6 +15,7 @@ import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/theme/theme_preferences.dart';
 import 'package:hiddify/core/utils/geo_region_resolver.dart';
+import 'package:hiddify/core/widget/ambient_motion.dart';
 import 'package:hiddify/features/chain/model/chain_enum.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
@@ -33,6 +34,7 @@ import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
+import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 export 'package:hiddify/core/utils/geo_region_resolver.dart'
@@ -109,9 +111,16 @@ class HomeGeoIpMap extends HookConsumerWidget {
       ),
     );
 
-    // Zero-polling rule: only watch the autoDispose liveConnectionsNotifierProvider
-    // while connected AND live connection graph is enabled on the map.
-    final liveSnapshot = (isConnected && showLiveConnections)
+    // Lazy UI visibility gating:
+    // - `TickerMode.of(context)` flips false immediately when go_router's IndexedStack switches
+    //   to Proxies/Settings/Logs/Profiles, when a full-screen route covers Home, or when appSeen=false.
+    // - On desktop, unfocused windows pause 60fps animations (0fps static) while throttling polling.
+    final isMapVisible = TickerMode.valuesOf(context).enabled;
+    final isWindowFocused = !PlatformUtils.isDesktop || useValueListenable(windowFocused);
+
+    // Zero-polling rule: only watch liveConnectionsNotifierProvider while connected, enabled,
+    // AND HomeGeoIpMap is actually visible on screen.
+    final liveSnapshot = (isConnected && showLiveConnections && isMapVisible)
         ? ref.watch(liveConnectionsNotifierProvider)
         : LiveConnectionsSnapshot.empty;
     final hasSpeedPill = isAutoFallbackSpeedPillVisible(context, ref);
@@ -390,14 +399,15 @@ class HomeGeoIpMap extends HookConsumerWidget {
     }, [targetKey]);
 
     final pulseCtrl = useAnimationController(duration: const Duration(milliseconds: 2200));
+    final shouldTickAnimations = isConnected && !reduceAnimations && isMapVisible && isWindowFocused;
     useEffect(() {
-      if (isConnected && !reduceAnimations) {
+      if (shouldTickAnimations) {
         pulseCtrl.repeat();
       } else {
         pulseCtrl.stop();
       }
       return null;
-    }, [isConnected, reduceAnimations]);
+    }, [shouldTickAnimations]);
 
     // Gesture scratchpad refs
     final gestureStartZoom = useRef<double>(camZoom.value);
@@ -607,8 +617,9 @@ class HomeGeoIpMap extends HookConsumerWidget {
               final effectiveRouteAlpha = isConnected
                   ? connBlend
                   : (originHop != null && !originHop.isEstimated ? 0.85 : 0.0);
-              final animateLiveFlow = isConnected && showLiveConnections && liveRefreshEnabled && !reduceAnimations;
-              final animatePrimaryRoute = isConnected && !reduceAnimations;
+              final animateLiveFlow =
+                  shouldTickAnimations && showLiveConnections && liveRefreshEnabled;
+              final animatePrimaryRoute = shouldTickAnimations;
 
               return ClipRect(
                 child: SizedBox(

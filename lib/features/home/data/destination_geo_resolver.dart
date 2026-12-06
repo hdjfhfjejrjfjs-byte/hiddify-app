@@ -267,16 +267,20 @@ class DestinationGeoResolver {
 
   final LinkedHashMap<String, _GeoCacheEntry> _cache = LinkedHashMap();
   final Queue<({String key, String ip})> _queue = Queue();
-  final Set<String> _queuedOrInFlight = {};
+  final Set<String> _queuedKeys = {};
+  final Set<String> _inFlightKeys = {};
   final Queue<DateTime> _recentRequests = Queue();
 
   int _inFlightCount = 0;
   DateTime? _lastRequestAt;
   Timer? _pumpTimer;
   Timer? _notifyDebounce;
+  bool _paused = false;
   bool _disposed = false;
 
   int get cacheSize => _cache.length;
+  bool get isPaused => _paused;
+  bool get hasPendingTimers => (_pumpTimer?.isActive ?? false) || (_notifyDebounce?.isActive ?? false);
 
   /// Synchronous Tiers 0–2 resolution. Never blocks and never hits the network.
   DestinationGeo resolveSync({
@@ -333,7 +337,7 @@ class DestinationGeoResolver {
     required DestinationGeoFetcher fetcher,
     required VoidCallback onResolved,
   }) {
-    if (_disposed || !allowRemote) return;
+    if (_disposed || _paused || !allowRemote) return;
 
     var added = false;
     for (final rawIp in prioritizedPublicIps) {
@@ -342,9 +346,9 @@ class DestinationGeoResolver {
       final key = ipGeoCacheKey(ip);
       if (key == null) continue;
       if (_getCached(key) != null) continue;
-      if (_queuedOrInFlight.contains(key)) continue;
+      if (_queuedKeys.contains(key) || _inFlightKeys.contains(key)) continue;
 
-      _queuedOrInFlight.add(key);
+      _queuedKeys.add(key);
       _queue.add((key: key, ip: ip));
       added = true;
     }
@@ -369,7 +373,7 @@ class DestinationGeoResolver {
     required DestinationGeoFetcher fetcher,
     required VoidCallback onResolved,
   }) {
-    if (_disposed || _queue.isEmpty) return;
+    if (_disposed || _paused || _queue.isEmpty) return;
 
     while (_inFlightCount < maxConcurrent && _queue.isNotEmpty) {
       final now = _clock();
@@ -394,6 +398,8 @@ class DestinationGeoResolver {
       }
 
       final job = _queue.removeFirst();
+      _queuedKeys.remove(job.key);
+      _inFlightKeys.add(job.key);
       _inFlightCount++;
       _lastRequestAt = now;
       _recentRequests.addLast(now);
@@ -414,13 +420,17 @@ class DestinationGeoResolver {
       result = null;
     } finally {
       _inFlightCount--;
-      _queuedOrInFlight.remove(job.key);
+      _inFlightKeys.remove(job.key);
       if (!_disposed) {
+        // Always retain completed GeoIP result in the warm LRU cache so work isn't wasted.
         putCache(job.key, result);
-        if (result != null && result.isResolved) {
-          _scheduleNotify(onResolved);
+        // Never re-arm timers or launch follow-up HTTPS lookups while paused/off-tab/unfocused.
+        if (!_paused) {
+          if (result != null && result.isResolved) {
+            _scheduleNotify(onResolved);
+          }
+          _pumpQueue(fetcher: fetcher, onResolved: onResolved);
         }
-        _pumpQueue(fetcher: fetcher, onResolved: onResolved);
       }
     }
   }
@@ -430,7 +440,7 @@ class DestinationGeoResolver {
     required DestinationGeoFetcher fetcher,
     required VoidCallback onResolved,
   }) {
-    if (_pumpTimer?.isActive == true) return;
+    if (_disposed || _paused || _pumpTimer?.isActive == true) return;
     final safeDelay = delay.isNegative ? const Duration(milliseconds: 50) : delay;
     _pumpTimer = Timer(safeDelay, () {
       _pumpTimer = null;
@@ -439,11 +449,27 @@ class DestinationGeoResolver {
   }
 
   void _scheduleNotify(VoidCallback onResolved) {
-    if (_notifyDebounce?.isActive == true) return;
+    if (_disposed || _paused || _notifyDebounce?.isActive == true) return;
     _notifyDebounce = Timer(const Duration(milliseconds: 250), () {
       _notifyDebounce = null;
-      if (!_disposed) onResolved();
+      if (!_disposed && !_paused) onResolved();
     });
+  }
+
+  /// Pauses all scheduled GeoIP lookups & cancels timers without wiping the warm LRU cache.
+  /// Prevents in-flight completions from re-arming timers or spawning follow-up HTTPS lookups.
+  void pause() {
+    _paused = true;
+    cancelPendingTimers();
+    _queue.clear();
+    _queuedKeys.clear();
+  }
+
+  /// Re-enables scheduling of Tier-3 GeoIP lookups when the map becomes active again.
+  void resume() {
+    if (!_disposed) {
+      _paused = false;
+    }
   }
 
   void cancelPendingTimers() {
@@ -455,11 +481,21 @@ class DestinationGeoResolver {
 
   void dispose() {
     _disposed = true;
+    _paused = true;
     cancelPendingTimers();
     _queue.clear();
-    _queuedOrInFlight.clear();
+    _queuedKeys.clear();
+    _inFlightKeys.clear();
   }
 }
+
+/// App-session bounded GeoIP LRU resolver (max 512 entries, ~40 KB) preserved across tab switches
+/// so returning to Home renders destination hubs immediately without redundant HTTPS GeoIP calls.
+final destinationGeoResolverProvider = Provider<DestinationGeoResolver>((ref) {
+  final resolver = DestinationGeoResolver();
+  ref.onDispose(resolver.dispose);
+  return resolver;
+});
 
 /// Fetches HTTPS GeoIP metadata for a public destination [ip] without leaking to the ISP:
 /// - In TUN/Router mode (`!useSystemProxy`), uses normal socket routing (traverses TUN).
