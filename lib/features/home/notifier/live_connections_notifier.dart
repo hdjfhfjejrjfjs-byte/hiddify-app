@@ -1,0 +1,375 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/widget/ambient_motion.dart';
+import 'package:hiddify/features/connection/model/connection_status.dart';
+import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/home/data/clash_connections_client.dart';
+import 'package:hiddify/features/home/data/destination_geo_resolver.dart';
+import 'package:hiddify/features/home/model/live_connection_models.dart';
+import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
+import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
+import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/singbox/model/singbox_config_enum.dart';
+import 'package:hiddify/utils/custom_loggers.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+const _kHotReloadSettleDelay = Duration(milliseconds: 300);
+
+enum _ConnPhase { disconnected, hotReloading, connected }
+
+/// Auto-disposing Riverpod notifier for live connection graph polling, GeoIP enrichment,
+/// and route/hub aggregation.
+///
+/// Lifecycle guarantees:
+/// - Only mounted while `HomeGeoIpMap` (with `liveMapShowConnections == true`) or `LiveConnectionsSheet`
+///   watches it (`autoDispose`).
+/// - Cancels all timers immediately when disconnected, `liveMapRefreshEnabled == false`,
+///   `enableClashApi == false`, `appSeen == false`, or disposed.
+/// - Preserves the last snapshot across `HotReloading` and when dynamic refresh is paused/off.
+final liveConnectionsNotifierProvider =
+    NotifierProvider.autoDispose<LiveConnectionsNotifier, LiveConnectionsSnapshot>(
+  LiveConnectionsNotifier.new,
+);
+
+class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with AppLogger {
+  Timer? _pollTimer;
+  Timer? _settleTimer;
+  bool _inFlight = false;
+  bool _hasListeners = true;
+  int _consecutiveFailures = 0;
+  bool _unauthorizedLatched = false;
+  _ConnPhase _phase = _ConnPhase.disconnected;
+
+  final Map<String, TrafficSample> _prevTraffic = {};
+  final Map<String, ({int upBps, int downBps})> _lastSpeeds = {};
+  RawClashConnectionsResponse? _lastRaw;
+  DateTime? _lastPollAt;
+  late DestinationGeoResolver _geoResolver;
+
+  @override
+  LiveConnectionsSnapshot build() {
+    _geoResolver = DestinationGeoResolver();
+
+    void onAppSeenChanged() {
+      if (!ref.mounted) return;
+      _syncPolling(triggerImmediate: appSeen.value);
+    }
+
+    appSeen.addListener(onAppSeenChanged);
+    _hasListeners = true;
+    ref.onCancel(() {
+      _hasListeners = false;
+      _cancelTimers();
+    });
+    ref.onResume(() {
+      _hasListeners = true;
+      if (ref.mounted) _syncPolling(triggerImmediate: false);
+    });
+    ref.onDispose(() {
+      appSeen.removeListener(onAppSeenChanged);
+      _cancelTimers();
+      _geoResolver.dispose();
+      _prevTraffic.clear();
+      _lastSpeeds.clear();
+      _lastRaw = null;
+      _lastPollAt = null;
+    });
+
+    // Connection lifecycle listener (preserves snapshot on HotReloading, clears on Disconnected).
+    ref.listen<AsyncValue<ConnectionStatus>>(connectionNotifierProvider, (prev, next) {
+      _handleConnectionPhase(_phaseOf(next.value));
+    });
+
+    // Dynamic refresh toggle: turning OFF cancels timer immediately while keeping frozen snapshot.
+    ref.listen<bool>(Preferences.liveMapRefreshEnabled, (_, enabled) {
+      if (!enabled) {
+        _cancelTimers();
+      } else {
+        _consecutiveFailures = 0;
+        _syncPolling(triggerImmediate: true);
+      }
+    });
+
+    // Refresh interval change: reschedule timer cleanly without touching core config.
+    ref.listen<int>(Preferences.liveMapRefreshIntervalSeconds, (_, _) {
+      _syncPolling(triggerImmediate: false);
+    });
+
+    // Clash API settings changes.
+    ref.listen<bool>(ConfigOptions.enableClashApi, (_, enabled) {
+      if (!enabled) {
+        _cancelTimers();
+        if (_phase == _ConnPhase.connected) {
+          state = state.copyWith(
+            isRefreshing: false,
+            error: LiveConnectionsError.clashApiDisabled,
+          );
+        }
+      } else {
+        _unauthorizedLatched = false;
+        _consecutiveFailures = 0;
+        _syncPolling(triggerImmediate: true);
+      }
+    });
+
+    ref.listen<int>(ConfigOptions.clashApiPort, (_, _) {
+      _unauthorizedLatched = false;
+      _consecutiveFailures = 0;
+      _syncPolling(triggerImmediate: true);
+    });
+
+    // Keep fetcher alive for the notifier's lifetime so keep-alive HttpClient is reused.
+    ref.watch(clashConnectionsFetcherProvider);
+
+    // Initialize current connection phase.
+    _phase = _phaseOf(ref.read(connectionNotifierProvider).value);
+    if (_phase == _ConnPhase.connected) {
+      if (!ref.read(ConfigOptions.enableClashApi)) {
+        return const LiveConnectionsSnapshot(error: LiveConnectionsError.clashApiDisabled);
+      }
+      if (ref.read(Preferences.liveMapRefreshEnabled) && appSeen.value) {
+        Future<void>.microtask(() {
+          if (!ref.mounted) return;
+          _syncPolling(triggerImmediate: true);
+        });
+      }
+    }
+
+    return LiveConnectionsSnapshot.empty;
+  }
+
+  static _ConnPhase _phaseOf(ConnectionStatus? status) => switch (status) {
+        Connected() => _ConnPhase.connected,
+        HotReloading() => _ConnPhase.hotReloading,
+        _ => _ConnPhase.disconnected,
+      };
+
+  void _handleConnectionPhase(_ConnPhase next) {
+    final prev = _phase;
+    _phase = next;
+
+    switch (next) {
+      case _ConnPhase.disconnected:
+        _cancelTimers();
+        _prevTraffic.clear();
+        _lastSpeeds.clear();
+        _lastRaw = null;
+        _lastPollAt = null;
+        _consecutiveFailures = 0;
+        _unauthorizedLatched = false;
+        state = LiveConnectionsSnapshot.empty;
+
+      case _ConnPhase.hotReloading:
+        // Pause timer without clearing snapshot to avoid map flicker during hot-reload.
+        _cancelTimers();
+
+      case _ConnPhase.connected:
+        _unauthorizedLatched = false;
+        _consecutiveFailures = 0;
+        if (!ref.read(ConfigOptions.enableClashApi)) {
+          _cancelTimers();
+          state = state.copyWith(
+            isRefreshing: false,
+            error: LiveConnectionsError.clashApiDisabled,
+          );
+          return;
+        }
+        if (prev == _ConnPhase.hotReloading) {
+          _cancelTimers();
+          if (ref.read(Preferences.liveMapRefreshEnabled) && appSeen.value) {
+            _settleTimer = Timer(_kHotReloadSettleDelay, () {
+              _settleTimer = null;
+              if (ref.mounted) _syncPolling(triggerImmediate: true);
+            });
+          }
+        } else {
+          _syncPolling(triggerImmediate: true);
+        }
+    }
+  }
+
+  bool get _canAutoPoll =>
+      _hasListeners &&
+      _phase == _ConnPhase.connected &&
+      ref.read(ConfigOptions.enableClashApi) &&
+      ref.read(Preferences.liveMapRefreshEnabled) &&
+      appSeen.value &&
+      !_unauthorizedLatched;
+
+  Duration _currentInterval() {
+    final baseSec = ref.read(Preferences.liveMapRefreshIntervalSeconds).clamp(1, 60);
+    if (_consecutiveFailures < 3) {
+      return Duration(seconds: baseSec);
+    }
+    final shift = math.min(_consecutiveFailures - 2, 3);
+    final backedOff = math.min(10, baseSec * (1 << shift));
+    return Duration(seconds: math.max(baseSec, backedOff));
+  }
+
+  void _syncPolling({required bool triggerImmediate}) {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+
+    if (!_canAutoPoll) return;
+
+    if (triggerImmediate) {
+      unawaited(refreshNow());
+    }
+    _scheduleNextTick();
+  }
+
+  void _scheduleNextTick() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    if (!_canAutoPoll) return;
+
+    _pollTimer = Timer(_currentInterval(), () {
+      _pollTimer = null;
+      if (!ref.mounted || !_canAutoPoll) return;
+      unawaited(
+        refreshNow().whenComplete(() {
+          if (ref.mounted && _canAutoPoll) {
+            _scheduleNextTick();
+          }
+        }),
+      );
+    });
+  }
+
+  /// Fetches a fresh `/connections` snapshot once. Works even when dynamic refresh is OFF
+  /// so the user can manually inspect an up-to-date snapshot on demand.
+  Future<void> refreshNow() async {
+    if (!ref.mounted || _inFlight) return;
+    if (_phase != _ConnPhase.connected) return;
+
+    if (!ref.read(ConfigOptions.enableClashApi)) {
+      state = state.copyWith(
+        isRefreshing: false,
+        error: LiveConnectionsError.clashApiDisabled,
+      );
+      return;
+    }
+
+    _inFlight = true;
+    state = state.copyWith(isRefreshing: true);
+
+    try {
+      final port = ref.read(ConfigOptions.clashApiPort);
+      final secret = ref.read(ConfigOptions.clashApiSecret);
+      final fetcher = ref.read(clashConnectionsFetcherProvider);
+
+      final result = await fetcher(port: port, secret: secret);
+      if (!ref.mounted || _phase != _ConnPhase.connected) return;
+
+      switch (result) {
+        case ClashFetchSuccess(:final response):
+          _consecutiveFailures = 0;
+          _unauthorizedLatched = false;
+          _lastRaw = response;
+          _applyResponse(response, allowGeoSchedule: true);
+
+        case ClashFetchFailure(:final error, :final detail):
+          loggy.debug('live connections fetch failed: $error ($detail)');
+          if (error == LiveConnectionsError.unauthorized) {
+            _unauthorizedLatched = true;
+            _cancelTimers();
+          } else {
+            _consecutiveFailures++;
+          }
+          state = state.copyWith(
+            isRefreshing: false,
+            error: error,
+          );
+      }
+    } catch (e, st) {
+      loggy.debug('live connections poll exception', e, st);
+      if (!ref.mounted) return;
+      _consecutiveFailures++;
+      state = state.copyWith(
+        isRefreshing: false,
+        error: LiveConnectionsError.unreachable,
+      );
+    } finally {
+      _inFlight = false;
+    }
+  }
+
+  void _applyResponse(
+    RawClashConnectionsResponse response, {
+    required bool allowGeoSchedule,
+  }) {
+    final activeCard = ref.read(activeProxyCardProvider);
+    final fallbackActive = ref.read(activeProxyNotifierProvider).value;
+    final chainStatus = ref.read(ConfigOptions.chainStatus);
+    final exitOutbound =
+        (chainStatus == ChainStatus.extraSecurity && activeCard?.hop != null)
+            ? activeCard!.hop
+            : (activeCard?.server ?? fallbackActive);
+
+    final clashApiPort = ref.read(ConfigOptions.clashApiPort);
+    final mixedPort = ref.read(ConfigOptions.mixedPort);
+
+    final now = allowGeoSchedule ? DateTime.now().toUtc() : (_lastPollAt ?? DateTime.now().toUtc());
+    if (allowGeoSchedule) {
+      _lastPollAt = now;
+    }
+
+    final aggregated = aggregateLiveConnections(
+      response: response,
+      prevTraffic: _prevTraffic,
+      lastSpeeds: _lastSpeeds,
+      isFreshPoll: allowGeoSchedule,
+      geoResolver: _geoResolver,
+      mapData: WorldVectorMapData.cached,
+      activeExitTag: exitOutbound?.tag ?? '',
+      globalChainActive: chainStatus != ChainStatus.off,
+      clashApiPort: clashApiPort,
+      mixedPort: mixedPort,
+      now: now,
+    );
+
+    state = aggregated.snapshot;
+
+    if (allowGeoSchedule && aggregated.unresolvedPublicIps.isNotEmpty) {
+      final allowRemote = ref.read(Preferences.autoCheckIp);
+      if (allowRemote) {
+        final mode = ref.read(ConfigOptions.serviceMode);
+        final isTun = mode == ServiceMode.tun || mode == ServiceMode.router;
+        final enableMixed = ref.read(ConfigOptions.enableMixedPort);
+        final localProxyAuth = ref.read(ConfigOptions.localProxyAuth);
+        final proxyPassword = ref.read(ConfigOptions.lanSharingPassword);
+        final factory = ref.read(destinationGeoLookupFactoryProvider);
+        final geoFetcher = factory(
+          useSystemProxy: !isTun && enableMixed,
+          mixedPort: mixedPort,
+          localProxyAuth: localProxyAuth,
+          proxyPassword: proxyPassword,
+        );
+
+        _geoResolver.scheduleLookups(
+          aggregated.unresolvedPublicIps,
+          allowRemote: true,
+          fetcher: geoFetcher,
+          onResolved: _reaggregateFromLastRaw,
+        );
+      }
+    }
+  }
+
+  void _reaggregateFromLastRaw() {
+    if (!ref.mounted || _phase != _ConnPhase.connected) return;
+    final raw = _lastRaw;
+    if (raw == null) return;
+    _applyResponse(raw, allowGeoSchedule: false);
+  }
+
+  void _cancelTimers() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _settleTimer?.cancel();
+    _settleTimer = null;
+    _geoResolver.cancelPendingTimers();
+  }
+}

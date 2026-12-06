@@ -18,8 +18,12 @@ import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/features/chain/model/chain_enum.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/home/model/live_connection_models.dart';
+import 'package:hiddify/features/home/notifier/live_connections_notifier.dart';
 import 'package:hiddify/features/home/notifier/origin_geo_notifier.dart';
+import 'package:hiddify/features/home/widget/home_compact_controls.dart';
 import 'package:hiddify/features/home/widget/home_map_overlays.dart';
+import 'package:hiddify/features/home/widget/live_map_controls.dart';
 import 'package:hiddify/features/home/widget/world_map_painters.dart';
 import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
@@ -87,6 +91,8 @@ class HomeGeoIpMap extends HookConsumerWidget {
     final trueBlack = ref.watch(themePreferencesProvider).trueBlack && isDark;
     final reduceAnimations = ref.watch(Preferences.reduceAnimations);
     final autoCheckIp = ref.watch(Preferences.autoCheckIp);
+    final showLiveConnections = ref.watch(Preferences.liveMapShowConnections);
+    final liveRefreshEnabled = ref.watch(Preferences.liveMapRefreshEnabled);
     final userRegion = ref.watch(ConfigOptions.region);
     final originGeo = ref.watch(originGeoNotifierProvider);
 
@@ -102,6 +108,13 @@ class HomeGeoIpMap extends HookConsumerWidget {
         },
       ),
     );
+
+    // Zero-polling rule: only watch the autoDispose liveConnectionsNotifierProvider
+    // while connected AND live connection graph is enabled on the map.
+    final liveSnapshot = (isConnected && showLiveConnections)
+        ? ref.watch(liveConnectionsNotifierProvider)
+        : LiveConnectionsSnapshot.empty;
+    final hasSpeedPill = isAutoFallbackSpeedPillVisible(context, ref);
 
     final card = ref.watch(activeProxyCardProvider);
     final fallbackActive = ref.watch(activeProxyNotifierProvider).value;
@@ -293,6 +306,8 @@ class HomeGeoIpMap extends HookConsumerWidget {
     final camZoom = useState<double>(isConnected ? _kConnectedDefaultZoom : _kIdleDefaultZoom);
     final userDetached = useState<bool>(false);
     final isDragging = useState<bool>(false);
+    final hoveredHubId = useState<String?>(null);
+    final selectedHubId = useState<String?>(null);
     final lastViewportSize = useRef<Size>(const Size(1000, 650));
 
     final flyCtrl = useAnimationController(
@@ -522,13 +537,86 @@ class HomeGeoIpMap extends HookConsumerWidget {
                 for (final (_, pt, _) in resolvedPinScreens) pt - const Offset(0, 18),
               ];
 
+              // Plottable live destination hubs (capped to top 12 Desktop / top 8 Mobile to avoid clutter).
+              final maxVisibleHubs = viewW >= 600 ? 12 : 8;
+              final visibleLiveHubs = (isConnected && showLiveConnections)
+                  ? liveSnapshot.hubs.where((h) => h.hasWorldPos).take(maxVisibleHubs).toList(growable: false)
+                  : const <LiveDestinationHub>[];
+
+              final destinationCountryColors = <String, Color>{};
+              for (final hub in visibleLiveHubs) {
+                if (hub.countryCode.isEmpty || destinationCountryColors.containsKey(hub.countryCode)) continue;
+                destinationCountryColors[hub.countryCode] = switch (hub.routeKind) {
+                  LiveRouteKind.proxy => semantic.success,
+                  LiveRouteKind.direct => semantic.info,
+                  LiveRouteKind.block => semantic.danger,
+                };
+              }
+
+              LiveDestinationHub? hitTestLiveHub(Offset localPos) {
+                if (visibleLiveHubs.isEmpty) return null;
+                LiveDestinationHub? closest;
+                var bestDist = 22.0;
+                for (final hub in visibleLiveHubs) {
+                  final pos = hub.worldPos;
+                  if (pos == null) continue;
+                  final screenPt = worldToScreen(pos);
+                  final dist = (screenPt - localPos).distance;
+                  if (dist <= bestDist) {
+                    bestDist = dist;
+                    closest = hub;
+                  }
+                }
+                return closest;
+              }
+
+              LiveDestinationHub? hoveredHub;
+              if (hoveredHubId.value != null) {
+                for (final h in visibleLiveHubs) {
+                  if (h.id == hoveredHubId.value) {
+                    hoveredHub = h;
+                    break;
+                  }
+                }
+              }
+
+              void openInspector({LiveDestinationHub? initialHub}) {
+                selectedHubId.value = initialHub?.id;
+                unawaited(
+                  showLiveConnectionsSheet(
+                    context,
+                    initialHub: initialHub,
+                    onFocusHub: (hub) {
+                      selectedHubId.value = hub.id;
+                      final pos = hub.worldPos;
+                      if (pos != null) {
+                        animateCameraTo(pos, math.max(camZoom.value, 2.2), durationMs: 460, detach: true);
+                      }
+                    },
+                  ).whenComplete(() {
+                    if (context.mounted) {
+                      selectedHubId.value = null;
+                    }
+                  }),
+                );
+              }
+
+              final effectiveRouteHops = isConnected
+                  ? routeHops
+                  : [if (originHop != null && !originHop.isEstimated) originHop];
+              final effectiveRouteAlpha = isConnected
+                  ? connBlend
+                  : (originHop != null && !originHop.isEstimated ? 0.85 : 0.0);
+              final animateLiveFlow = isConnected && showLiveConnections && liveRefreshEnabled && !reduceAnimations;
+              final animatePrimaryRoute = isConnected && !reduceAnimations;
+
               return ClipRect(
                 child: SizedBox(
                   width: viewW,
                   height: viewH,
                   child: Stack(
                     children: [
-                      // 1. GPU Vector World Stage (exact 2048x1024 aspect ratio, never squashed)
+                      // 1. 3-Layer GPU Vector World Stage (exact 2048x1024 aspect ratio, never squashed)
                       Positioned(
                         left: 0,
                         top: 0,
@@ -544,26 +632,102 @@ class HomeGeoIpMap extends HookConsumerWidget {
                             height: kMapWorldH,
                             child: Opacity(
                               opacity: contentOpacity,
-                              child: AnimatedBuilder(
-                                animation: pulseCtrl,
-                                builder: (context, _) => CustomPaint(
-                                  painter: VectorWorldStagePainter(
-                                    mapData: mapData,
-                                    scale: s,
-                                    isDark: isDark,
-                                    trueBlack: trueBlack,
-                                    isConnected: isConnected,
-                                    activeCountryCode: isConnected ? rawCode : '',
-                                    subscriptionCodes: subscriptionCodes,
-                                    routeHops: isConnected
-                                        ? routeHops
-                                        : [if (originHop != null && !originHop.isEstimated) originHop],
-                                    routePhase: pulseCtrl.value,
-                                    routeAlpha: isConnected ? connBlend : (originHop != null && !originHop.isEstimated ? 0.85 : 0.0),
-                                    primaryColor: theme.colorScheme.primary,
-                                    successColor: semantic.success,
+                              child: Stack(
+                                children: [
+                                  // Layer 1a: Static landmass + graticule + territory highlights (0fps idle!)
+                                  Positioned.fill(
+                                    child: RepaintBoundary(
+                                      child: CustomPaint(
+                                        painter: VectorWorldLandmassPainter(
+                                          mapData: mapData,
+                                          scale: s,
+                                          isDark: isDark,
+                                          trueBlack: trueBlack,
+                                          isConnected: isConnected,
+                                          activeCountryCode: isConnected ? rawCode : '',
+                                          subscriptionCodes: subscriptionCodes,
+                                          destinationCountryColors: destinationCountryColors,
+                                          routeHops: effectiveRouteHops,
+                                          routeAlpha: effectiveRouteAlpha,
+                                          primaryColor: theme.colorScheme.primary,
+                                          successColor: semantic.success,
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                ),
+
+                                  // Layer 1b: Live connection fan-out arcs (animated ONLY when refresh ON & !reduceAnimations)
+                                  if (visibleLiveHubs.isNotEmpty)
+                                    Positioned.fill(
+                                      child: RepaintBoundary(
+                                        key: const ValueKey('home_live_traffic_arcs_layer'),
+                                        child: animateLiveFlow
+                                            ? AnimatedBuilder(
+                                                animation: pulseCtrl,
+                                                builder: (context, _) => CustomPaint(
+                                                  painter: LiveTrafficArcsPainter(
+                                                    hubs: visibleLiveHubs,
+                                                    originPos: originHop?.worldPos,
+                                                    exitPos: targetWorld,
+                                                    scale: s,
+                                                    phase: pulseCtrl.value,
+                                                    animateFlow: true,
+                                                    isDark: isDark,
+                                                    trueBlack: trueBlack,
+                                                    successColor: semantic.success,
+                                                    infoColor: semantic.info,
+                                                    dangerColor: semantic.danger,
+                                                    hoveredHubId: hoveredHubId.value,
+                                                    selectedHubId: selectedHubId.value,
+                                                  ),
+                                                ),
+                                              )
+                                            : CustomPaint(
+                                                painter: LiveTrafficArcsPainter(
+                                                  hubs: visibleLiveHubs,
+                                                  originPos: originHop?.worldPos,
+                                                  exitPos: targetWorld,
+                                                  scale: s,
+                                                  phase: 0.0,
+                                                  animateFlow: false,
+                                                  isDark: isDark,
+                                                  trueBlack: trueBlack,
+                                                  successColor: semantic.success,
+                                                  infoColor: semantic.info,
+                                                  dangerColor: semantic.danger,
+                                                  hoveredHubId: hoveredHubId.value,
+                                                  selectedHubId: selectedHubId.value,
+                                                ),
+                                              ),
+                                      ),
+                                    ),
+
+                                  // Layer 1c: Primary multi-hop tunnel backbone (always visually authoritative on top)
+                                  Positioned.fill(
+                                    child: RepaintBoundary(
+                                      child: animatePrimaryRoute
+                                          ? AnimatedBuilder(
+                                              animation: pulseCtrl,
+                                              builder: (context, _) => CustomPaint(
+                                                painter: VectorWorldRoutePainter(
+                                                  scale: s,
+                                                  routeHops: effectiveRouteHops,
+                                                  routePhase: pulseCtrl.value,
+                                                  routeAlpha: effectiveRouteAlpha,
+                                                ),
+                                              ),
+                                            )
+                                          : CustomPaint(
+                                              painter: VectorWorldRoutePainter(
+                                                scale: s,
+                                                routeHops: effectiveRouteHops,
+                                                routePhase: 0.0,
+                                                routeAlpha: effectiveRouteAlpha,
+                                              ),
+                                            ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -594,10 +758,22 @@ class HomeGeoIpMap extends HookConsumerWidget {
                           ),
                         ),
 
-                      // 3. Interactive Pan / Wheel / Trackpad / Pinch / Double-Tap Surface
+                      // 3. Interactive Pan / Wheel / Trackpad / Pinch / Double-Tap / Live Hub Hit-Test Surface
                       Positioned.fill(
                         child: MouseRegion(
-                          cursor: isDragging.value ? SystemMouseCursors.grabbing : SystemMouseCursors.grab,
+                          cursor: isDragging.value
+                              ? SystemMouseCursors.grabbing
+                              : (hoveredHub != null ? SystemMouseCursors.click : SystemMouseCursors.grab),
+                          onHover: (event) {
+                            if (isDragging.value) return;
+                            final hit = hitTestLiveHub(event.localPosition);
+                            if (hoveredHubId.value != hit?.id) {
+                              hoveredHubId.value = hit?.id;
+                            }
+                          },
+                          onExit: (_) {
+                            if (hoveredHubId.value != null) hoveredHubId.value = null;
+                          },
                           child: Listener(
                             behavior: HitTestBehavior.opaque,
                             onPointerSignal: (signal) {
@@ -629,6 +805,12 @@ class HomeGeoIpMap extends HookConsumerWidget {
                             child: GestureDetector(
                               key: const ValueKey('map_interactive_surface'),
                               behavior: HitTestBehavior.opaque,
+                              onTapUp: (details) {
+                                final hit = hitTestLiveHub(details.localPosition);
+                                if (hit != null) {
+                                  openInspector(initialHub: hit);
+                                }
+                              },
                               onDoubleTapDown: (details) {
                                 final focal = details.localPosition;
                                 final worldUnderTap = Offset((focal.dx - tx) / s, (focal.dy - ty) / s);
@@ -836,7 +1018,57 @@ class HomeGeoIpMap extends HookConsumerWidget {
                           ),
                         ),
 
-                      // 8. Bottom-Right Interactive Map Controls (+ / - / Fit Route / Recenter)
+                      // 8. Bottom-Start Live Traffic & Dynamic Refresh Controls Pill (above AutoFallbackSpeedPill when present)
+                      if (isConnected)
+                        PositionedDirectional(
+                          start: 16,
+                          bottom: hasSpeedPill ? 56 : 16,
+                          child: MapLiveTrafficChip(
+                            showLiveConnections: showLiveConnections,
+                            snapshot: liveSnapshot,
+                            compact: viewW < 480,
+                            onOpenInspector: () => openInspector(),
+                            onOpenRefreshControls: () => unawaited(showMapRefreshControlsSheet(context)),
+                            onManualRefresh: showLiveConnections
+                                ? () => unawaited(ref.read(liveConnectionsNotifierProvider.notifier).refreshNow())
+                                : null,
+                          ),
+                        ),
+
+                      // 8b. Single Floating Desktop Hover Tooltip for Hovered Live Destination Hub
+                      if (hoveredHub != null && hoveredHub.worldPos != null)
+                        Builder(
+                          builder: (context) {
+                            final pt = worldToScreen(hoveredHub!.worldPos!);
+                            final countryName = hoveredHub.countryCode.length == 2
+                                ? localizedCountryLabel(hoveredHub.countryCode, langCode: langCode, mapData: mapData)
+                                : '';
+                            final place = [
+                              if (hoveredHub.city.isNotEmpty) hoveredHub.city,
+                              if (countryName.isNotEmpty) countryName,
+                            ].join(' · ');
+                            final routeLabel = switch (hoveredHub.routeKind) {
+                              LiveRouteKind.proxy => mapStrings.live.routeProxy,
+                              LiveRouteKind.direct => mapStrings.live.routeDirect,
+                              LiveRouteKind.block => mapStrings.live.routeBlock,
+                            };
+                            return Positioned(
+                              left: pt.dx.clamp(136.0, math.max(136.0, viewW - 136.0)),
+                              top: (pt.dy - 14.0).clamp(62.0, math.max(62.0, viewH - 64.0)),
+                              child: FractionalTranslation(
+                                translation: const Offset(-0.5, -1.0),
+                                child: LiveHubHoverTooltip(
+                                  hub: hoveredHub,
+                                  placeLabel: place.isNotEmpty ? place : mapStrings.live.unknownRegion,
+                                  routeLabel: routeLabel,
+                                  connectionCountLabel: mapStrings.live.connectionCount(n: hoveredHub.connectionCount),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+
+                      // 9. Bottom-Right Interactive Map Controls (+ / - / Fit Route / Recenter)
                       PositionedDirectional(
                         end: 16,
                         bottom: 16,

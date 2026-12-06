@@ -67,6 +67,7 @@ abstract class SingboxConfigOption with _$SingboxConfigOption {
     @IntervalInSecondsConverter() required Duration urlTestInterval,
     required bool enableClashApi,
     required int clashApiPort,
+    @JsonKey(name: 'web-secret') @Default('') String webSecret,
     required bool enableTun,
 
     /// Router mode (`router-mode`): the TUN, for the whole network this Linux device routes.

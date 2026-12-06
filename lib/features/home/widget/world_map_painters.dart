@@ -1,11 +1,18 @@
 import 'dart:math' as math;
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:hiddify/core/utils/geo_region_resolver.dart';
+import 'package:hiddify/features/home/model/live_connection_models.dart';
 import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
 
-class VectorWorldStagePainter extends CustomPainter {
-  VectorWorldStagePainter({
+/// Static vector landmass & territory highlight layer.
+///
+/// Mounted inside its own `RepaintBoundary` and NEVER driven by `pulseCtrl` so the 238 country
+/// polygons, graticule grid, and territory glows are only rasterized when theme, scale, or
+/// highlighted countries change (zero 60fps CPU overhead).
+class VectorWorldLandmassPainter extends CustomPainter {
+  VectorWorldLandmassPainter({
     required this.mapData,
     required this.scale,
     required this.isDark,
@@ -14,10 +21,10 @@ class VectorWorldStagePainter extends CustomPainter {
     required this.activeCountryCode,
     required this.subscriptionCodes,
     required this.routeHops,
-    required this.routePhase,
     required this.routeAlpha,
     required this.primaryColor,
     required this.successColor,
+    this.destinationCountryColors = const {},
   });
 
   final WorldVectorMapData? mapData;
@@ -28,185 +35,524 @@ class VectorWorldStagePainter extends CustomPainter {
   final String activeCountryCode;
   final Set<String> subscriptionCodes;
   final List<MapRouteHop> routeHops;
-  final double routePhase;
   final double routeAlpha;
   final Color primaryColor;
   final Color successColor;
+  final Map<String, Color> destinationCountryColors;
 
   @override
   void paint(Canvas canvas, Size size) {
     final data = mapData;
+    if (data == null) return;
     final inv = 1.0 / math.max(0.2, scale);
 
-    if (data != null) {
-      // 1. Graticule lat/lon grid
+    // 1. Graticule lat/lon grid
+    canvas.drawPath(
+      data.graticuleMinorPath,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.65 * inv
+        ..color = (isDark ? Colors.white : Colors.blueGrey.shade700).withValues(alpha: isDark ? 0.055 : 0.07),
+    );
+    canvas.drawPath(
+      data.graticuleMajorPath,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.85 * inv
+        ..color = primaryColor.withValues(alpha: isDark ? 0.12 : 0.14),
+    );
+
+    // 2. All 238 countries & islands landmass fill + crisp hairline borders
+    final landFill = trueBlack
+        ? const Color(0xFF1A222E)
+        : (isDark ? const Color(0xFF1E293B) : const Color(0xFFD5E1EF));
+    final borderColor = isDark
+        ? const Color(0xFF475569).withValues(alpha: 0.78)
+        : const Color(0xFF94A3B8).withValues(alpha: 0.85);
+
+    canvas.drawPath(data.allLandPath, Paint()..color = landFill);
+    canvas.drawPath(
+      data.allLandPath,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.85 * inv
+        ..strokeJoin = StrokeJoin.round
+        ..color = borderColor,
+    );
+
+    final routeCountryCodes = <String>{
+      if (isConnected && activeCountryCode.isNotEmpty) activeCountryCode,
+      if (routeAlpha > 0.05)
+        for (final hop in routeHops)
+          if (hop.countryCode.isNotEmpty) hop.countryCode,
+    };
+
+    // 3. Subtle tint on all countries available in the user's subscription
+    for (final code in subscriptionCodes) {
+      if (routeCountryCodes.contains(code)) continue;
+      final cPath = data.countryPaths[code];
+      if (cPath == null) continue;
       canvas.drawPath(
-        data.graticuleMinorPath,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.65 * inv
-          ..color = (isDark ? Colors.white : Colors.blueGrey.shade700).withValues(alpha: isDark ? 0.055 : 0.07),
+        cPath,
+        Paint()..color = primaryColor.withValues(alpha: isDark ? 0.15 : 0.13),
       );
       canvas.drawPath(
-        data.graticuleMajorPath,
+        cPath,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.85 * inv
-          ..color = primaryColor.withValues(alpha: isDark ? 0.12 : 0.14),
+          ..strokeWidth = 1.05 * inv
+          ..color = primaryColor.withValues(alpha: isDark ? 0.45 : 0.42),
       );
+    }
 
-      // 2. All 238 countries & islands landmass fill + crisp hairline borders
-      final landFill = trueBlack
-          ? const Color(0xFF1A222E)
-          : (isDark ? const Color(0xFF1E293B) : const Color(0xFFD5E1EF));
-      final borderColor = isDark
-          ? const Color(0xFF475569).withValues(alpha: 0.78)
-          : const Color(0xFF94A3B8).withValues(alpha: 0.85);
-
-      canvas.drawPath(data.allLandPath, Paint()..color = landFill);
-      canvas.drawPath(
-        data.allLandPath,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.85 * inv
-          ..strokeJoin = StrokeJoin.round
-          ..color = borderColor,
-      );
-
-      final routeCountryCodes = <String>{
-        if (isConnected && activeCountryCode.isNotEmpty) activeCountryCode,
-        if (routeAlpha > 0.05)
-          for (final hop in routeHops)
-            if (hop.countryCode.isNotEmpty) hop.countryCode,
-      };
-
-      // 3. Subtle tint on all countries available in the user's subscription
-      for (final code in subscriptionCodes) {
-        if (routeCountryCodes.contains(code)) continue;
+    // 3b. Subtle tint on live destination hub countries not already highlighted by the primary route
+    if (isConnected && destinationCountryColors.isNotEmpty) {
+      final tintAlpha = isDark ? 0.11 : 0.08;
+      final strokeAlpha = isDark ? 0.36 : 0.28;
+      for (final entry in destinationCountryColors.entries) {
+        final code = entry.key;
+        if (code.isEmpty || routeCountryCodes.contains(code)) continue;
         final cPath = data.countryPaths[code];
         if (cPath == null) continue;
+        final color = entry.value;
+        canvas.drawPath(cPath, Paint()..color = color.withValues(alpha: tintAlpha));
         canvas.drawPath(
           cPath,
-          Paint()..color = primaryColor.withValues(alpha: isDark ? 0.15 : 0.13),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.9 * inv
+            ..color = color.withValues(alpha: strokeAlpha),
+        );
+      }
+    }
+
+    // 4. Origin & Intermediate Relay country territory highlights
+    if (routeAlpha > 0.05) {
+      final paintedCountries = <String>{
+        if (activeCountryCode.isNotEmpty) activeCountryCode,
+      };
+      for (final hop in routeHops) {
+        if (hop.role == MapHopRole.exit) continue;
+        final code = hop.countryCode;
+        if (code.isEmpty || paintedCountries.contains(code)) continue;
+        final cPath = data.countryPaths[code];
+        if (cPath == null) continue;
+        paintedCountries.add(code);
+        final color = hop.accentColor;
+        final isRelay = hop.role == MapHopRole.relay;
+        if (isRelay) {
+          canvas.drawPath(
+            cPath,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3.5 * inv
+              ..maskFilter = MaskFilter.blur(BlurStyle.normal, 2.5 * inv)
+              ..color = color.withValues(alpha: 0.28 * routeAlpha),
+          );
+        }
+        canvas.drawPath(
+          cPath,
+          Paint()
+            ..color = color.withValues(alpha: (isRelay ? (isDark ? 0.24 : 0.20) : (isDark ? 0.18 : 0.15)) * routeAlpha),
         );
         canvas.drawPath(
           cPath,
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.05 * inv
-            ..color = primaryColor.withValues(alpha: isDark ? 0.45 : 0.42),
+            ..strokeWidth = (isRelay ? 1.35 : 1.15) * inv
+            ..strokeJoin = StrokeJoin.round
+            ..color = color.withValues(alpha: (isRelay ? 0.88 : 0.72) * routeAlpha),
         );
-      }
-
-      // 4. Origin & Intermediate Relay country territory highlights
-      if (routeAlpha > 0.05) {
-        final paintedCountries = <String>{
-          if (activeCountryCode.isNotEmpty) activeCountryCode,
-        };
-        for (final hop in routeHops) {
-          if (hop.role == MapHopRole.exit) continue;
-          final code = hop.countryCode;
-          if (code.isEmpty || paintedCountries.contains(code)) continue;
-          final cPath = data.countryPaths[code];
-          if (cPath == null) continue;
-          paintedCountries.add(code);
-          final color = hop.accentColor;
-          final isRelay = hop.role == MapHopRole.relay;
-          if (isRelay) {
-            canvas.drawPath(
-              cPath,
-              Paint()
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 3.5 * inv
-                ..maskFilter = MaskFilter.blur(BlurStyle.normal, 2.5 * inv)
-                ..color = color.withValues(alpha: 0.28 * routeAlpha),
-            );
-          }
-          canvas.drawPath(
-            cPath,
-            Paint()..color = color.withValues(alpha: (isRelay ? (isDark ? 0.24 : 0.20) : (isDark ? 0.18 : 0.15)) * routeAlpha),
-          );
-          canvas.drawPath(
-            cPath,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = (isRelay ? 1.35 : 1.15) * inv
-              ..strokeJoin = StrokeJoin.round
-              ..color = color.withValues(alpha: (isRelay ? 0.88 : 0.72) * routeAlpha),
-          );
-        }
-      }
-
-      // 5. Luminous highlight on the final exit country's territory
-      if (isConnected && activeCountryCode.isNotEmpty) {
-        final activePath = data.countryPaths[activeCountryCode];
-        if (activePath != null) {
-          canvas.drawPath(
-            activePath,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 4.5 * inv
-              ..maskFilter = MaskFilter.blur(BlurStyle.normal, 3.0 * inv)
-              ..color = successColor.withValues(alpha: 0.36),
-          );
-          canvas.drawPath(
-            activePath,
-            Paint()..color = successColor.withValues(alpha: isDark ? 0.28 : 0.24),
-          );
-          canvas.drawPath(
-            activePath,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 1.45 * inv
-              ..strokeJoin = StrokeJoin.round
-              ..color = successColor.withValues(alpha: 0.95),
-          );
-        }
       }
     }
 
-    // 6. Flowing multi-hop route arcs (Origin -> Hop 1 -> Hop 2 -> ... -> Exit)
-    if (routeAlpha > 0.05 && routeHops.isNotEmpty) {
-      for (var i = 0; i + 1 < routeHops.length; i++) {
-        final from = routeHops[i];
-        final to = routeHops[i + 1];
-        if ((to.worldPos - from.worldPos).distance < 4.0) continue;
-        _drawFlowingQuad(
-          canvas,
-          from.worldPos,
-          to.worldPos,
-          to.accentColor,
-          routePhase,
-          routeAlpha,
-          inv,
-          baseStartColor: from.accentColor,
-          segmentIndex: i,
+    // 5. Luminous highlight on the final exit country's territory
+    if (isConnected && activeCountryCode.isNotEmpty) {
+      final activePath = data.countryPaths[activeCountryCode];
+      if (activePath != null) {
+        canvas.drawPath(
+          activePath,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4.5 * inv
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, 3.0 * inv)
+            ..color = successColor.withValues(alpha: 0.36),
         );
+        canvas.drawPath(
+          activePath,
+          Paint()..color = successColor.withValues(alpha: isDark ? 0.28 : 0.24),
+        );
+        canvas.drawPath(
+          activePath,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.45 * inv
+            ..strokeJoin = StrokeJoin.round
+            ..color = successColor.withValues(alpha: 0.95),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant VectorWorldLandmassPainter old) =>
+      old.mapData != mapData ||
+      old.scale != scale ||
+      old.isDark != isDark ||
+      old.trueBlack != trueBlack ||
+      old.isConnected != isConnected ||
+      old.activeCountryCode != activeCountryCode ||
+      old.routeAlpha != routeAlpha ||
+      old.primaryColor != primaryColor ||
+      old.successColor != successColor ||
+      !_sameStringSet(old.subscriptionCodes, subscriptionCodes) ||
+      !_sameColorMap(old.destinationCountryColors, destinationCountryColors) ||
+      !_sameRouteCountries(old.routeHops, routeHops);
+
+  static bool _sameStringSet(Set<String> a, Set<String> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    return a.containsAll(b);
+  }
+
+  static bool _sameColorMap(Map<String, Color> a, Map<String, Color> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (final e in a.entries) {
+      if (b[e.key] != e.value) return false;
+    }
+    return true;
+  }
+
+  static bool _sameRouteCountries(List<MapRouteHop> a, List<MapRouteHop> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].countryCode != b[i].countryCode ||
+          a[i].role != b[i].role ||
+          a[i].accentColor != b[i].accentColor) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+/// Live connection fan-out arcs & destination hubs layer (`Exit -> Destination` for Proxy,
+/// `Origin -> Destination` for Direct/Blocked).
+///
+/// Uses closed-form O(1) quadratic Bézier math (`B(t)`) for traveling comets and dashed direct
+/// arcs — zero `path.computeMetrics()` allocations per frame.
+class LiveTrafficArcsPainter extends CustomPainter {
+  LiveTrafficArcsPainter({
+    required this.hubs,
+    required this.originPos,
+    required this.exitPos,
+    required this.scale,
+    required this.phase,
+    required this.animateFlow,
+    required this.isDark,
+    required this.trueBlack,
+    required this.successColor,
+    required this.infoColor,
+    required this.dangerColor,
+    this.hoveredHubId,
+    this.selectedHubId,
+  });
+
+  final List<LiveDestinationHub> hubs;
+  final Offset? originPos;
+  final Offset exitPos;
+  final double scale;
+  final double phase;
+  final bool animateFlow;
+  final bool isDark;
+  final bool trueBlack;
+  final Color successColor;
+  final Color infoColor;
+  final Color dangerColor;
+  final String? hoveredHubId;
+  final String? selectedHubId;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (hubs.isEmpty) return;
+    final inv = 1.0 / math.max(0.2, scale);
+    final focusId = hoveredHubId ?? selectedHubId;
+    final darkBoost = (isDark || trueBlack) ? 0.07 : 0.0;
+
+    // Precompute logarithmic traffic scores so stroke widths & opacities scale smoothly.
+    var maxScore = 1.0;
+    final scores = List<double>.filled(hubs.length, 0.0);
+    for (var i = 0; i < hubs.length; i++) {
+      final h = hubs[i];
+      final raw = math.log(1.0 + h.totalBps / 1024.0 + h.connectionCount * 4.0) / math.ln10;
+      scores[i] = raw;
+      if (raw > maxScore) maxScore = raw;
+    }
+
+    final proxyEndColor = Color.lerp(successColor, infoColor, 0.45) ?? successColor;
+
+    for (var i = 0; i < hubs.length; i++) {
+      final hub = hubs[i];
+      final destPos = hub.worldPos;
+      if (destPos == null) continue;
+
+      final w = (scores[i] / maxScore).clamp(0.0, 1.0);
+      final isFocused = focusId != null && hub.id == focusId;
+      final isDimmed = focusId != null && !isFocused;
+
+      final sourcePos = switch (hub.routeKind) {
+        LiveRouteKind.proxy => exitPos,
+        LiveRouteKind.direct || LiveRouteKind.block => originPos ?? exitPos,
+      };
+
+      final baseColor = switch (hub.routeKind) {
+        LiveRouteKind.proxy => successColor,
+        LiveRouteKind.direct => infoColor,
+        LiveRouteKind.block => dangerColor,
+      };
+      final endColor = switch (hub.routeKind) {
+        LiveRouteKind.proxy => proxyEndColor,
+        LiveRouteKind.direct => infoColor,
+        LiveRouteKind.block => dangerColor,
+      };
+
+      final baseAlpha = hub.routeKind == LiveRouteKind.block
+          ? 0.38
+          : ((lerpDouble(0.30, 0.78, w) ?? 0.5) + darkBoost).clamp(0.0, 0.94);
+      final effectiveAlpha = isFocused ? 0.96 : (isDimmed ? 0.16 : baseAlpha);
+      final strokeW = hub.routeKind == LiveRouteKind.block
+          ? 1.0 * inv
+          : ((lerpDouble(1.0, 2.35, w) ?? 1.4) + (isFocused ? 0.65 : 0.0)) * inv;
+
+      final dist = (destPos - sourcePos).distance;
+      // Short-distance guard: avoid degenerate Bezier curve & comet when source ≈ destination.
+      if (dist >= 8.0) {
+        final altitudeFactor = 0.16 + (i % 5) * 0.022;
+        final ctrl = Offset(
+          (sourcePos.dx + destPos.dx) * 0.5,
+          math.min(sourcePos.dy, destPos.dy) - math.max(14.0 * inv, dist * altitudeFactor),
+        );
+
+        if (hub.routeKind == LiveRouteKind.direct) {
+          // Distinct short-dashed arc for Direct traffic (color-blind safe, O(1) parametric segments).
+          _drawDashedQuadBezier(
+            canvas,
+            sourcePos,
+            ctrl,
+            destPos,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = strokeW
+              ..strokeCap = StrokeCap.round
+              ..color = baseColor.withValues(alpha: effectiveAlpha),
+            dashCount: (dist / math.max(10.0, 12.0 * inv)).round().clamp(4, 28),
+          );
+        } else {
+          final path = Path()
+            ..moveTo(sourcePos.dx, sourcePos.dy)
+            ..quadraticBezierTo(ctrl.dx, ctrl.dy, destPos.dx, destPos.dy);
+          final paint = Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = strokeW
+            ..strokeCap = StrokeCap.round
+            ..shader = LinearGradient(
+              colors: [
+                baseColor.withValues(alpha: effectiveAlpha * 0.55),
+                endColor.withValues(alpha: effectiveAlpha),
+              ],
+            ).createShader(Rect.fromPoints(sourcePos, destPos));
+          canvas.drawPath(path, paint);
+        }
+
+        // Subtle traveling directional comet (O(1) closed-form quadratic Bezier evaluation).
+        if (animateFlow && !isDimmed && hub.routeKind != LiveRouteKind.block) {
+          final offset = ((hub.id.hashCode & 0x7fffffff) % 997) / 997.0;
+          final t = (phase + offset) % 1.0;
+          final pt = _evalQuadBezier(sourcePos, ctrl, destPos, t);
+          final cometColor = Color.lerp(baseColor, endColor, t) ?? endColor;
+          canvas.drawCircle(
+            pt,
+            (isFocused ? 4.4 : 3.4) * inv,
+            Paint()..color = cometColor.withValues(alpha: 0.34 * effectiveAlpha),
+          );
+          canvas.drawCircle(
+            pt,
+            (isFocused ? 2.2 : 1.7) * inv,
+            Paint()..color = Colors.white.withValues(alpha: 0.92 * effectiveAlpha),
+          );
+        }
       }
 
-      // Anchor node dots at origin & relay coordinates (exit has its screen-space SonarRingsPainter).
-      for (final hop in routeHops) {
-        if (hop.role == MapHopRole.exit) continue;
-        final pos = hop.worldPos;
-        final color = hop.accentColor;
-        final outerR = (hop.role == MapHopRole.origin ? 5.6 : 6.0) * inv;
-        final coreR = (hop.role == MapHopRole.origin ? 3.4 : 3.8) * inv;
+      // Destination hub dot & soft halo
+      final baseRadius = hub.routeKind == LiveRouteKind.block
+          ? 2.8 * inv
+          : ((lerpDouble(3.0, 5.8, w) ?? 3.8) + (isFocused ? 1.4 : 0.0)) * inv;
+      final pulseScale = (animateFlow && hub.totalBps > 0 && hub.routeKind != LiveRouteKind.block)
+          ? 1.0 + 0.12 * math.sin((phase * math.pi * 2.0) + (hub.id.hashCode & 0xff))
+          : 1.0;
+      final radius = baseRadius * pulseScale;
+
+      canvas.drawCircle(
+        destPos,
+        radius + 3.0 * inv,
+        Paint()..color = endColor.withValues(alpha: (isFocused ? 0.34 : 0.22) * (isDimmed ? 0.3 : 1.0)),
+      );
+
+      if (hub.routeKind == LiveRouteKind.proxy) {
         canvas.drawCircle(
-          pos,
-          outerR + 2.5 * inv,
-          Paint()..color = color.withValues(alpha: 0.22 * routeAlpha),
+          destPos,
+          radius + 0.9 * inv,
+          Paint()..color = Colors.white.withValues(alpha: isDimmed ? 0.25 : 0.92),
         );
         canvas.drawCircle(
-          pos,
-          outerR,
-          Paint()..color = Colors.white.withValues(alpha: 0.92 * routeAlpha),
+          destPos,
+          radius,
+          Paint()..color = endColor.withValues(alpha: isDimmed ? 0.30 : 0.96),
+        );
+      } else {
+        // Hollow-ringed dot for Direct and Blocked hubs.
+        canvas.drawCircle(
+          destPos,
+          radius,
+          Paint()..color = (isDark ? const Color(0xFF0E131B) : Colors.white).withValues(alpha: isDimmed ? 0.3 : 0.92),
         );
         canvas.drawCircle(
-          pos,
-          coreR,
-          Paint()..color = color.withValues(alpha: 0.98 * routeAlpha),
+          destPos,
+          radius,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6 * inv
+            ..color = baseColor.withValues(alpha: isDimmed ? 0.28 : 0.95),
         );
       }
+    }
+  }
+
+  static Offset _evalQuadBezier(Offset p0, Offset p1, Offset p2, double t) {
+    final u = 1.0 - t;
+    final uu = u * u;
+    final tt = t * t;
+    final twoUt = 2.0 * u * t;
+    return Offset(
+      uu * p0.dx + twoUt * p1.dx + tt * p2.dx,
+      uu * p0.dy + twoUt * p1.dy + tt * p2.dy,
+    );
+  }
+
+  static void _drawDashedQuadBezier(
+    Canvas canvas,
+    Offset p0,
+    Offset p1,
+    Offset p2,
+    Paint paint, {
+    required int dashCount,
+  }) {
+    final step = 1.0 / dashCount;
+    for (var i = 0; i < dashCount; i++) {
+      final t0 = i * step;
+      final t1 = math.min(1.0, t0 + step * 0.56);
+      final a = _evalQuadBezier(p0, p1, p2, t0);
+      final b = _evalQuadBezier(p0, p1, p2, t1);
+      canvas.drawLine(a, b, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant LiveTrafficArcsPainter old) =>
+      (animateFlow && old.phase != phase) ||
+      old.animateFlow != animateFlow ||
+      old.scale != scale ||
+      old.originPos != originPos ||
+      old.exitPos != exitPos ||
+      old.isDark != isDark ||
+      old.trueBlack != trueBlack ||
+      old.hoveredHubId != hoveredHubId ||
+      old.selectedHubId != selectedHubId ||
+      old.successColor != successColor ||
+      old.infoColor != infoColor ||
+      old.dangerColor != dangerColor ||
+      !_sameHubs(old.hubs, hubs);
+
+  static bool _sameHubs(List<LiveDestinationHub> a, List<LiveDestinationHub> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id ||
+          a[i].worldPos != b[i].worldPos ||
+          a[i].connectionCount != b[i].connectionCount ||
+          a[i].totalBps != b[i].totalBps ||
+          a[i].routeKind != b[i].routeKind) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+/// Primary multi-hop proxy tunnel layer (`Origin -> [Relays...] -> Exit`) + anchor dots.
+///
+/// Mounted in its own `RepaintBoundary` above [LiveTrafficArcsPainter] so the primary tunnel
+/// backbone stays visually authoritative while repainting only 1–3 curve segments per frame.
+class VectorWorldRoutePainter extends CustomPainter {
+  VectorWorldRoutePainter({
+    required this.scale,
+    required this.routeHops,
+    required this.routePhase,
+    required this.routeAlpha,
+  });
+
+  final double scale;
+  final List<MapRouteHop> routeHops;
+  final double routePhase;
+  final double routeAlpha;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (routeAlpha <= 0.05 || routeHops.isEmpty) return;
+    final inv = 1.0 / math.max(0.2, scale);
+
+    // Flowing multi-hop route arcs (Origin -> Hop 1 -> Hop 2 -> ... -> Exit)
+    for (var i = 0; i + 1 < routeHops.length; i++) {
+      final from = routeHops[i];
+      final to = routeHops[i + 1];
+      if ((to.worldPos - from.worldPos).distance < 4.0) continue;
+      _drawFlowingQuad(
+        canvas,
+        from.worldPos,
+        to.worldPos,
+        to.accentColor,
+        routePhase,
+        routeAlpha,
+        inv,
+        baseStartColor: from.accentColor,
+        segmentIndex: i,
+      );
+    }
+
+    // Anchor node dots at origin & relay coordinates (exit has its screen-space SonarRingsPainter).
+    for (final hop in routeHops) {
+      if (hop.role == MapHopRole.exit) continue;
+      final pos = hop.worldPos;
+      final color = hop.accentColor;
+      final outerR = (hop.role == MapHopRole.origin ? 5.6 : 6.0) * inv;
+      final coreR = (hop.role == MapHopRole.origin ? 3.4 : 3.8) * inv;
+      canvas.drawCircle(
+        pos,
+        outerR + 2.5 * inv,
+        Paint()..color = color.withValues(alpha: 0.22 * routeAlpha),
+      );
+      canvas.drawCircle(
+        pos,
+        outerR,
+        Paint()..color = Colors.white.withValues(alpha: 0.92 * routeAlpha),
+      );
+      canvas.drawCircle(
+        pos,
+        coreR,
+        Paint()..color = color.withValues(alpha: 0.98 * routeAlpha),
+      );
     }
   }
 
@@ -284,14 +630,8 @@ class VectorWorldStagePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant VectorWorldStagePainter old) =>
-      old.mapData != mapData ||
+  bool shouldRepaint(covariant VectorWorldRoutePainter old) =>
       old.scale != scale ||
-      old.isDark != isDark ||
-      old.trueBlack != trueBlack ||
-      old.isConnected != isConnected ||
-      old.activeCountryCode != activeCountryCode ||
-      old.subscriptionCodes != subscriptionCodes ||
       old.routePhase != routePhase ||
       old.routeAlpha != routeAlpha ||
       !_sameRouteGeometry(old.routeHops, routeHops);

@@ -1,0 +1,291 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/core/theme/app_theme.dart';
+import 'package:hiddify/core/theme/app_theme_mode.dart';
+import 'package:hiddify/features/connection/model/connection_status.dart';
+import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/home/data/clash_connections_client.dart';
+import 'package:hiddify/features/home/model/live_connection_models.dart';
+import 'package:hiddify/features/home/widget/home_geo_ip_map.dart';
+import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
+import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
+import 'package:hiddify/features/proxy/overview/offline_proxies_provider.dart';
+import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
+import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _ConnectedStubNotifier extends ConnectionNotifier {
+  @override
+  Stream<ConnectionStatus> build() => Stream.value(const Connected());
+}
+
+class _StubMainOutbounds extends MainOutboundsNotifier {
+  @override
+  Stream<OutboundGroupList> build() => Stream.value(
+        OutboundGroupList(
+          items: [
+            OutboundGroup(
+              tag: 'select',
+              type: 'selector',
+              selected: '🇯🇵 Tokyo 01 § 0',
+              selectable: true,
+              items: [
+                OutboundInfo(
+                  tag: '🇯🇵 Tokyo 01 § 0',
+                  tagDisplay: '🇯🇵 Tokyo 01',
+                  type: 'vless',
+                  urlTestDelay: 42,
+                  ipinfo: IpInfo(
+                    ip: '203.0.113.10',
+                    countryCode: 'JP',
+                    city: 'Tokyo',
+                    latitude: 35.68,
+                    longitude: 139.69,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+}
+
+class _StubOverviewNotifier extends ProxiesOverviewNotifier {
+  @override
+  Stream<OutboundGroup?> build() => Stream.value(null);
+}
+
+RawClashConnectionsResponse _sampleClashResponse() {
+  return RawClashConnectionsResponse(
+    downloadTotal: 50000,
+    uploadTotal: 12000,
+    connections: [
+      RawClashConnection(
+        id: 'conn-1',
+        network: 'tcp',
+        inboundType: 'tun/tun-in',
+        sourceIp: '172.19.0.1',
+        destinationIp: '198.52.10.5',
+        destinationPort: 443,
+        host: 'api.example.de',
+        dnsMode: 'normal',
+        processPath: '/Applications/Safari.app/Contents/MacOS/Safari',
+        chains: const ['🇯🇵 Tokyo 01 § 0', 'select'],
+        rule: 'final',
+        rulePayload: '',
+        uploadBytes: 4096,
+        downloadBytes: 24576,
+        startedAt: DateTime.utc(2026, 12, 6, 12),
+      ),
+      RawClashConnection(
+        id: 'conn-2',
+        network: 'udp',
+        inboundType: 'tun/tun-in',
+        sourceIp: '172.19.0.1',
+        destinationIp: '198.52.20.8',
+        destinationPort: 443,
+        host: 'news.yahoo.co.jp',
+        dnsMode: 'normal',
+        processPath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        chains: const ['direct §hide§'],
+        rule: 'domain_suffix',
+        rulePayload: 'jp',
+        uploadBytes: 1024,
+        downloadBytes: 8192,
+        startedAt: DateTime.utc(2026, 12, 6, 12),
+      ),
+    ],
+  );
+}
+
+void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await WorldVectorMapData.load();
+  });
+
+  testWidgets(
+    'HomeGeoIpMap renders live arcs, supports disabling dynamic refresh, interval switching, manual refresh, and inspector',
+    (tester) async {
+      tester.view.physicalSize = const Size(1100, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      SharedPreferences.setMockInitialValues({
+        'live_map_show_connections': true,
+        'live_map_refresh_enabled': true,
+        'live_map_refresh_interval_seconds': 2,
+      });
+      final prefs = await SharedPreferences.getInstance();
+
+      var fetchCount = 0;
+      String? capturedSecret;
+      int? capturedPort;
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+          translationsProvider.overrideWith((_) => AppLocale.en.build()),
+          connectionNotifierProvider.overrideWith(_ConnectedStubNotifier.new),
+          mainOutboundsNotifierProvider.overrideWith(_StubMainOutbounds.new),
+          proxiesOverviewNotifierProvider.overrideWith(_StubOverviewNotifier.new),
+          activeProfileProxiesProvider.overrideWith((_) => Future.value(const [])),
+          clashConnectionsFetcherProvider.overrideWithValue(({required int port, required String secret}) async {
+            fetchCount++;
+            capturedPort = port;
+            capturedSecret = secret;
+            return ClashFetchSuccess(_sampleClashResponse());
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(sharedPreferencesProvider.future);
+      await container.read(translationsProvider.future);
+      final appTheme = AppTheme(AppThemeMode.system, 'en');
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: appTheme.lightTheme(null),
+            darkTheme: appTheme.darkTheme(null),
+            themeMode: ThemeMode.dark,
+            home: const Scaffold(body: SizedBox.expand(child: HomeGeoIpMap())),
+          ),
+        ),
+      );
+
+      // Initial connection + first live poll settle
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(fetchCount, greaterThanOrEqualTo(1));
+      expect(capturedPort, 16756);
+      expect(capturedSecret, isNotNull);
+      expect(capturedSecret!.isNotEmpty, isTrue);
+
+      // Live traffic arcs layer & chip should render with 2 connections
+      expect(find.byKey(const ValueKey('home_live_traffic_arcs_layer')), findsOneWidget);
+      expect(find.byKey(const ValueKey('map_live_traffic_inspector_btn')), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
+      expect(find.text('2s'), findsOneWidget);
+
+      // Open Dynamic Refresh Controls sheet
+      await tester.tap(find.byKey(const ValueKey('map_live_refresh_controls_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      // Change refresh interval to 5s
+      await tester.tap(find.byKey(const ValueKey('live_map_interval_5s')));
+      await tester.pump();
+      expect(container.read(Preferences.liveMapRefreshIntervalSeconds), 5);
+
+      // Turn OFF dynamic refresh ("关闭动态刷新")
+      await tester.tap(find.byKey(const ValueKey('live_map_refresh_switch')));
+      await tester.pump();
+      expect(container.read(Preferences.liveMapRefreshEnabled), isFalse);
+
+      // Close sheet
+      Navigator.of(tester.element(find.byKey(const ValueKey('live_map_refresh_switch')))).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      // Verify zero polling happens while dynamic refresh is OFF over 6 seconds
+      final countAfterPause = fetchCount;
+      await tester.pump(const Duration(seconds: 6));
+      expect(fetchCount, countAfterPause);
+
+      // Frozen live arcs stay visible and manual 1-tap refresh button appears
+      expect(find.byKey(const ValueKey('home_live_traffic_arcs_layer')), findsOneWidget);
+      expect(find.byKey(const ValueKey('map_live_manual_refresh_btn')), findsOneWidget);
+
+      // Tap manual refresh -> triggers exactly 1 fetch
+      await tester.tap(find.byKey(const ValueKey('map_live_manual_refresh_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(fetchCount, countAfterPause + 1);
+
+      // Open Live Connections Inspector sheet and verify hosts/apps appear
+      await tester.tap(find.byKey(const ValueKey('map_live_traffic_inspector_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Live connections'), findsOneWidget);
+      expect(find.textContaining('api.example.de'), findsOneWidget);
+
+      // Close inspector
+      Navigator.of(tester.element(find.text('Live connections'))).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      // Disable live connection graph completely -> arcs disappear and polling remains stopped
+      await container.read(Preferences.liveMapShowConnections.notifier).update(false);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('home_live_traffic_arcs_layer')), findsNothing);
+    },
+  );
+
+  testWidgets('HomeGeoIpMap surfaces Clash API authorization error cleanly without crashing', (tester) async {
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    SharedPreferences.setMockInitialValues({
+      'live_map_show_connections': true,
+      'live_map_refresh_enabled': true,
+      'reduce_animations': true,
+    });
+    final prefs = await SharedPreferences.getInstance();
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+        translationsProvider.overrideWith((_) => AppLocale.en.build()),
+        connectionNotifierProvider.overrideWith(_ConnectedStubNotifier.new),
+        mainOutboundsNotifierProvider.overrideWith(_StubMainOutbounds.new),
+        proxiesOverviewNotifierProvider.overrideWith(_StubOverviewNotifier.new),
+        activeProfileProxiesProvider.overrideWith((_) => Future.value(const [])),
+        clashConnectionsFetcherProvider.overrideWithValue(
+          ({required int port, required String secret}) async =>
+              const ClashFetchFailure(LiveConnectionsError.unauthorized),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(sharedPreferencesProvider.future);
+    await container.read(translationsProvider.future);
+    final appTheme = AppTheme(AppThemeMode.system, 'en');
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: appTheme.lightTheme(null),
+          darkTheme: appTheme.darkTheme(null),
+          themeMode: ThemeMode.light,
+          home: const Scaffold(body: SizedBox.expand(child: HomeGeoIpMap())),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Chip shows '--' error state and manual retry button
+    expect(find.text('--'), findsOneWidget);
+    expect(find.byKey(const ValueKey('map_live_manual_refresh_btn')), findsOneWidget);
+
+    // Opening inspector displays explicit localized unauthorized message
+    await tester.tap(find.byKey(const ValueKey('map_live_traffic_inspector_btn')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Reconnect to authorize live connection view'), findsOneWidget);
+  });
+}

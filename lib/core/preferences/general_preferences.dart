@@ -143,6 +143,20 @@ abstract class Preferences {
   /// motion setting does: less CPU, and so battery, on a laptop or an old phone.
   static final reduceAnimations = PreferencesNotifier.create<bool, bool>("reduce_animations", false);
 
+  /// Whether the home world map renders live destination connection chains/arcs when connected.
+  static final liveMapShowConnections = PreferencesNotifier.create<bool, bool>("live_map_show_connections", true);
+
+  /// Whether live map connections refresh automatically on an interval. When false, polling and
+  /// live-arc motion stop completely until the user triggers a manual refresh or re-enables it.
+  static final liveMapRefreshEnabled = PreferencesNotifier.create<bool, bool>("live_map_refresh_enabled", true);
+
+  /// Polling interval in seconds for live map connections (`1, 2, 3, 5, 10` presets).
+  static final liveMapRefreshIntervalSeconds = PreferencesNotifier.create<int, int>(
+    "live_map_refresh_interval_seconds",
+    3,
+    validator: (value) => value >= 1 && value <= 60,
+  );
+
   static final startedByUser = PreferencesNotifier.create<bool, bool>("started_by_user", false);
 
   static final storeReviewedByUser = PreferencesNotifier.create<bool, bool>("store_reviewed_by_user", false);

@@ -240,28 +240,33 @@ class HomeQuickSettingsIconButton extends ConsumerWidget {
   }
 }
 
+/// Shared visibility predicate for [AutoFallbackSpeedPill] so [HomeGeoIpMap] can position
+/// its bottom-start HUD controls cleanly above the speed pill without overlap across breakpoints.
+bool isAutoFallbackSpeedPillVisible(BuildContext context, WidgetRef ref) {
+  final isConnected = ref.watch(
+    connectionNotifierProvider.select(
+      (s) => switch (s.value) {
+        Connected() || HotReloading() => true,
+        _ => false,
+      },
+    ),
+  );
+  if (!isConnected) return false;
+  final hasSharedPrefs = ref.watch(sharedPreferencesProvider).hasValue;
+  final persistedCollapsed = hasSharedPrefs ? ref.watch(Preferences.sidebarCollapsed) : null;
+  final breakpoint = Breakpoint(context);
+  final isMobile = breakpoint.isMobile();
+  final isSidebarCollapsed = persistedCollapsed ?? !breakpoint.isDesktop();
+  return isMobile || isSidebarCollapsed;
+}
+
 /// Translucent bottom-left live speed pill shown ONLY when connected AND sidebar is collapsed or on mobile.
 class AutoFallbackSpeedPill extends ConsumerWidget {
   const AutoFallbackSpeedPill({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isConnected = ref.watch(
-      connectionNotifierProvider.select(
-        (s) => switch (s.value) {
-          Connected() || HotReloading() => true,
-          _ => false,
-        },
-      ),
-    );
-    final hasSharedPrefs = ref.watch(sharedPreferencesProvider).hasValue;
-    final persistedCollapsed = hasSharedPrefs ? ref.watch(Preferences.sidebarCollapsed) : null;
-    final breakpoint = Breakpoint(context);
-    final isMobile = breakpoint.isMobile();
-    final isSidebarCollapsed = persistedCollapsed ?? !breakpoint.isDesktop();
-
-    final visible = isConnected && (isMobile || isSidebarCollapsed);
-    if (!visible) return const SizedBox.shrink();
+    if (!isAutoFallbackSpeedPillVisible(context, ref)) return const SizedBox.shrink();
 
     final (uplink, downlink) = ref.watch(
       statsNotifierProvider.select((stats) {

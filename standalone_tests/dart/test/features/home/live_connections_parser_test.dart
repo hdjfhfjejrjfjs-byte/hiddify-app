@@ -1,0 +1,393 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/features/home/data/destination_geo_resolver.dart';
+import 'package:hiddify/features/home/model/live_connection_models.dart';
+import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  group('RawClashConnectionsResponse parsing', () {
+    test('parses both Rust startTimeUnixMs and Go RFC3339 start payloads', () {
+      final payload = <String, dynamic>{
+        'downloadTotal': 40960,
+        'uploadTotal': 10240,
+        'connections': [
+          {
+            'id': 'conn-rust',
+            'metadata': {
+              'network': 'TCP',
+              'type': 'tun/tun-in',
+              'sourceIP': '172.19.0.1',
+              'destinationIP': '142.250.190.78',
+              'destinationPort': '443',
+              'host': 'www.google.com',
+              'dnsMode': 'normal',
+              'processPath': '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+            },
+            'upload': 2048,
+            'download': 8192,
+            'startTimeUnixMs': 1733451591000,
+            'chains': ['🇯🇵 Tokyo 01 §1§', 'select'],
+            'rule': 'final',
+            'rulePayload': '',
+          },
+          {
+            'id': 'conn-go',
+            'metadata': {
+              'network': 'udp',
+              'type': 'mixed/mixed-in',
+              'sourceIP': '127.0.0.1',
+              'remoteDestination': '[2606:4700:4700::1111]',
+              'destinationPort': 443,
+              'host': 'cloudflare.jp',
+              'processPath': r'C:\Program Files\App\browser.exe',
+            },
+            'upload': 512,
+            'download': 1024,
+            'start': '2026-12-06T02:00:00Z',
+            'chains': ['direct §hide§'],
+            'rule': 'domain_suffix',
+            'rulePayload': 'jp',
+          },
+        ],
+      };
+
+      final parsed = RawClashConnectionsResponse.fromJson(payload);
+      expect(parsed.downloadTotal, 40960);
+      expect(parsed.uploadTotal, 10240);
+      expect(parsed.connections.length, 2);
+
+      final rustConn = parsed.connections[0];
+      expect(rustConn.id, 'conn-rust');
+      expect(rustConn.network, 'tcp');
+      expect(rustConn.destinationIp, '142.250.190.78');
+      expect(rustConn.destinationPort, 443);
+      expect(rustConn.startedAt.millisecondsSinceEpoch, 1733451591000);
+      expect(extractProcessName(rustConn.processPath), 'Google Chrome');
+
+      final goConn = parsed.connections[1];
+      expect(goConn.destinationIp, '2606:4700:4700::1111');
+      expect(goConn.startedAt, DateTime.utc(2026, 12, 6, 2));
+      expect(extractProcessName(goConn.processPath), 'browser');
+    });
+  });
+
+  group('Route classification & normalization', () {
+    test('classifies proxy, direct, block and unwraps group tags cleanly', () {
+      expect(classifyRouteFromChains(['🇯🇵 Tokyo §0§', 'select']), LiveRouteKind.proxy);
+      expect(classifyRouteFromChains(['direct §hide§']), LiveRouteKind.direct);
+      expect(classifyRouteFromChains(['bypass §hide§']), LiveRouteKind.direct);
+      expect(classifyRouteFromChains(['direct-fragment §hide§']), LiveRouteKind.direct);
+      expect(classifyRouteFromChains(['block']), LiveRouteKind.block);
+      expect(classifyRouteFromChains(['reject']), LiveRouteKind.block);
+
+      expect(
+        resolveNormalizedOutboundTag(
+          ['balance', 'select'],
+          routeKind: LiveRouteKind.proxy,
+          activeExitTag: '🇩🇪 DE-01 §2§',
+        ),
+        '🇩🇪 DE-01',
+      );
+      expect(
+        resolveNormalizedOutboundTag(
+          ['🇯🇵 Tokyo 01 §0§', 'select'],
+          routeKind: LiveRouteKind.proxy,
+          activeExitTag: '🇩🇪 DE-01 §2§',
+        ),
+        '🇯🇵 Tokyo 01',
+      );
+      expect(
+        resolveNormalizedOutboundTag(['direct §hide§'], routeKind: LiveRouteKind.direct),
+        'direct',
+      );
+    });
+
+    test('filters internal dns-out and self-management loopback connections', () {
+      final dnsConn = RawClashConnection(
+        id: 'dns',
+        network: 'udp',
+        inboundType: 'tun',
+        sourceIp: '172.19.0.1',
+        destinationIp: '172.19.0.2',
+        destinationPort: 53,
+        host: '',
+        dnsMode: '',
+        processPath: '',
+        chains: const ['dns-out'],
+        rule: 'protocol(dns)',
+        rulePayload: '',
+        uploadBytes: 100,
+        downloadBytes: 100,
+        startedAt: DateTime.utc(2026, 12, 6),
+      );
+      expect(isInternalDnsConnection(dnsConn), isTrue);
+
+      final selfPoll = RawClashConnection(
+        id: 'self',
+        network: 'tcp',
+        inboundType: 'tun',
+        sourceIp: '127.0.0.1',
+        destinationIp: '127.0.0.1',
+        destinationPort: 16756,
+        host: '127.0.0.1',
+        dnsMode: '',
+        processPath: '',
+        chains: const ['direct'],
+        rule: '',
+        rulePayload: '',
+        uploadBytes: 100,
+        downloadBytes: 100,
+        startedAt: DateTime.utc(2026, 12, 6),
+      );
+      expect(
+        isSelfManagementConnection(selfPoll, clashApiPort: 16756, mixedPort: 12334),
+        isTrue,
+      );
+    });
+  });
+
+  group('IP filtering, coalescing & ccTLD heuristics', () {
+    test('detects FakeIP, RFC1918, loopback, IPv4-mapped IPv6, and ULA', () {
+      expect(isFakeIp('198.18.0.5'), isTrue);
+      expect(isFakeIp('198.19.255.1'), isTrue);
+      expect(isFakeIp('1.1.1.1', dnsMode: 'fake-ip'), isTrue);
+      expect(isFakeIp('142.250.190.78'), isFalse);
+
+      expect(isPrivateOrReservedIp('127.0.0.1'), isTrue);
+      expect(isPrivateOrReservedIp('10.0.0.1'), isTrue);
+      expect(isPrivateOrReservedIp('172.16.0.1'), isTrue);
+      expect(isPrivateOrReservedIp('192.168.1.50'), isTrue);
+      expect(isPrivateOrReservedIp('100.64.0.1'), isTrue);
+      expect(isPrivateOrReservedIp('::1'), isTrue);
+      expect(isPrivateOrReservedIp('fc00::1'), isTrue);
+      expect(isPrivateOrReservedIp('fe80::1'), isTrue);
+      expect(isPrivateOrReservedIp('::ffff:192.168.1.1'), isTrue);
+
+      expect(isPrivateOrReservedIp('8.8.8.8'), isFalse);
+      expect(isPrivateOrReservedIp('2606:4700:4700::1111'), isFalse);
+    });
+
+    test('coalesces public IPv4 to /24 and IPv6 to /48', () {
+      expect(ipGeoCacheKey('142.250.190.78'), 'v4:142.250.190');
+      expect(ipGeoCacheKey('142.250.190.12'), 'v4:142.250.190');
+      expect(ipGeoCacheKey('2606:4700:4700::1111'), 'v6:2606:4700:4700');
+      expect(ipGeoCacheKey('192.168.1.1'), isNull);
+      expect(ipGeoCacheKey('198.18.0.10'), isNull);
+    });
+
+    test('infers valid ccTLDs while excluding generic repurposed ccTLDs', () {
+      expect(inferCountryCodeFromHost('www.yahoo.co.jp'), 'JP');
+      expect(inferCountryCodeFromHost('bbc.co.uk'), 'GB');
+      expect(inferCountryCodeFromHost('example.de'), 'DE');
+      expect(inferCountryCodeFromHost('openai.ai'), isNull);
+      expect(inferCountryCodeFromHost('github.io'), isNull);
+      expect(inferCountryCodeFromHost('twitch.tv'), isNull);
+      expect(inferCountryCodeFromHost('t.co'), isNull);
+      expect(inferCountryCodeFromHost('discord.gg'), isNull);
+    });
+  });
+
+  group('DestinationGeoResolver LRU & aggregation', () {
+    test('evicts oldest entry beyond maxEntries and expires negative cache', () {
+      var now = DateTime.utc(2026, 12, 6, 12);
+      final resolver = DestinationGeoResolver(
+        maxEntries: 2,
+        clockFn: () => now,
+      );
+      addTearDown(resolver.dispose);
+
+      resolver.putCache('v4:1.1.1', const DestinationGeo(countryCode: 'US', city: 'San Jose'));
+      resolver.putCache('v4:8.8.8', const DestinationGeo(countryCode: 'US', city: 'Mountain View'));
+      expect(resolver.cacheSize, 2);
+
+      // Access 1.1.1 so 8.8.8 becomes LRU.
+      expect(resolver.resolveSync(ip: '1.1.1.9', host: '').city, 'San Jose');
+
+      // Inserting a 3rd evicts 8.8.8, preserving 1.1.1.
+      resolver.putCache('v4:9.9.9', const DestinationGeo(countryCode: 'CH', city: 'Zurich'));
+      expect(resolver.cacheSize, 2);
+      expect(resolver.resolveSync(ip: '1.1.1.2', host: '').city, 'San Jose');
+      expect(resolver.resolveSync(ip: '8.8.8.8', host: '').isResolved, isFalse);
+
+      // Advance beyond positive TTL -> cache entry expires.
+      now = now.add(const Duration(minutes: 31));
+      expect(resolver.resolveSync(ip: '1.1.1.2', host: '').isResolved, isFalse);
+    });
+
+    test('aggregates speeds, reserves direct hub slots, and caps hubs cleanly', () {
+      final resolver = DestinationGeoResolver();
+      addTearDown(resolver.dispose);
+
+      // Pre-populate 18 distinct countries in cache (16 proxy + 2 direct).
+      final countries = [
+        'US', 'JP', 'SG', 'DE', 'GB', 'FR', 'NL', 'CA', 'AU', 'KR',
+        'HK', 'TW', 'SE', 'CH', 'IT', 'ES', 'CN', 'BR',
+      ];
+      final rawConns = <RawClashConnection>[];
+      for (var i = 0; i < countries.length; i++) {
+        final ip = '198.52.$i.10';
+        resolver.putCache(
+          ipGeoCacheKey(ip)!,
+          DestinationGeo(countryCode: countries[i], city: 'City$i'),
+        );
+        final isDirect = i >= 16;
+        rawConns.add(
+          RawClashConnection(
+            id: 'c-$i',
+            network: 'tcp',
+            inboundType: 'tun',
+            sourceIp: '172.19.0.1',
+            destinationIp: ip,
+            destinationPort: 443,
+            host: 'svc$i.example.com',
+            dnsMode: 'normal',
+            processPath: '/usr/bin/curl',
+            chains: isDirect ? const ['direct §hide§'] : const ['🇯🇵 Tokyo §0§', 'select'],
+            rule: 'final',
+            rulePayload: '',
+            uploadBytes: (20 - i) * 1000,
+            downloadBytes: (20 - i) * 5000,
+            startedAt: DateTime.utc(2026, 12, 6, 12),
+          ),
+        );
+      }
+
+      // Also include one LAN connection that must not become a world map hub.
+      rawConns.add(
+        RawClashConnection(
+          id: 'lan-1',
+          network: 'tcp',
+          inboundType: 'tun',
+          sourceIp: '172.19.0.1',
+          destinationIp: '192.168.1.20',
+          destinationPort: 8080,
+          host: 'nas.local',
+          dnsMode: 'normal',
+          processPath: '/usr/bin/curl',
+          chains: const ['direct'],
+          rule: 'ip_is_private',
+          rulePayload: '',
+          uploadBytes: 99999,
+          downloadBytes: 99999,
+          startedAt: DateTime.utc(2026, 12, 6, 12),
+        ),
+      );
+
+      final prevTraffic = <String, TrafficSample>{};
+      final lastSpeeds = <String, ({int upBps, int downBps})>{};
+
+      final t0 = DateTime.utc(2026, 12, 6, 12);
+      final first = aggregateLiveConnections(
+        response: RawClashConnectionsResponse(connections: rawConns),
+        prevTraffic: prevTraffic,
+        lastSpeeds: lastSpeeds,
+        geoResolver: resolver,
+        mapData: null,
+        activeExitTag: '🇯🇵 Tokyo',
+        globalChainActive: false,
+        clashApiPort: 16756,
+        mixedPort: 12334,
+        now: t0,
+        maxHubs: 12,
+      );
+
+      expect(first.snapshot.totalActiveCount, 19);
+      expect(first.snapshot.localCount, 1);
+      expect(first.snapshot.hubs.length, 12);
+      // Both Direct hubs are preserved despite lower bytes thanks to Direct slot reservation.
+      final directHubs = first.snapshot.hubs.where((h) => h.routeKind == LiveRouteKind.direct).toList();
+      expect(directHubs.length, 2);
+      expect(first.snapshot.hubs.every((h) => h.worldPos != null), isTrue);
+
+      // Second poll 2 seconds later with +4000 download bytes on c-0 -> 2000 B/s.
+      final bumped = [
+        RawClashConnection(
+          id: 'c-0',
+          network: 'tcp',
+          inboundType: 'tun',
+          sourceIp: '172.19.0.1',
+          destinationIp: '198.52.0.10',
+          destinationPort: 443,
+          host: 'svc0.example.com',
+          dnsMode: 'normal',
+          processPath: '/usr/bin/curl',
+          chains: const ['🇯🇵 Tokyo §0§', 'select'],
+          rule: 'final',
+          rulePayload: '',
+          uploadBytes: 21000,
+          downloadBytes: 104000,
+          startedAt: DateTime.utc(2026, 12, 6, 12),
+        ),
+      ];
+      final second = aggregateLiveConnections(
+        response: RawClashConnectionsResponse(connections: bumped),
+        prevTraffic: prevTraffic,
+        lastSpeeds: lastSpeeds,
+        geoResolver: resolver,
+        mapData: null,
+        activeExitTag: '🇯🇵 Tokyo',
+        globalChainActive: false,
+        clashApiPort: 16756,
+        mixedPort: 12334,
+        now: t0.add(const Duration(seconds: 2)),
+      );
+      expect(second.snapshot.connections.single.downloadBps, 2000);
+      expect(second.snapshot.connections.single.uploadBps, 500);
+
+      // Re-aggregating on GeoIP callback (isFreshPoll: false) must preserve computed speed!
+      final reagg = aggregateLiveConnections(
+        response: RawClashConnectionsResponse(connections: bumped),
+        prevTraffic: prevTraffic,
+        lastSpeeds: lastSpeeds,
+        isFreshPoll: false,
+        geoResolver: resolver,
+        mapData: null,
+        activeExitTag: '🇯🇵 Tokyo',
+        globalChainActive: false,
+        clashApiPort: 16756,
+        mixedPort: 12334,
+        now: t0.add(const Duration(seconds: 2)),
+      );
+      expect(reagg.snapshot.connections.single.downloadBps, 2000);
+      expect(reagg.snapshot.connections.single.uploadBps, 500);
+    });
+  });
+
+  group('Clash API secret persistence & SingboxConfigOption serialization', () {
+    test('persists generated clash_api_secret and serializes as web-secret', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(sharedPreferencesProvider.future);
+      final secret1 = container.read(ConfigOptions.clashApiSecret);
+      expect(secret1.length, greaterThanOrEqualTo(16));
+
+      // Wait a microtask for unawaited persist to settle.
+      await Future<void>.delayed(Duration.zero);
+      expect(prefs.getString('clash_api_secret'), secret1);
+
+      // A fresh container reads the exact same persisted secret.
+      final container2 = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+        ],
+      );
+      addTearDown(container2.dispose);
+      await container2.read(sharedPreferencesProvider.future);
+      expect(container2.read(ConfigOptions.clashApiSecret), secret1);
+
+      // Must be excluded from public export & marked private.
+      expect(ConfigOptions.privatePreferencesKeys.contains('web-secret'), isTrue);
+      expect(ConfigOptions.preferences.containsKey('web-secret'), isFalse);
+    });
+  });
+}
