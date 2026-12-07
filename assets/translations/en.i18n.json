@@ -164,6 +164,13 @@
           "blockIpFakeHint": "FakeIP cannot be blocked by IP",
           "blockIpFailed": "Couldn't update IP blocklist",
           "ipBlocklistRuleName": "IP Blocklist",
+          "blockDomain": "Block domain",
+          "unblockDomain": "Unblock domain",
+          "domainBlockedBadge": "Domain blocked",
+          "blockDomainAdded": "Blocked ${domain} (added to Domain Blocklist)",
+          "blockDomainRemoved": "Removed ${domain} from Domain Blocklist",
+          "blockDomainFailed": "Couldn't update Domain blocklist",
+          "domainBlocklistRuleName": "Domain Blocklist",
           "manageBlocklist": "Manage",
           "filteredCount": "Showing ${shown} of ${total}"
         }
@@ -862,6 +869,7 @@
             "validDomainSuffixEx": ".com or .ir",
             "validDomainSuffix": "Valid “Domain suffix” like\n@:pages.settings.routing.routeRule.rule.validDomainSuffixEx",
             "builtinReadOnly": "A built-in rule cannot be changed. Duplicate it and edit the copy.",
+            "mixedIpDomainAndWarning": "IP and domain conditions inside the same rule are combined with AND (both must match) and disable DNS blocking. Put IPs and domains in separate rules to match either.",
             "tileTitle(map)": {
               "name": "Name",
               "outbound": "Outbound if match",

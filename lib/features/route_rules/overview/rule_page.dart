@@ -6,6 +6,7 @@ import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
+import 'package:hiddify/features/home/notifier/quick_ip_blocklist_controller.dart';
 import 'package:hiddify/features/route_rules/notifier/rule_notifier.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/route_rules/widget/setting_checkbox.dart';
@@ -30,8 +31,10 @@ class RulePage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
     final isRuleEdited = ref.watch(isRuleEditedProvider(ruleListOrder));
+    final rule = ref.watch(ruleNotifierProvider(ruleListOrder));
     // a built-in rule is shown as it is: its content comes from the app, so nothing here can be changed
-    final readOnly = BuiltinRule.of(ref.watch(ruleNotifierProvider(ruleListOrder))) != null;
+    final readOnly = BuiltinRule.of(rule) != null;
+    final hasMixedIpAndDomain = !readOnly && ruleMixesIpAndDomainConditions(rule);
     // a tap on a read-only rule shakes a red "cannot be changed" notice in under the bar
     final locked = useState(false);
     final shakes = useState(0);
@@ -85,6 +88,37 @@ class RulePage extends HookConsumerWidget {
               visible: locked.value,
               shake: shakes.value,
               text: t.pages.settings.routing.routeRule.rule.builtinReadOnly,
+            ),
+          if (hasMixedIpAndDomain)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Material(
+                key: const ValueKey('rule_mixed_ip_domain_warning'),
+                color: Theme.of(context).colorScheme.errorContainer.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 18,
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                      ),
+                      const Gap(8),
+                      Expanded(
+                        child: Text(
+                          t.pages.settings.routing.routeRule.rule.mixedIpDomainAndWarning,
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(context).colorScheme.onErrorContainer,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           Expanded(
             child: SingleChildScrollView(

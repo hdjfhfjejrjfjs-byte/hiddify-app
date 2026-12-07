@@ -44,12 +44,46 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
   Timer? _debounceTimer;
   SingboxConfigOption? _pendingOptions;
   bool _applying = false;
+  Future<void>? _activeApplyFuture;
 
   void _scheduleApply() {
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 60), () {
-      unawaited(_applyPendingOptions());
+      unawaited(_runApply());
     });
+  }
+
+  /// Flushes any debounced config option change immediately and awaits the core reload/reconnect.
+  /// Used by quick IP/domain blocklist actions so the new reject rule is active in the core
+  /// before existing sockets are torn down (eliminating the 60ms reconnect race window).
+  Future<void> flushPendingApply() async {
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+    if (!ref.read(serviceRunningProvider)) return;
+    final latest = ref.read(ConfigOptions.singboxConfigOptions);
+    final applied = ref.read(connectionRepositoryProvider).configOptionsSnapshot;
+    if (_pendingOptions == null && latest != applied) {
+      _pendingOptions = latest;
+    }
+    if (_activeApplyFuture != null) {
+      await _activeApplyFuture;
+    }
+    if (_pendingOptions != null && ref.read(serviceRunningProvider)) {
+      await _runApply();
+    }
+  }
+
+  Future<void> _runApply() {
+    final existing = _activeApplyFuture;
+    if (existing != null) return existing;
+    final fut = _applyPendingOptions();
+    _activeApplyFuture = fut;
+    fut.whenComplete(() {
+      if (identical(_activeApplyFuture, fut)) {
+        _activeApplyFuture = null;
+      }
+    });
+    return fut;
   }
 
   Future<void> _applyPendingOptions() async {
