@@ -3,13 +3,64 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/features/proxy/active/ip_widget.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
+import 'package:hiddify/utils/platform_utils.dart';
 
 const double kMapMinZoom = 0.85;
 const double kMapMaxZoom = 16.0;
+
+/// Unified frosted-glass HUD surface used across all home map overlays so blur radius,
+/// surface translucency, corner radius, and TrueBlack/light/dark border contrast stay consistent.
+class MapGlassSurface extends StatelessWidget {
+  const MapGlassSurface({
+    super.key,
+    required this.child,
+    this.stadium = false,
+    this.borderRadius,
+    this.borderColor,
+    this.alpha,
+  });
+
+  final Widget child;
+  final bool stadium;
+  final BorderRadius? borderRadius;
+  final Color? borderColor;
+  final double? alpha;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isTrueBlack = theme.brightness == Brightness.dark && scheme.surface == Colors.black;
+    final effectiveRadius = stadium ? AppRadius.stadium : (borderRadius ?? AppRadius.hud);
+    final effectiveAlpha = alpha ?? (isTrueBlack ? 0.94 : 0.88);
+    final effectiveBorder = borderColor ??
+        scheme.outlineVariant.withValues(alpha: isTrueBlack ? 0.95 : 0.78);
+    final shape = stadium
+        ? StadiumBorder(side: BorderSide(color: effectiveBorder))
+        : RoundedRectangleBorder(
+            borderRadius: effectiveRadius,
+            side: BorderSide(color: effectiveBorder),
+          );
+
+    return ClipRRect(
+      borderRadius: effectiveRadius,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: AppHudConst.glassBlur, sigmaY: AppHudConst.glassBlur),
+        child: Material(
+          color: scheme.surfaceContainerLow.withValues(alpha: effectiveAlpha),
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: child,
+        ),
+      ),
+    );
+  }
+}
 
 class CountryNodeCluster {
   const CountryNodeCluster({
@@ -57,8 +108,13 @@ class MapCountryNodePin extends StatelessWidget {
           decoration: BoxDecoration(
             color: scheme.primary,
             shape: BoxShape.circle,
-            border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 1.5),
-            boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: 0.55), blurRadius: 6)],
+            border: Border.all(
+              color: theme.brightness == Brightness.dark
+                  ? Colors.white.withValues(alpha: 0.92)
+                  : scheme.surface,
+              width: 1.5,
+            ),
+            boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: 0.50), blurRadius: 6)],
           ),
         ),
         const Gap(3),
@@ -145,109 +201,100 @@ class MapRouteHopPin extends StatelessWidget {
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: compact ? 188 : 238),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(13),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-          child: Material(
-            color: scheme.surfaceContainerLow.withValues(alpha: 0.90),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(13),
-              side: BorderSide(color: Color.lerp(scheme.outlineVariant, accent, 0.52)!),
-            ),
-            child: InkWell(
-              key: ValueKey('map_route_hop_${hop.id}'),
-              borderRadius: BorderRadius.circular(13),
-              onTap: onTap,
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10, vertical: compact ? 5 : 6.5),
-                child: Column(
+      child: MapGlassSurface(
+        borderRadius: AppRadius.hud,
+        borderColor: Color.lerp(scheme.outlineVariant, accent, 0.52),
+        child: InkWell(
+          key: ValueKey('map_route_hop_${hop.id}'),
+          borderRadius: AppRadius.hud,
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10, vertical: compact ? 5 : 6.5),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
-                          decoration: BoxDecoration(
-                            color: accent.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (isOrigin) ...[
-                                Icon(Icons.my_location_rounded, size: 11, color: accent),
-                                const Gap(3),
-                              ],
-                              Text(
-                                roleLabel,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontSize: 10,
-                                  color: accent,
-                                  fontWeight: FontWeight.w700,
-                                  height: 1.15,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Gap(5),
-                        if (hop.countryCode.isNotEmpty) ...[
-                          IPCountryFlag(
-                            countryCode: hop.countryCode,
-                            organization: hop.org.isNotEmpty ? hop.org : null,
-                            size: 18,
-                            radius: 5,
-                          ),
-                          const Gap(5),
-                        ],
-                        Flexible(
-                          child: Text(
-                            primaryText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        if (hop.isConnecting) ...[
-                          const Gap(5),
-                          SizedBox.square(
-                            dimension: 11,
-                            child: CircularProgressIndicator(strokeWidth: 1.6, color: accent),
-                          ),
-                        ] else if (hop.delayMs != null) ...[
-                          const Gap(5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.16),
+                        borderRadius: AppRadius.stadium,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (isOrigin) ...[
+                            Icon(Icons.my_location_rounded, size: 11, color: accent),
+                            const Gap(3),
+                          ],
                           Text(
-                            '${hop.delayMs}ms',
+                            roleLabel,
                             style: theme.textTheme.labelSmall?.copyWith(
-                              color: semantic.delayColor(hop.delayMs!),
+                              fontSize: 10,
+                              color: accent,
                               fontWeight: FontWeight.w700,
-                              fontFeatures: const [FontFeature.tabularFigures()],
+                              height: 1.15,
                             ),
                           ),
                         ],
-                      ],
+                      ),
                     ),
-                    if (subtitle.isNotEmpty) ...[
-                      const Gap(2),
-                      Text(
-                        subtitle,
+                    const Gap(5),
+                    if (hop.countryCode.isNotEmpty) ...[
+                      IPCountryFlag(
+                        countryCode: hop.countryCode,
+                        organization: hop.org.isNotEmpty ? hop.org : null,
+                        size: 18,
+                        radius: AppRadius.xs,
+                      ),
+                      const Gap(5),
+                    ],
+                    Flexible(
+                      child: Text(
+                        primaryText,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (hop.isConnecting) ...[
+                      const Gap(5),
+                      SizedBox.square(
+                        dimension: 11,
+                        child: CircularProgressIndicator(strokeWidth: 1.6, color: accent),
+                      ),
+                    ] else if (hop.delayMs != null) ...[
+                      const Gap(5),
+                      Text(
+                        '${hop.delayMs}ms',
                         style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: 10.5,
-                          color: scheme.onSurfaceVariant,
+                          color: semantic.delayColor(hop.delayMs!),
+                          fontWeight: FontWeight.w700,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
                   ],
                 ),
-              ),
+                if (subtitle.isNotEmpty) ...[
+                  const Gap(2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 10.5,
+                      color: scheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ),
@@ -298,34 +345,40 @@ class MapRoutePathBar extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: DecoratedBox(
-          key: const ValueKey('home_map_route_path_bar'),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerLow.withValues(alpha: 0.88),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.78)),
-          ),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < hops.length; i++) ...[
-                  if (i > 0)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2),
-                      child: Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 13,
-                        color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
-                      ),
+    return MapGlassSurface(
+      key: const ValueKey('home_map_route_path_bar'),
+      borderRadius: AppRadius.hud,
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) => const LinearGradient(
+          colors: [
+            Colors.transparent,
+            Colors.white,
+            Colors.white,
+            Colors.transparent,
+          ],
+          stops: [0.0, 0.035, 0.965, 1.0],
+        ).createShader(bounds),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < hops.length; i++) ...[
+                if (i > 0)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 13,
+                      color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
                     ),
-                  Material(
+                  ),
+                Semantics(
+                  button: true,
+                  label: _chipText(hops[i]),
+                  child: Material(
                     color: hops[i].accentColor.withValues(alpha: 0.12),
                     shape: StadiumBorder(
                       side: BorderSide(color: hops[i].accentColor.withValues(alpha: 0.35)),
@@ -369,10 +422,14 @@ class MapRoutePathBar extends StatelessWidget {
                       ),
                     ),
                   ),
-                ],
-                if (onFitRoute != null) ...[
-                  const Gap(4),
-                  Tooltip(
+                ),
+              ],
+              if (onFitRoute != null) ...[
+                const Gap(4),
+                Semantics(
+                  button: true,
+                  label: fitRouteTooltip ?? 'Fit route',
+                  child: Tooltip(
                     message: fitRouteTooltip ?? '',
                     child: Material(
                       color: Colors.transparent,
@@ -387,9 +444,9 @@ class MapRoutePathBar extends StatelessWidget {
                       ),
                     ),
                   ),
-                ],
+                ),
               ],
-            ),
+            ],
           ),
         ),
       ),
@@ -407,6 +464,10 @@ class MapControlsOverlay extends StatelessWidget {
     required this.onRecenter,
     this.onFitRoute,
     this.fitRouteTooltip,
+    this.zoomInTooltip,
+    this.zoomOutTooltip,
+    this.recenterTooltip,
+    this.touchFriendly,
   });
 
   final bool detached;
@@ -416,55 +477,63 @@ class MapControlsOverlay extends StatelessWidget {
   final VoidCallback onRecenter;
   final VoidCallback? onFitRoute;
   final String? fitRouteTooltip;
+  final String? zoomInTooltip;
+  final String? zoomOutTooltip;
+  final String? recenterTooltip;
+  final bool? touchFriendly;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerLow.withValues(alpha: 0.86),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.75)),
+    final useTouchTarget = touchFriendly ?? (PlatformUtils.isMobile || MediaQuery.sizeOf(context).width < 600);
+    final btnSize = useTouchTarget ? AppHudConst.mobileControlSize : AppHudConst.desktopControlSize;
+    final dividerWidth = useTouchTarget ? 28.0 : 24.0;
+
+    return MapGlassSurface(
+      borderRadius: AppRadius.hud,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _MapCtrlIconBtn(
+            buttonKey: const ValueKey('map_zoom_in_btn'),
+            icon: Icons.add_rounded,
+            size: btnSize,
+            tooltip: zoomInTooltip ?? 'Zoom in',
+            enabled: zoom < kMapMaxZoom - 0.05,
+            onTap: onZoomIn,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _MapCtrlIconBtn(
-                buttonKey: const ValueKey('map_zoom_in_btn'),
-                icon: Icons.add_rounded,
-                enabled: zoom < kMapMaxZoom - 0.05,
-                onTap: onZoomIn,
-              ),
-              SizedBox(width: 24, child: Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.6))),
-              _MapCtrlIconBtn(
-                buttonKey: const ValueKey('map_zoom_out_btn'),
-                icon: Icons.remove_rounded,
-                enabled: zoom > kMapMinZoom + 0.05,
-                onTap: onZoomOut,
-              ),
-              if (onFitRoute != null) ...[
-                SizedBox(width: 24, child: Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.6))),
-                _MapCtrlIconBtn(
-                  buttonKey: const ValueKey('map_fit_route_btn'),
-                  icon: Icons.route_rounded,
-                  tooltip: fitRouteTooltip,
-                  onTap: onFitRoute!,
-                ),
-              ],
-              SizedBox(width: 24, child: Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.6))),
-              _MapCtrlIconBtn(
-                buttonKey: const ValueKey('map_recenter_btn'),
-                icon: Icons.my_location_rounded,
-                highlighted: detached,
-                onTap: onRecenter,
-              ),
-            ],
+          SizedBox(width: dividerWidth, child: Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.6))),
+          _MapCtrlIconBtn(
+            buttonKey: const ValueKey('map_zoom_out_btn'),
+            icon: Icons.remove_rounded,
+            size: btnSize,
+            tooltip: zoomOutTooltip ?? 'Zoom out',
+            enabled: zoom > kMapMinZoom + 0.05,
+            onTap: onZoomOut,
           ),
-        ),
+          if (onFitRoute != null) ...[
+            SizedBox(
+              width: dividerWidth,
+              child: Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.6)),
+            ),
+            _MapCtrlIconBtn(
+              buttonKey: const ValueKey('map_fit_route_btn'),
+              icon: Icons.route_rounded,
+              size: btnSize,
+              tooltip: fitRouteTooltip,
+              onTap: onFitRoute!,
+            ),
+          ],
+          SizedBox(width: dividerWidth, child: Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.6))),
+          _MapCtrlIconBtn(
+            buttonKey: const ValueKey('map_recenter_btn'),
+            icon: Icons.my_location_rounded,
+            size: btnSize,
+            tooltip: recenterTooltip ?? 'Recenter',
+            highlighted: detached,
+            onTap: onRecenter,
+          ),
+        ],
       ),
     );
   }
@@ -475,6 +544,7 @@ class _MapCtrlIconBtn extends StatelessWidget {
     required this.buttonKey,
     required this.icon,
     required this.onTap,
+    required this.size,
     this.enabled = true,
     this.highlighted = false,
     this.tooltip,
@@ -483,6 +553,7 @@ class _MapCtrlIconBtn extends StatelessWidget {
   final Key buttonKey;
   final IconData icon;
   final VoidCallback onTap;
+  final Size size;
   final bool enabled;
   final bool highlighted;
   final String? tooltip;
@@ -490,20 +561,25 @@ class _MapCtrlIconBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final btn = Material(
-      color: highlighted ? scheme.primaryContainer.withValues(alpha: 0.7) : Colors.transparent,
-      child: InkWell(
-        key: buttonKey,
-        onTap: enabled ? onTap : null,
-        child: SizedBox(
-          width: 36,
-          height: 34,
-          child: Icon(
-            icon,
-            size: 18,
-            color: !enabled
-                ? scheme.onSurfaceVariant.withValues(alpha: 0.35)
-                : (highlighted ? scheme.primary : scheme.onSurface),
+    final btn = Semantics(
+      button: true,
+      enabled: enabled,
+      label: tooltip,
+      child: Material(
+        color: highlighted ? scheme.primaryContainer.withValues(alpha: 0.7) : Colors.transparent,
+        child: InkWell(
+          key: buttonKey,
+          onTap: enabled ? onTap : null,
+          child: SizedBox(
+            width: size.width,
+            height: size.height,
+            child: Icon(
+              icon,
+              size: size.width >= 44 ? 20 : 18,
+              color: !enabled
+                  ? scheme.onSurfaceVariant.withValues(alpha: 0.35)
+                  : (highlighted ? scheme.primary : scheme.onSurface),
+            ),
           ),
         ),
       ),
@@ -543,106 +619,99 @@ class ExitBeaconHud extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final green = AppSemanticColors.of(context).success;
+    final semantic = AppSemanticColors.of(context);
+    final green = semantic.success;
+    final delayColor = delayMs != null ? semantic.delayColor(delayMs!) : green;
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxCardWidth),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-          child: Material(
-            color: scheme.surfaceContainerLow.withValues(alpha: 0.90),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: Color.lerp(scheme.outlineVariant, green, 0.42)!),
-            ),
-            child: InkWell(
-              key: const ValueKey('home_exit_beacon_hud'),
-              borderRadius: BorderRadius.circular(16),
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 240),
-                  child: Column(
-                    key: ValueKey(identityKey),
+      child: MapGlassSurface(
+        borderRadius: AppRadius.card,
+        borderColor: Color.lerp(scheme.outlineVariant, green, 0.42),
+        child: InkWell(
+          key: const ValueKey('home_exit_beacon_hud'),
+          borderRadius: AppRadius.card,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 240),
+              child: Column(
+                key: ValueKey(identityKey),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (roleBadge != null && roleBadge!.isNotEmpty) ...[
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                              decoration: BoxDecoration(
-                                color: green.withValues(alpha: 0.16),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                roleBadge!,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontSize: 10,
-                                  color: green,
-                                  fontWeight: FontWeight.w700,
-                                  height: 1.15,
-                                ),
-                              ),
-                            ),
-                            const Gap(6),
-                          ],
-                          if (countryCode.isNotEmpty) ...[
-                            IPCountryFlag(
-                              countryCode: countryCode,
-                              organization: organization.isNotEmpty ? organization : null,
-                              size: 24,
-                            ),
-                            const Gap(7),
-                          ],
-                          Flexible(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 224),
-                              child: Text(
-                                nodeHeadline,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-                              ),
-                            ),
+                      if (roleBadge != null && roleBadge!.isNotEmpty) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                          decoration: BoxDecoration(
+                            color: green.withValues(alpha: 0.16),
+                            borderRadius: AppRadius.stadium,
                           ),
-                          if (delayMs != null) ...[
-                            const Gap(8),
-                            Text(
-                              '$delayMs ms',
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: green,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: const [FontFeature.tabularFigures()],
-                              ),
-                            ),
-                          ],
-                          const Gap(4),
-                          Icon(Icons.chevron_right_rounded, size: 17, color: scheme.onSurfaceVariant),
-                        ],
-                      ),
-                      if (subtitleText.isNotEmpty) ...[
-                        const Gap(3),
-                        ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: math.max(120.0, maxCardWidth - 28.0)),
                           child: Text(
-                            subtitleText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            roleBadge!,
                             style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                              fontFeatures: const [FontFeature.tabularFigures()],
+                              fontSize: 10,
+                              color: green,
+                              fontWeight: FontWeight.w700,
+                              height: 1.15,
                             ),
                           ),
                         ),
+                        const Gap(6),
                       ],
+                      if (countryCode.isNotEmpty) ...[
+                        IPCountryFlag(
+                          countryCode: countryCode,
+                          organization: organization.isNotEmpty ? organization : null,
+                          size: 24,
+                        ),
+                        const Gap(7),
+                      ],
+                      Flexible(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 224),
+                          child: Text(
+                            nodeHeadline,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                      if (delayMs != null) ...[
+                        const Gap(8),
+                        Text(
+                          '$delayMs ms',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: delayColor,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                      const Gap(4),
+                      Icon(Icons.chevron_right_rounded, size: 17, color: scheme.onSurfaceVariant),
                     ],
                   ),
-                ),
+                  if (subtitleText.isNotEmpty) ...[
+                    const Gap(3),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: math.max(120.0, maxCardWidth - 28.0)),
+                      child: Text(
+                        subtitleText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),

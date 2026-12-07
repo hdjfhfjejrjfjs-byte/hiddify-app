@@ -58,13 +58,28 @@ abstract class QrCodeDialogConst {
 }
 
 abstract class AppRadius {
+  static const xs = 6.0;
   static const sm = 8.0;
+  static const control = 12.0;
+  static const surface = 14.0;
   static const md = 16.0;
   static const lg = 28.0;
+  static const pill = 999.0;
 
+  static const badge = BorderRadius.all(Radius.circular(xs));
   static const chip = BorderRadius.all(Radius.circular(sm));
+  static const input = BorderRadius.all(Radius.circular(control));
+  static const hud = BorderRadius.all(Radius.circular(surface));
   static const card = BorderRadius.all(Radius.circular(md));
   static const dialog = BorderRadius.all(Radius.circular(lg));
+  static const stadium = BorderRadius.all(Radius.circular(pill));
+}
+
+abstract class AppHudConst {
+  static const pillHeight = 34.0;
+  static const glassBlur = 10.0;
+  static const desktopControlSize = Size(36, 34);
+  static const mobileControlSize = Size(44, 44);
 }
 
 abstract class BottomSheetConst {

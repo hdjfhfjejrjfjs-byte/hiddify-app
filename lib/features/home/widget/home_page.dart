@@ -31,6 +31,8 @@ class HomePage extends HookConsumerWidget {
       ),
     );
 
+    final showVersionBadge = !isConnected || MediaQuery.sizeOf(context).width >= 440;
+
     return Scaffold(
       appBar: AppBar(
         title: Row(
@@ -43,8 +45,10 @@ class HomePage extends HookConsumerWidget {
                 TextSpan(
                   children: [
                     TextSpan(text: t.common.appTitle),
-                    const TextSpan(text: " "),
-                    const WidgetSpan(child: AppVersionLabel(), alignment: PlaceholderAlignment.middle),
+                    if (showVersionBadge) ...[
+                      const TextSpan(text: " "),
+                      const WidgetSpan(child: AppVersionLabel(), alignment: PlaceholderAlignment.middle),
+                    ],
                   ],
                 ),
                 maxLines: 1,

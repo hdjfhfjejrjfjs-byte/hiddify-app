@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:dartx/dartx.dart';
 import 'package:flutter/foundation.dart';
@@ -252,6 +254,23 @@ abstract class ConfigOptions {
     16756,
     validator: (value) => isPort(value.toString()),
   );
+
+  /// App-owned Clash API secret persisted locally so the UI stays authenticated to
+  /// `127.0.0.1:<clashApiPort>` even across restarts while a background/NE tunnel stays active.
+  /// Never included in [preferences] so it is neither exported nor overwritten by profile overrides.
+  static final clashApiSecret = Provider<String>((ref) {
+    const key = 'clash_api_secret';
+    final prefs = ref.read(sharedPreferencesProvider).value;
+    final existing = prefs?.getString(key)?.trim() ?? '';
+    if (existing.isNotEmpty) return existing;
+    final random = Random.secure();
+    final bytes = List<int>.generate(18, (_) => random.nextInt(256));
+    final generated = base64UrlEncode(bytes).replaceAll('=', '');
+    if (prefs != null) {
+      unawaited(prefs.setString(key, generated));
+    }
+    return generated;
+  });
 
   // static final bypassLan = PreferencesNotifier.create<bool, bool>("bypass-lan", false);
 
@@ -522,6 +541,7 @@ abstract class ConfigOptions {
     "extra-security.warp.license-key",
     "unblocker.warp.license-key",
     "lan-sharing-password",
+    "web-secret",
   };
 
   static final Map<String, StateNotifierProvider<PreferencesNotifier, dynamic>> preferences = {
@@ -703,6 +723,7 @@ abstract class ConfigOptions {
       urlTestInterval: ref.watch(checkInterval),
       enableClashApi: ref.watch(enableClashApi),
       clashApiPort: ref.watch(clashApiPort),
+      webSecret: ref.watch(clashApiSecret),
       enableTun: mode == ServiceMode.tun || mode == ServiceMode.router,
       routerMode: mode == ServiceMode.router,
       killSwitch: ref.watch(killSwitch),

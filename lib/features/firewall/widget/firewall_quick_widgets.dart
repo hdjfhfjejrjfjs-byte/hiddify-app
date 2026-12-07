@@ -21,7 +21,22 @@ class FirewallQuickSection extends ConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final text = t.pages.settings.firewall;
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final semantic = AppSemanticColors.of(context);
     final mode = ref.watch(FirewallPreferences.mode);
+    final status = ref.watch(firewallNotifierProvider);
+    final isAppleNeBackend =
+        status.backend == FirewallBackendKind.iosNetworkExtension ||
+        status.backend == FirewallBackendKind.macosNetworkExtension;
+    final (badgeColor, badgeText) = switch ((mode, status.active, status.strictLockdown)) {
+      (_, _, true) => (semantic.danger, text.statusLockdown),
+      (_, true, false) => (semantic.success, text.statusActive),
+      (KillSwitchMode.soft || KillSwitchMode.strict, false, false) => (
+        semantic.info,
+        isAppleNeBackend ? text.statusNeStandby : text.statusStandby,
+      ),
+      _ => (scheme.onSurfaceVariant, text.statusOff),
+    };
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
@@ -32,12 +47,34 @@ class FirewallQuickSection extends ConsumerWidget {
             children: [
               const Icon(Icons.shield_outlined, size: 18),
               const Gap(8),
-              Expanded(
+              Flexible(
                 child: Text(
                   text.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
+              const Gap(6),
+              Container(
+                key: const ValueKey('quick_settings_firewall_status_badge'),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                decoration: BoxDecoration(
+                  color: badgeColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  badgeText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontSize: 10.5,
+                    color: badgeColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const Spacer(),
               TextButton(
                 key: const ValueKey('quick_settings_open_firewall_btn'),
                 onPressed: () {
