@@ -752,7 +752,17 @@
           "first": "First proxy",
           "lowestDescription": "Until you pick a proxy, the fastest one is used",
           "balanceDescription": "Until you pick a proxy, connections are spread over all of them",
-          "firstDescription": "Until you pick a proxy, the profile's first one is used"
+          "firstDescription": "Until you pick a proxy, the profile's first one is used",
+          "stable": "Stable",
+          "spread": "Spread",
+          "firstAlive": "First alive",
+          "gaming": "Gaming",
+          "streaming": "Streaming",
+          "stableDescription": "Keeps each site on the same working proxy for stable sessions",
+          "spreadDescription": "Distributes connections across working proxies",
+          "firstAliveDescription": "Uses the first reachable proxy in order and fails over automatically",
+          "gamingDescription": "Prefers low-jitter, low-latency proxies for real-time gaming",
+          "streamingDescription": "Prefers steady, low-jitter proxies for smooth media streaming"
         },
         "resolveDestination": "Resolve destination",
         "ipv6Route": "IPv6",
@@ -767,7 +777,9 @@
           "ipv4OnlyDescription": "Apps use IPv4 only. IPv6 is refused at once.",
           "preferIpv4Description": "IPv4 first. IPv6 only through a proxy verified to carry it.",
           "preferIpv6Description": "IPv6 first, only through a proxy verified to carry it."
-        }
+        },
+        "blockQuic": "Block QUIC",
+        "blockQuicHint": "Force UDP/443 (HTTP/3) traffic to fall back to TCP"
       },
       "dns": {
         "title": "DNS",
@@ -782,7 +794,8 @@
           "preferIpv4": "Prefer IPv4",
           "ipv4Only": "IPv4 only",
           "ipv6Only": "IPv6 only"
-        }
+        },
+        "independentDnsCache": "Independent DNS cache"
       },
       "inbound": {
         "title": "Inbound",
@@ -927,7 +940,8 @@
         "errLoopback": "Loopback, unspecified, or /0 addresses cannot be blocked",
         "errProtectedProxy": "Blocked to prevent self-lockout: ${target} is an active proxy server",
         "errProtectedDns": "Blocked to prevent self-lockout: ${target} is a configured DNS server",
-        "alreadyExists": "Already in Global Blocklist"
+        "alreadyExists": "Already in Global Blocklist",
+        "recentBlocked": "Recent blocked (${count})"
       },
       "tlsTricks": {
         "title": "TLS tricks",

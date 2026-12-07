@@ -207,9 +207,7 @@ class ConnectionButton extends HookConsumerWidget {
       ref.read(bottomSheetsNotifierProvider.notifier).showAddProfile();
       return;
     }
-    if (await dialogs.showExperimentalFeatureNotice()) {
-      await ref.read(connectionNotifierProvider.notifier).toggleConnection();
-    }
+    await ref.read(connectionNotifierProvider.notifier).toggleConnection();
   }
 }
 

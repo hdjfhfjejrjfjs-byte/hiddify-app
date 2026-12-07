@@ -352,7 +352,10 @@ class BlocklistNotifier extends Notifier<GlobalBlocklistState> with AppLogger {
     final secret = ref.read(ConfigOptions.clashApiSecret);
     final ok = await ref.read(clashBlockedEventsClearerProvider)(port: port, secret: secret);
     if (ok && ref.mounted) {
-      state = state.copyWith(blockedEventsTotal: 0);
+      state = state.copyWith(
+        blockedEventsTotal: 0,
+        recentBlockedEvents: const <BlockedEventRecord>[],
+      );
     }
     return ok;
   }
@@ -364,6 +367,17 @@ class BlocklistNotifier extends Notifier<GlobalBlocklistState> with AppLogger {
     final blockedTotal = payload['blockedTotal'] is int
         ? payload['blockedTotal'] as int
         : int.tryParse('${payload['blockedTotal'] ?? ''}') ?? state.blockedEventsTotal;
+
+    final parsedRecent = <BlockedEventRecord>[];
+    final rawRecent = payload['recentBlocked'];
+    if (rawRecent is List) {
+      for (final item in rawRecent) {
+        if (item is! Map) continue;
+        final map = item is Map<String, dynamic> ? item : Map<String, dynamic>.from(item);
+        final rec = BlockedEventRecord.fromJson(map);
+        if (rec != null) parsedRecent.add(rec);
+      }
+    }
 
     final hitsByKey = <String, ({int hits, int lastHitMs})>{};
     final rawEntries = payload['entries'];
@@ -392,6 +406,7 @@ class BlocklistNotifier extends Notifier<GlobalBlocklistState> with AppLogger {
       entries: List.unmodifiable(updatedEntries),
       totalHits: totalHits,
       blockedEventsTotal: blockedTotal,
+      recentBlockedEvents: rawRecent is List ? List.unmodifiable(parsedRecent) : state.recentBlockedEvents,
     );
   }
 

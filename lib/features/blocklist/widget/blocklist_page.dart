@@ -30,11 +30,25 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
   String _searchQuery = '';
   BlocklistEntryKind? _kindFilter;
   bool _refreshingStats = false;
+  bool _eventsExpanded = false;
+  bool _clearingEvents = false;
 
   @override
   void initState() {
     super.initState();
     Future<void>.microtask(_refreshStats);
+  }
+
+  Future<void> _clearBlockedEvents() async {
+    if (_clearingEvents || !mounted) return;
+    setState(() => _clearingEvents = true);
+    try {
+      await ref.read(blocklistNotifierProvider.notifier).clearBlockedEvents();
+    } finally {
+      if (mounted) {
+        setState(() => _clearingEvents = false);
+      }
+    }
   }
 
   @override
@@ -312,6 +326,20 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
 
                   const Gap(12),
 
+                  if (state.recentBlockedEvents.isNotEmpty || state.blockedEventsTotal > 0) ...[
+                    _RecentBlockedEventsCard(
+                      events: state.recentBlockedEvents,
+                      totalCount: state.blockedEventsTotal > 0
+                          ? state.blockedEventsTotal
+                          : state.recentBlockedEvents.length,
+                      expanded: _eventsExpanded,
+                      clearing: _clearingEvents,
+                      onToggleExpanded: () => setState(() => _eventsExpanded = !_eventsExpanded),
+                      onClear: _clearBlockedEvents,
+                    ),
+                    const Gap(12),
+                  ],
+
                   // Search bar
                   TextField(
                     key: const ValueKey('blocklist_search_field'),
@@ -525,7 +553,7 @@ class _BlocklistEntryTile extends ConsumerWidget {
                       decoration: entry.enabled ? null : TextDecoration.lineThrough,
                     ),
                   ),
-                  if (entry.note.isNotEmpty || entry.hits > 0) ...[
+                  if (entry.note.isNotEmpty || entry.hits > 0 || entry.lastHitMs > 0) ...[
                     const Gap(2),
                     Wrap(
                       spacing: 8,
@@ -537,6 +565,14 @@ class _BlocklistEntryTile extends ConsumerWidget {
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: semantic.danger,
                               fontWeight: FontWeight.w600,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        if (entry.lastHitMs > 0)
+                          Text(
+                            _formatBlocklistTimestamp(entry.lastHitMs),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
                               fontFeatures: const [FontFeature.tabularFigures()],
                             ),
                           ),
@@ -768,6 +804,143 @@ class _BatchImportBlocklistDialogState extends ConsumerState<_BatchImportBlockli
           child: Text(text.batchImport),
         ),
       ],
+    );
+  }
+}
+
+String _formatBlocklistTimestamp(int epochMs) {
+  final dt = DateTime.fromMillisecondsSinceEpoch(epochMs).toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(dt.hour)}:${two(dt.minute)}:${two(dt.second)}';
+}
+
+class _RecentBlockedEventsCard extends ConsumerWidget {
+  const _RecentBlockedEventsCard({
+    required this.events,
+    required this.totalCount,
+    required this.expanded,
+    required this.clearing,
+    required this.onToggleExpanded,
+    required this.onClear,
+  });
+
+  final List<BlockedEventRecord> events;
+  final int totalCount;
+  final bool expanded;
+  final bool clearing;
+  final VoidCallback onToggleExpanded;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(translationsProvider).requireValue;
+    final text = t.pages.settings.blocklist;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final semantic = AppSemanticColors.of(context);
+    final previewEvents = events.take(15).toList(growable: false);
+
+    return DecoratedBox(
+      key: const ValueKey('blocklist_recent_events_card'),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            key: const ValueKey('blocklist_recent_events_toggle'),
+            borderRadius: BorderRadius.circular(14),
+            onTap: events.isEmpty ? null : onToggleExpanded,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(Icons.history_rounded, size: 18, color: semantic.danger),
+                  const Gap(8),
+                  Expanded(
+                    child: Text(
+                      text.recentBlocked(count: totalCount),
+                      style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  TextButton.icon(
+                    key: const ValueKey('blocklist_clear_events_btn'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: clearing ? null : onClear,
+                    icon: clearing
+                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.delete_sweep_rounded, size: 16),
+                    label: Text(t.common.clear),
+                  ),
+                  if (events.isNotEmpty)
+                    Icon(
+                      expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                      size: 20,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (expanded && previewEvents.isNotEmpty) ...[
+            Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.4)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final ev in previewEvents)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Row(
+                        children: [
+                          if (ev.timestampMs > 0) ...[
+                            Text(
+                              _formatBlocklistTimestamp(ev.timestampMs),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontFamily: 'monospace',
+                                color: scheme.onSurfaceVariant,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                            const Gap(8),
+                          ],
+                          Expanded(
+                            child: Text(
+                              ev.destinationPort.isNotEmpty ? '${ev.target}:${ev.destinationPort}' : ev.target,
+                              textDirection: TextDirection.ltr,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontFamily: 'monospace',
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (ev.processName.isNotEmpty) ...[
+                            const Gap(8),
+                            Text(
+                              ev.processName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

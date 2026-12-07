@@ -12,6 +12,7 @@ import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/firewall/model/firewall_models.dart';
+import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
 import 'package:hiddify/features/home/widget/home_map_overlays.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
@@ -24,6 +25,7 @@ import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/utils/number_formatters.dart';
+import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Compact `[ ⚡ Current Node › ]` capsule shown below the connect button when idle.
@@ -278,20 +280,26 @@ class HomeQuickSettingsIconButton extends ConsumerWidget {
     final chainStatus = ref.watch(ConfigOptions.chainStatus);
     final lanSharing = ref.watch(ConfigOptions.allowConnectionFromLan);
     final killSwitchMode = ref.watch(FirewallPreferences.mode);
+    final androidLockdown =
+        PlatformUtils.isAndroid && ref.watch(firewallNotifierProvider.select((s) => s.strictLockdown));
+    final effectiveKillSwitchEnabled = PlatformUtils.isAndroid ? androidLockdown : killSwitchMode.isEnabled;
+    final effectiveKillSwitchStrict =
+        PlatformUtils.isAndroid ? androidLockdown : killSwitchMode == KillSwitchMode.strict;
     final hasBadge =
         chainStatus != ChainStatus.off ||
         serviceMode == ServiceMode.proxy ||
         lanSharing ||
-        killSwitchMode.isEnabled;
-    final badgeColor = serviceMode == ServiceMode.proxy || killSwitchMode == KillSwitchMode.strict
+        effectiveKillSwitchEnabled;
+    final badgeColor = serviceMode == ServiceMode.proxy || effectiveKillSwitchStrict
         ? semantic.danger
-        : (killSwitchMode == KillSwitchMode.soft || lanSharing)
+        : ((!PlatformUtils.isAndroid && killSwitchMode == KillSwitchMode.soft) || lanSharing)
             ? semantic.warning
             : ChainConst.warpColor;
 
     final activeHints = <String>[
       if (serviceMode == ServiceMode.proxy) serviceMode.presentShort(t),
-      if (killSwitchMode.isEnabled) '${t.pages.settings.firewall.title}: ${killSwitchMode.presentShort(t)}',
+      if (effectiveKillSwitchEnabled)
+        '${t.pages.settings.firewall.title}: ${PlatformUtils.isAndroid ? t.pages.settings.firewall.shortModes.strict : killSwitchMode.presentShort(t)}',
       if (lanSharing) t.pages.settings.inbound.lanSharing,
       if (chainStatus != ChainStatus.off) t.pages.settings.chain.title,
     ];

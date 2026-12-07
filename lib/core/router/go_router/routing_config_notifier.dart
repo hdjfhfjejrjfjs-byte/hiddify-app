@@ -221,6 +221,7 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
                     if (!isMobileBreakpoint) ...[
                       _buildRuleRoute(),
                       _buildAppListRoute(),
+                      _buildBlocklistRoute(),
                     ],
                     if (isMobileBreakpoint) ...[
                       GoRoute(
@@ -260,12 +261,7 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
                         pageBuilder: (_, state) =>
                             customTransition(TransitionType.slide, state.pageKey, const FirewallOptionsPage()),
                       ),
-                      GoRoute(
-                        name: 'blocklist',
-                        path: 'blocklist',
-                        pageBuilder: (_, state) =>
-                            customTransition(TransitionType.slide, state.pageKey, const BlocklistPage()),
-                      ),
+                      _buildBlocklistRoute(),
                       GoRoute(
                         name: 'tlsTricks',
                         path: 'tls-tricks',
@@ -379,5 +375,11 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
     name: 'appList',
     path: 'app-list',
     pageBuilder: (_, state) => customTransition(TransitionType.slide, state.pageKey, const AppListPage()),
+  );
+
+  GoRoute _buildBlocklistRoute() => GoRoute(
+    name: 'blocklist',
+    path: 'blocklist',
+    pageBuilder: (_, state) => customTransition(TransitionType.slide, state.pageKey, const BlocklistPage()),
   );
 }

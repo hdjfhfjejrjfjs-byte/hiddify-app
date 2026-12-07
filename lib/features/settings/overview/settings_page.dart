@@ -3,6 +3,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/features/firewall/widget/firewall_options_page.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
@@ -130,6 +131,21 @@ class SettingsPage extends HookConsumerWidget {
     final showResetTunnel =
         (PlatformUtils.isIOS || PlatformUtils.isMacOS) && ref.watch(hiddifyCoreServiceProvider).core.hasVpnProfile;
 
+    Future<void> confirmAndResetTunnel() async {
+      final confirmed = await ref
+          .read(dialogNotifierProvider.notifier)
+          .showConfirmation(
+            title: t.pages.settings.resetTunnel,
+            message: t.pages.settings.resetTunnel,
+            icon: Icons.autorenew_rounded,
+            positiveBtnTxt: t.common.reset,
+            isDestructive: true,
+          );
+      if (confirmed) {
+        await ref.read(resetTunnelNotifierProvider.notifier).run();
+      }
+    }
+
     Widget buildCategoryDetail(_SettingsCat cat) => switch (cat) {
       _SettingsCat.general => const GeneralPage(key: ValueKey('cat_general'), embedded: true),
       _SettingsCat.chain => const ChainOptionsPage(key: ValueKey('cat_chain'), embedded: true),
@@ -144,23 +160,21 @@ class SettingsPage extends HookConsumerWidget {
       _SettingsCat.tls => const TlsTricksPage(key: ValueKey('cat_tls'), embedded: true),
     };
 
-    Widget buildGroupedCard(List<Widget> tiles) => DecoratedBox(
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
+    Widget buildGroupedCard(List<Widget> tiles) => Material(
+      color: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.45)),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.45)),
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < tiles.length; i++) ...[
-              if (i > 0) Divider(height: 1, indent: 52, color: scheme.outlineVariant.withValues(alpha: 0.45)),
-              tiles[i],
-            ],
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < tiles.length; i++) ...[
+            if (i > 0) Divider(height: 1, indent: 52, color: scheme.outlineVariant.withValues(alpha: 0.45)),
+            tiles[i],
           ],
-        ),
+        ],
       ),
     );
 
@@ -188,9 +202,7 @@ class SettingsPage extends HookConsumerWidget {
                   fontWeight: FontWeight.w500,
                 ),
               ),
-              onTap: () async {
-                await ref.read(resetTunnelNotifierProvider.notifier).run();
-              },
+              onTap: confirmAndResetTunnel,
             ),
         ]),
         const Gap(16),
@@ -245,9 +257,7 @@ class SettingsPage extends HookConsumerWidget {
                             t.pages.settings.resetTunnel,
                             style: TextStyle(color: scheme.error),
                           ),
-                          onPressed: () async {
-                            await ref.read(resetTunnelNotifierProvider.notifier).run();
-                          },
+                          onPressed: confirmAndResetTunnel,
                         );
                       }
                       final item = categories[index];
@@ -351,9 +361,7 @@ class SettingsPage extends HookConsumerWidget {
                               clipBehavior: Clip.antiAlias,
                               child: InkWell(
                                 key: const ValueKey('settings_reset_tunnel_tile'),
-                                onTap: () async {
-                                  await ref.read(resetTunnelNotifierProvider.notifier).run();
-                                },
+                                onTap: confirmAndResetTunnel,
                                 child: SizedBox(
                                   height: 44,
                                   child: Padding(

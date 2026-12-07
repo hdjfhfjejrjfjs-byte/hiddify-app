@@ -147,7 +147,7 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
       triggerAutoSync();
     });
 
-    Future.microtask(_refreshStatusSilently);
+    Future.microtask(_initPlatformSync);
 
     return FirewallStatus(
       mode: mode,
@@ -155,6 +155,18 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
       // require OS tunnel state, which is queried asynchronously.
       strictLockdown: mode == KillSwitchMode.strict && isDesktopHost,
     );
+  }
+
+  Future<void> _initPlatformSync() async {
+    // Migrate legacy iOS "Always-on VPN" toggle into Firewall Strict mode once so Firewall is
+    // the single source of truth for NEVPNManager.isOnDemandEnabled.
+    if (PlatformUtils.isIOS &&
+        ref.read(Preferences.alwaysOnVpn) &&
+        ref.read(FirewallPreferences.mode) == KillSwitchMode.off) {
+      await setMode(KillSwitchMode.strict);
+      return;
+    }
+    await _refreshStatusSilently();
   }
 
   FirewallRepository get _repo => ref.read(firewallRepositoryProvider);
@@ -430,16 +442,31 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
       );
       if (map != null) {
         final isLockdown = map['isLockdownEnabled'] == true;
-        final vpnActive = map['vpnActive'] == true;
         return status.copyWith(
-          active: (mode.isEnabled && vpnActive) || isLockdown,
+          // On Android only system-enforced "Block connections without VPN" provides real KillSwitch.
+          active: isLockdown,
           strictLockdown: isLockdown,
         );
       }
     } catch (e) {
       loggy.debug('get_vpn_lockdown_status skipped: $e');
     }
-    return status;
+    return status.copyWith(active: false, strictLockdown: false);
+  }
+
+  /// Re-queries platform-managed KillSwitch status (e.g. after returning from Android VPN settings).
+  Future<void> refreshPlatformStatus() async {
+    await _runExclusive(() async {
+      final workingDir = _workingDirOrNull();
+      final configuredMode = ref.read(FirewallPreferences.mode);
+      final base = workingDir == null || workingDir.isEmpty
+          ? state
+          : await _repo.status(
+              workingDir: workingDir,
+              useAppleNetworkExtension: _usesAppleNetworkExtension(),
+            );
+      state = await _augmentPlatformStatus(base.copyWith(mode: configuredMode), configuredMode);
+    });
   }
 
   Future<void> _pushMobileTunnelFlags(
@@ -449,11 +476,15 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
   }) async {
     if (!PlatformUtils.isIOS && !PlatformUtils.isMacOS && !PlatformUtils.isAndroid) return;
     try {
+      final strictAlwaysOn = mode == KillSwitchMode.strict;
+      if (PlatformUtils.isIOS && ref.read(Preferences.alwaysOnVpn) != strictAlwaysOn) {
+        await ref.read(Preferences.alwaysOnVpn.notifier).update(strictAlwaysOn);
+      }
       final needsRestart = await ref.read(hiddifyCoreServiceProvider).core.setTunnelKillSwitchFlags(
         includeAllNetworks: mp.includeAllNetworks,
         excludeLocalNetworks: mp.excludeLocalNetworks,
         enforceRoutes: mp.enforceRoutes,
-        strictAlwaysOn: mode == KillSwitchMode.strict,
+        strictAlwaysOn: strictAlwaysOn,
       );
       if (needsRestart && triggerReconnectIfActive && !_connectPreparing && !_appExiting) {
         final conn = ref.read(connectionNotifierProvider).value;
@@ -720,22 +751,6 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
   Future<void> removeAllowedCidr(String entry) async {
     final next = ref.read(FirewallPreferences.allowedCidrs).where((e) => e != entry).toList();
     await ref.read(FirewallPreferences.allowedCidrs.notifier).update(next);
-  }
-
-  Future<bool> addBlockedCidr(String raw) async {
-    final trimmed = raw.trim();
-    if (!_repo.validateIpOrCidr(trimmed)) return false;
-    final current = List<String>.from(ref.read(FirewallPreferences.blockedCidrs));
-    if (!current.contains(trimmed)) {
-      current.add(trimmed);
-      await ref.read(FirewallPreferences.blockedCidrs.notifier).update(current);
-    }
-    return true;
-  }
-
-  Future<void> removeBlockedCidr(String entry) async {
-    final next = ref.read(FirewallPreferences.blockedCidrs).where((e) => e != entry).toList();
-    await ref.read(FirewallPreferences.blockedCidrs.notifier).update(next);
   }
 
   Future<bool> addAllowedDns(String raw) async {

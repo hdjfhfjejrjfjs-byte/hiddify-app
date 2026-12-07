@@ -67,6 +67,19 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
             icon: Icons.trip_origin_rounded,
             presentChoice: (value) => value.present(t),
           ),
+          ValuePreferenceWidget(
+            key: const ValueKey('inbound_mtu_tile'),
+            value: ref.watch(ConfigOptions.mtu),
+            preferences: ref.watch(ConfigOptions.mtu.notifier),
+            title: t.pages.settings.chain.warp.mtu,
+            icon: Icons.straighten_rounded,
+            inputToValue: int.tryParse,
+            digitsOnly: true,
+            validateInput: (input) {
+              final v = int.tryParse(input);
+              return v != null && v >= 576 && v <= 65535;
+            },
+          ),
           _GroupHeader(text.localProxy),
           ValuePreferenceWidget(
             value: mixedPort,
@@ -97,7 +110,6 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
             value: localAuth,
             onChanged: ref.read(ConfigOptions.localProxyAuth.notifier).update,
           ),
-          if (localAuth) const _ProxySecretTile(),
           _GroupHeader(text.lanGroup),
           const LanSharingPreferenceWidget(),
           ValuePreferenceWidget(

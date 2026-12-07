@@ -637,6 +637,15 @@ class _PinnedOptions extends ConsumerWidget {
           onChanged: ref.read(ConfigOptions.resolveDestination.notifier).update,
         ),
         divider,
+        SwitchListTile.adaptive(
+          key: const ValueKey('routing_block_quic_switch'),
+          secondary: const Icon(Icons.block_rounded),
+          title: Text(routing.blockQuic),
+          subtitle: Text(routing.blockQuicHint),
+          value: ref.watch(ConfigOptions.blockQuic),
+          onChanged: ref.read(ConfigOptions.blockQuic.notifier).update,
+        ),
+        divider,
         _MenuOption(
           title: routing.ipv6Route,
           icon: Icons.public_rounded,

@@ -726,7 +726,17 @@
           "first": "第一個代理",
           "lowestDescription": "在您選擇代理之前，使用最快的一個",
           "balanceDescription": "在您選擇代理之前，連線會分散到所有代理",
-          "firstDescription": "在您選擇代理之前，使用設定檔中的第一個"
+          "firstDescription": "在您選擇代理之前，使用設定檔中的第一個",
+          "stable": "穩定優先",
+          "spread": "均衡分流",
+          "firstAlive": "順序容災",
+          "gaming": "遊戲低抖動",
+          "streaming": "串流穩定",
+          "stableDescription": "同一站點盡量固定使用同一可用節點，減少工作階段中斷",
+          "spreadDescription": "將連線分散到多個可用節點以均衡負載",
+          "firstAliveDescription": "依序優先使用首個可用節點並在故障時自動切換",
+          "gamingDescription": "優先選擇低延遲且抖動小的節點，適合即時遊戲",
+          "streamingDescription": "優先選擇穩定、低抖動的節點以保障影音串流"
         },
         "resolveDestination": "解析目的地",
         "ipv6Route": "IPv6",
@@ -741,7 +751,9 @@
           "ipv4OnlyDescription": "應用程式只使用 IPv4。IPv6 會立即被拒絕。",
           "preferIpv4Description": "IPv4 優先。僅在確認支援 IPv6 的代理上使用 IPv6。",
           "preferIpv6Description": "IPv6 優先，僅在確認支援 IPv6 的代理上使用。"
-        }
+        },
+        "blockQuic": "攔截 QUIC",
+        "blockQuicHint": "強制將 UDP/443 (HTTP/3) 流量回落為 TCP"
       },
       "dns": {
         "title": "DNS",
@@ -756,7 +768,8 @@
           "preferIpv4": "偏好 IPv4",
           "ipv4Only": "僅 IPv4",
           "ipv6Only": "僅 IPv6"
-        }
+        },
+        "independentDnsCache": "獨立 DNS 快取"
       },
       "inbound": {
         "title": "入站",
@@ -901,7 +914,8 @@
         "errLoopback": "禁止封鎖本機迴環、未指定位址或 /0 全網段",
         "errProtectedProxy": "為防自我斷線已攔截：${target} 是目前代理節點位址",
         "errProtectedDns": "為防自我斷線已攔截：${target} 是目前設定的 DNS 伺服器",
-        "alreadyExists": "該項目已在全域黑名單中"
+        "alreadyExists": "該項目已在全域黑名單中",
+        "recentBlocked": "最近攔截 (${count})"
       },
       "tlsTricks": {
         "title": "TLS 技巧",

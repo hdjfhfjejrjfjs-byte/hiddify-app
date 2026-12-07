@@ -13,6 +13,7 @@ import 'package:hiddify/core/widget/empty_state_view.dart';
 import 'package:hiddify/features/profile/details/json_editor.dart';
 import 'package:hiddify/features/profile/details/profile_details_notifier.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
+import 'package:hiddify/features/profile/widget/profile_tile.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -127,6 +128,13 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
                                       ),
                                     ],
                                   ),
+                                ),
+                              if (data.profile case RemoteProfileEntity(:final webPageUrl, :final supportUrl)
+                                  when (webPageUrl?.isNotEmpty ?? false) || (supportUrl?.isNotEmpty ?? false))
+                                Padding(
+                                  key: const ValueKey('profile_details_provider_links'),
+                                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                                  child: ProfileLinkButtons(webPageUrl: webPageUrl, supportUrl: supportUrl),
                                 ),
                               const Divider(indent: 16, endIndent: 16),
                               if (data.profile case RemoteProfileEntity(:final options)) ...[

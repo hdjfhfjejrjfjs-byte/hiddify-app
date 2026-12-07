@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -598,23 +600,32 @@ class _LinkChipCarousel extends HookConsumerWidget {
 
     useEffect(() {
       var active = true;
-      Future<void> loop() async {
-        while (active) {
-          await Future.delayed(_holdDuration);
-          while (active && paused.value) {
-            await Future.delayed(const Duration(milliseconds: 200));
+      Timer? timer;
+
+      void scheduleNext(Duration delay) {
+        timer?.cancel();
+        if (!active) return;
+        timer = Timer(delay, () {
+          if (!active) return;
+          if (paused.value) {
+            scheduleNext(const Duration(milliseconds: 200));
+            return;
           }
-          if (!active) return;
           offset.value = const Offset(0, -1);
-          await Future.delayed(_slideDuration);
-          if (!active) return;
-          index.value = (index.value + 1) % items.length;
-          offset.value = Offset.zero;
-        }
+          timer = Timer(_slideDuration, () {
+            if (!active) return;
+            index.value = (index.value + 1) % items.length;
+            offset.value = Offset.zero;
+            scheduleNext(_holdDuration);
+          });
+        });
       }
 
-      loop();
-      return () => active = false;
+      scheduleNext(_holdDuration);
+      return () {
+        active = false;
+        timer?.cancel();
+      };
     }, [items.length]);
 
     final (url, title) = items[index.value];

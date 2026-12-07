@@ -7,7 +7,6 @@ import 'package:hiddify/core/router/dialog/widgets/chain_license_dialog.dart';
 import 'package:hiddify/core/router/dialog/widgets/confirmation_dialog.dart';
 import 'package:hiddify/core/router/dialog/widgets/custom_alert_dialog.dart';
 import 'package:hiddify/core/router/dialog/widgets/deep_search_dialog.dart';
-import 'package:hiddify/core/router/dialog/widgets/experimental_feature_notice.dart';
 import 'package:hiddify/core/router/dialog/widgets/free_profile_consent_dialog.dart';
 import 'package:hiddify/core/router/dialog/widgets/new_version_dialog.dart';
 import 'package:hiddify/core/router/dialog/widgets/no_active_profile_dialog.dart';
@@ -36,7 +35,6 @@ import 'package:hiddify/features/proxy/keep_top/keep_tags_dialog.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_top.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_top_widgets.dart';
 import 'package:hiddify/features/proxy/widget/upload_test_dialog.dart';
-import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:protobuf/protobuf.dart';
@@ -188,15 +186,6 @@ class DialogNotifier extends _$DialogNotifier {
       getTitle: (e) => e.present(t),
       onReset: ref.read(Preferences.actionAtClose.notifier).reset,
     );
-  }
-
-  Future<bool> showExperimentalFeatureNotice() async {
-    final hasExperimental = ref.read(ConfigOptions.hasExperimentalFeatures);
-    final canShowNotice = !ref.read(disableExperimentalFeatureNoticeProvider);
-    if (hasExperimental && canShowNotice) {
-      return await _show<bool?>(const ExperimentalFeatureNoticeDialog()) ?? false;
-    }
-    return true;
   }
 
   Future<void> showNoActiveProfile() async {

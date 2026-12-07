@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
@@ -10,11 +11,14 @@ import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/firewall/model/firewall_models.dart';
 import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
 import 'package:hiddify/features/firewall/widget/firewall_options_page.dart';
+import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Compact KillSwitch mode selector & settings shortcut displayed inside `QuickSettingsModal`.
 class FirewallQuickSection extends ConsumerWidget {
   const FirewallQuickSection({super.key});
+
+  static const _androidPlatformChannel = MethodChannel('com.hiddify.app/platform');
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -28,15 +32,21 @@ class FirewallQuickSection extends ConsumerWidget {
     final isAppleNeBackend =
         status.backend == FirewallBackendKind.iosNetworkExtension ||
         status.backend == FirewallBackendKind.macosNetworkExtension;
-    final (badgeColor, badgeText) = switch ((mode, status.active, status.strictLockdown)) {
-      (_, _, true) => (semantic.danger, text.statusLockdown),
-      (_, true, false) => (semantic.success, text.statusActive),
-      (KillSwitchMode.soft || KillSwitchMode.strict, false, false) => (
-        semantic.info,
-        isAppleNeBackend ? text.statusNeStandby : text.statusStandby,
-      ),
-      _ => (scheme.onSurfaceVariant, text.statusOff),
-    };
+    final isAndroidBackend =
+        status.backend == FirewallBackendKind.androidVpnLockdown || PlatformUtils.isAndroid;
+    final (badgeColor, badgeText) = isAndroidBackend
+        ? (status.strictLockdown
+            ? (semantic.success, text.statusActive)
+            : (scheme.onSurfaceVariant, text.statusOff))
+        : switch ((mode, status.active, status.strictLockdown)) {
+            (_, _, true) => (semantic.danger, text.statusLockdown),
+            (_, true, false) => (semantic.success, text.statusActive),
+            (KillSwitchMode.soft || KillSwitchMode.strict, false, false) => (
+              semantic.info,
+              isAppleNeBackend ? text.statusNeStandby : text.statusStandby,
+            ),
+            _ => (scheme.onSurfaceVariant, text.statusOff),
+          };
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
@@ -56,25 +66,27 @@ class FirewallQuickSection extends ConsumerWidget {
                 ),
               ),
               const Gap(6),
-              Container(
-                key: const ValueKey('quick_settings_firewall_status_badge'),
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                decoration: BoxDecoration(
-                  color: badgeColor.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  badgeText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontSize: 10.5,
-                    color: badgeColor,
-                    fontWeight: FontWeight.w600,
+              Flexible(
+                child: Container(
+                  key: const ValueKey('quick_settings_firewall_status_badge'),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: badgeColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    badgeText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 10.5,
+                      color: badgeColor,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
-              const Spacer(),
+              const Gap(8),
               TextButton(
                 key: const ValueKey('quick_settings_open_firewall_btn'),
                 onPressed: () {
@@ -99,7 +111,15 @@ class FirewallQuickSection extends ConsumerWidget {
             ],
           ),
           const Gap(4),
-          SegmentedButton<KillSwitchMode>(
+          if (isAndroidBackend)
+            OutlinedButton.icon(
+              key: const ValueKey('quick_settings_android_vpn_settings_btn'),
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: Text(text.openSystemVpnSettings),
+              onPressed: () => _androidPlatformChannel.invokeMethod<void>('open_vpn_settings'),
+            )
+          else
+            SegmentedButton<KillSwitchMode>(
             key: const ValueKey('quick_settings_firewall_segmented'),
             showSelectedIcon: false,
             segments: [

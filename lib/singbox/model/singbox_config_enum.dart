@@ -96,6 +96,11 @@ enum BalancerStrategy {
 enum DefaultProxy {
   lowest("lowest"),
   balance("balance"),
+  stable("stable"),
+  spread("spread"),
+  firstAlive("first-alive"),
+  gaming("gaming"),
+  streaming("streaming"),
   first("first");
 
   const DefaultProxy(this.key);
@@ -105,12 +110,22 @@ enum DefaultProxy {
   String present(TranslationsEn t) => switch (this) {
     lowest => t.pages.settings.routing.defaultProxy.lowest,
     balance => t.pages.settings.routing.defaultProxy.balance,
+    stable => t.pages.settings.routing.defaultProxy.stable,
+    spread => t.pages.settings.routing.defaultProxy.spread,
+    firstAlive => t.pages.settings.routing.defaultProxy.firstAlive,
+    gaming => t.pages.settings.routing.defaultProxy.gaming,
+    streaming => t.pages.settings.routing.defaultProxy.streaming,
     first => t.pages.settings.routing.defaultProxy.first,
   };
 
   String describe(TranslationsEn t) => switch (this) {
     lowest => t.pages.settings.routing.defaultProxy.lowestDescription,
     balance => t.pages.settings.routing.defaultProxy.balanceDescription,
+    stable => t.pages.settings.routing.defaultProxy.stableDescription,
+    spread => t.pages.settings.routing.defaultProxy.spreadDescription,
+    firstAlive => t.pages.settings.routing.defaultProxy.firstAliveDescription,
+    gaming => t.pages.settings.routing.defaultProxy.gamingDescription,
+    streaming => t.pages.settings.routing.defaultProxy.streamingDescription,
     first => t.pages.settings.routing.defaultProxy.firstDescription,
   };
 }

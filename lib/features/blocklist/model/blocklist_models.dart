@@ -228,6 +228,88 @@ class BlocklistEntry {
   int get hashCode => Object.hash(id, kind, value, enabled, note, createdAtMs, hits, lastHitMs);
 }
 
+/// Snapshot of a recent connection/DNS attempt rejected by the Global Blocklist.
+@immutable
+class BlockedEventRecord {
+  const BlockedEventRecord({
+    required this.id,
+    required this.timestampMs,
+    required this.target,
+    this.destinationIp = '',
+    this.destinationPort = '',
+    this.network = '',
+    this.processName = '',
+    this.rulePayload = '',
+    this.rejectMode = '',
+  });
+
+  final String id;
+  final int timestampMs;
+  final String target;
+  final String destinationIp;
+  final String destinationPort;
+  final String network;
+  final String processName;
+  final String rulePayload;
+  final String rejectMode;
+
+  static BlockedEventRecord? fromJson(Map<String, dynamic> json) {
+    final id = (json['id'] ?? '').toString().trim();
+    final tsRaw = json['timestampMs'] ?? json['startTimeUnixMs'] ?? 0;
+    final timestampMs = tsRaw is int ? tsRaw : int.tryParse('$tsRaw') ?? 0;
+    final meta = json['metadata'] is Map ? Map<String, dynamic>.from(json['metadata'] as Map) : const <String, dynamic>{};
+    final host = (meta['host'] ?? '').toString().trim();
+    final dstIp = (meta['destinationIP'] ?? meta['destinationIp'] ?? '').toString().trim();
+    final dstPort = (meta['destinationPort'] ?? '').toString().trim();
+    final network = (meta['network'] ?? '').toString().trim();
+    final procRaw = (meta['processPath'] ?? meta['process'] ?? '').toString().trim();
+    final procName = procRaw.isEmpty
+        ? ''
+        : procRaw.split(RegExp(r'[/\\]')).where((s) => s.isNotEmpty).lastOrNull ?? procRaw;
+    final rulePayload = (json['rulePayload'] ?? '').toString().trim();
+    final rejectMode = (json['rejectMode'] ?? '').toString().trim();
+    final target = host.isNotEmpty ? host : (dstIp.isNotEmpty ? dstIp : rulePayload);
+    if (target.isEmpty) return null;
+    return BlockedEventRecord(
+      id: id.isNotEmpty ? id : '$timestampMs:$target:$dstPort',
+      timestampMs: timestampMs,
+      target: target,
+      destinationIp: dstIp,
+      destinationPort: dstPort,
+      network: network,
+      processName: procName,
+      rulePayload: rulePayload,
+      rejectMode: rejectMode,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is BlockedEventRecord &&
+      other.id == id &&
+      other.timestampMs == timestampMs &&
+      other.target == target &&
+      other.destinationIp == destinationIp &&
+      other.destinationPort == destinationPort &&
+      other.network == network &&
+      other.processName == processName &&
+      other.rulePayload == rulePayload &&
+      other.rejectMode == rejectMode;
+
+  @override
+  int get hashCode => Object.hash(
+        id,
+        timestampMs,
+        target,
+        destinationIp,
+        destinationPort,
+        network,
+        processName,
+        rulePayload,
+        rejectMode,
+      );
+}
+
 /// Complete reactive state of the unified Global Blocklist.
 @immutable
 class GlobalBlocklistState {
@@ -236,6 +318,7 @@ class GlobalBlocklistState {
     this.entries = const <BlocklistEntry>[],
     this.totalHits = 0,
     this.blockedEventsTotal = 0,
+    this.recentBlockedEvents = const <BlockedEventRecord>[],
   });
 
   static const empty = GlobalBlocklistState();
@@ -244,6 +327,7 @@ class GlobalBlocklistState {
   final List<BlocklistEntry> entries;
   final int totalHits;
   final int blockedEventsTotal;
+  final List<BlockedEventRecord> recentBlockedEvents;
 
   int get enabledCount => entries.where((e) => e.enabled).length;
   int get enabledIpCount => entries.where((e) => e.enabled && e.kind.isIpLike).length;
@@ -337,12 +421,14 @@ class GlobalBlocklistState {
     List<BlocklistEntry>? entries,
     int? totalHits,
     int? blockedEventsTotal,
+    List<BlockedEventRecord>? recentBlockedEvents,
   }) {
     return GlobalBlocklistState(
       rejectMode: rejectMode ?? this.rejectMode,
       entries: entries ?? this.entries,
       totalHits: totalHits ?? this.totalHits,
       blockedEventsTotal: blockedEventsTotal ?? this.blockedEventsTotal,
+      recentBlockedEvents: recentBlockedEvents ?? this.recentBlockedEvents,
     );
   }
 
@@ -352,7 +438,8 @@ class GlobalBlocklistState {
       other.rejectMode == rejectMode &&
       listEquals(other.entries, entries) &&
       other.totalHits == totalHits &&
-      other.blockedEventsTotal == blockedEventsTotal;
+      other.blockedEventsTotal == blockedEventsTotal &&
+      listEquals(other.recentBlockedEvents, recentBlockedEvents);
 
   @override
   int get hashCode => Object.hash(
@@ -360,6 +447,7 @@ class GlobalBlocklistState {
         Object.hashAll(entries),
         totalHits,
         blockedEventsTotal,
+        Object.hashAll(recentBlockedEvents),
       );
 }
 

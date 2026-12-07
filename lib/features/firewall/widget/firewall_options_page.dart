@@ -219,16 +219,20 @@ class FirewallOptionsPage extends ConsumerWidget {
             status.backend == FirewallBackendKind.linuxNftables ||
             status.backend == FirewallBackendKind.linuxIptables);
 
-    final (statusColor, statusIcon, statusHeadline) = switch ((mode, status.active, status.strictLockdown)) {
-      (_, _, true) => (semantic.danger, Icons.lock_rounded, text.statusLockdown),
-      (_, true, false) => (semantic.success, Icons.verified_user_rounded, text.statusActive),
-      (KillSwitchMode.soft || KillSwitchMode.strict, false, false) => (
-        semantic.info,
-        Icons.shield_outlined,
-        isAppleNeBackend ? text.statusNeStandby : text.statusStandby,
-      ),
-      _ => (scheme.onSurfaceVariant, Icons.shield_outlined, text.statusOff),
-    };
+    final (statusColor, statusIcon, statusHeadline) = isAndroidBackend
+        ? (status.strictLockdown
+            ? (semantic.success, Icons.verified_user_rounded, text.statusLockdown)
+            : (scheme.onSurfaceVariant, Icons.shield_outlined, text.statusOff))
+        : switch ((mode, status.active, status.strictLockdown)) {
+            (_, _, true) => (semantic.danger, Icons.lock_rounded, text.statusLockdown),
+            (_, true, false) => (semantic.success, Icons.verified_user_rounded, text.statusActive),
+            (KillSwitchMode.soft || KillSwitchMode.strict, false, false) => (
+              semantic.info,
+              Icons.shield_outlined,
+              isAppleNeBackend ? text.statusNeStandby : text.statusStandby,
+            ),
+            _ => (scheme.onSurfaceVariant, Icons.shield_outlined, text.statusOff),
+          };
 
     final list = ListView(
       key: const ValueKey('firewall_options_list'),
@@ -294,10 +298,11 @@ class FirewallOptionsPage extends ConsumerWidget {
                       style: theme.textTheme.bodySmall?.copyWith(color: semantic.info),
                     ),
                   ],
-                  if (isAndroidBackend && mode == KillSwitchMode.strict && !status.strictLockdown) ...[
+                  if (isAndroidBackend && !status.strictLockdown) ...[
                     const Gap(6),
                     Text(
                       text.statusAndroidLockdownHint,
+                      key: const ValueKey('firewall_android_lockdown_hint'),
                       style: theme.textTheme.bodySmall?.copyWith(color: semantic.info),
                     ),
                   ],
@@ -353,13 +358,14 @@ class FirewallOptionsPage extends ConsumerWidget {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      OutlinedButton.icon(
-                        key: const ValueKey('firewall_inspect_rules_btn'),
-                        icon: const Icon(Icons.code_rounded, size: 16),
-                        label: Text(text.inspectRules),
-                        onPressed: () => _showRulePreviewSheet(context, ref, t),
-                      ),
-                      if (mode.isEnabled || status.active || status.installedInKernel)
+                      if (!isAndroidBackend)
+                        OutlinedButton.icon(
+                          key: const ValueKey('firewall_inspect_rules_btn'),
+                          icon: const Icon(Icons.code_rounded, size: 16),
+                          label: Text(text.inspectRules),
+                          onPressed: () => _showRulePreviewSheet(context, ref, t),
+                        ),
+                      if (!isAndroidBackend && (mode.isEnabled || status.active || status.installedInKernel))
                         OutlinedButton.icon(
                           key: const ValueKey('firewall_emergency_reset_btn'),
                           style: OutlinedButton.styleFrom(foregroundColor: scheme.error),
@@ -374,13 +380,20 @@ class FirewallOptionsPage extends ConsumerWidget {
                             }
                           },
                         ),
-                      if (PlatformUtils.isAndroid)
-                        OutlinedButton.icon(
+                      if (isAndroidBackend) ...[
+                        FilledButton.tonalIcon(
                           key: const ValueKey('firewall_android_vpn_settings_btn'),
                           icon: const Icon(Icons.open_in_new_rounded, size: 16),
                           label: Text(text.openSystemVpnSettings),
                           onPressed: () => _platformChannel.invokeMethod<void>('open_vpn_settings'),
                         ),
+                        OutlinedButton.icon(
+                          key: const ValueKey('firewall_android_refresh_btn'),
+                          icon: const Icon(Icons.refresh_rounded, size: 16),
+                          label: Text(t.pages.home.map.live.refreshNow),
+                          onPressed: () => ref.read(firewallNotifierProvider.notifier).refreshPlatformStatus(),
+                        ),
+                      ],
                     ],
                   ),
                 ],
@@ -389,53 +402,56 @@ class FirewallOptionsPage extends ConsumerWidget {
           ),
         ),
 
-        // 2. KillSwitch Operating Mode
-        SectionHeader(text.modeSection),
-        for (final candidate in KillSwitchMode.values)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Material(
-              color: mode == candidate
-                  ? scheme.secondaryContainer.withValues(alpha: 0.72)
-                  : scheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(14),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                key: ValueKey('firewall_mode_card_${candidate.key}'),
-                onTap: () => _selectMode(context, ref, candidate, t),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        mode == candidate ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                        size: 20,
-                        color: mode == candidate ? scheme.primary : scheme.onSurfaceVariant,
-                      ),
-                      const Gap(12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              candidate.presentTitle(t),
-                              style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
-                            ),
-                            const Gap(2),
-                            Text(
-                              candidate.presentDescription(t),
-                              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                            ),
-                          ],
+        // 2. KillSwitch Operating Mode (Desktop host firewall & Apple NetworkExtension only;
+        // Android enforces VPN lockdown exclusively via OS system VPN settings)
+        if (!isAndroidBackend) ...[
+          SectionHeader(text.modeSection),
+          for (final candidate in KillSwitchMode.values)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Material(
+                color: mode == candidate
+                    ? scheme.secondaryContainer.withValues(alpha: 0.72)
+                    : scheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(14),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: ValueKey('firewall_mode_card_${candidate.key}'),
+                  onTap: () => _selectMode(context, ref, candidate, t),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          mode == candidate ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                          size: 20,
+                          color: mode == candidate ? scheme.primary : scheme.onSurfaceVariant,
                         ),
-                      ),
-                    ],
+                        const Gap(12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                candidate.presentTitle(t),
+                                style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                              const Gap(2),
+                              Text(
+                                candidate.presentDescription(t),
+                                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
+        ],
 
         // 3. Leak Protection Toggles
         if (!isAndroidBackend) ...[

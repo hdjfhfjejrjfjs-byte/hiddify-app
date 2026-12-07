@@ -2,20 +2,15 @@ import 'dart:io';
 
 import 'package:dartx/dartx.dart';
 import 'package:flutter/material.dart';
-import 'package:hiddify/core/directories/directories_provider.dart';
 import 'package:hiddify/core/haptic/haptic_service.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
-import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/features/auto_start/notifier/auto_start_notifier.dart';
 import 'package:hiddify/features/common/general_pref_tiles.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
-import 'package:hiddify/features/settings/notifier/reset_tunnel/reset_tunnel_notifier.dart';
 import 'package:hiddify/features/settings/widget/preference_tile.dart';
-import 'package:hiddify/hiddifycore/core_interface/core_interface_mobile.dart';
-import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -120,16 +115,6 @@ class GeneralPage extends HookConsumerWidget {
               onChanged: ref.read(hapticServiceProvider.notifier).updatePreference,
             ),
           ],
-          if (PlatformUtils.isIOS)
-            SwitchListTile.adaptive(
-              title: Text(t.pages.settings.general.alwaysOnVpn),
-              secondary: const Icon(Icons.vpn_lock_rounded),
-              value: ref.watch(Preferences.alwaysOnVpn),
-              onChanged: (value) async {
-                await ref.read(Preferences.alwaysOnVpn.notifier).update(value);
-                await CoreInterfaceMobile.methodChannel.invokeMethod("set_always_on", value);
-              },
-            ),
           if (PlatformUtils.isDesktop) ...[
             const ClosingPrefTile(),
             SwitchListTile.adaptive(
@@ -214,6 +199,7 @@ class GeneralPage extends HookConsumerWidget {
             validateInput: isPort,
             digitsOnly: true,
             inputToValue: int.tryParse,
+            trailing: SwitchPreferenceWidget(preference: ConfigOptions.enableClashApi),
           ),
           if (Platform.isMacOS || Platform.isIOS || Platform.isWindows)
             SwitchListTile.adaptive(
@@ -222,32 +208,6 @@ class GeneralPage extends HookConsumerWidget {
               secondary: const Icon(Icons.verified_user_rounded),
               value: ref.watch(ConfigOptions.useSystemTlsEngine),
               onChanged: ref.read(ConfigOptions.useSystemTlsEngine.notifier).update,
-            ),
-          if ((!embedded || Breakpoint(context).isMobile()) &&
-              (PlatformUtils.isIOS || PlatformUtils.isMacOS) &&
-              ref.watch(appDirectoriesProvider).hasValue &&
-              ref.watch(hiddifyCoreServiceProvider).core.hasVpnProfile)
-            ListTile(
-              key: const ValueKey('settings_reset_tunnel_tile'),
-              leading: Icon(Icons.autorenew_rounded, color: Theme.of(context).colorScheme.error),
-              title: Text(
-                t.pages.settings.resetTunnel,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-              onTap: () async {
-                final confirmed = await ref
-                    .read(dialogNotifierProvider.notifier)
-                    .showConfirmation(
-                      title: t.pages.settings.resetTunnel,
-                      message: t.pages.settings.resetTunnel,
-                      icon: Icons.autorenew_rounded,
-                      positiveBtnTxt: t.common.reset,
-                      isDestructive: true,
-                    );
-                if (confirmed) {
-                  await ref.read(resetTunnelNotifierProvider.notifier).run();
-                }
-              },
             ),
         ],
       );

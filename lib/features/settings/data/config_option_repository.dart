@@ -256,13 +256,9 @@ abstract class ConfigOptions {
 
   static final independentDnsCache = PreferencesNotifier.create<bool, bool>("independent-dns-cache", true);
 
-  static final enableTlsFragment = PreferencesNotifier.create<bool, bool>("enable-tls-fragment", false);
+  static final blockQuic = PreferencesNotifier.create<bool, bool>("block-quic", false);
 
-  static final fragmentPackets = PreferencesNotifier.create<String, String>(
-    "fragment-packets",
-    "tlshello",
-    possibleValues: ["tlshello", "1-1", "1-2", "1-3", "1-4", "1-5"],
-  );
+  static final enableTlsFragment = PreferencesNotifier.create<bool, bool>("enable-tls-fragment", false);
 
   static final tlsFragmentSize = PreferencesNotifier.create<OptionalRange, String>(
     "tls-fragment-size",
@@ -279,32 +275,6 @@ abstract class ConfigOptions {
   );
 
   static final enableTlsMixedSniCase = PreferencesNotifier.create<bool, bool>("enable-tls-mixed-sni-case", false);
-
-  static final enableTlsPadding = PreferencesNotifier.create<bool, bool>("enable-tls-padding", false);
-
-  static final tlsPaddingSize = PreferencesNotifier.create<OptionalRange, String>(
-    "tls-padding-size",
-    const OptionalRange(min: 1, max: 1500),
-    mapFrom: OptionalRange.parse,
-    mapTo: const OptionalRangeJsonConverter().toJson,
-  );
-
-  static final enableMux = PreferencesNotifier.create<bool, bool>("enable-mux", false);
-
-  static final muxPadding = PreferencesNotifier.create<bool, bool>("mux-padding", false);
-
-  static final muxMaxStreams = PreferencesNotifier.create<int, int>(
-    "mux-max-streams",
-    8,
-    validator: (value) => value > 0,
-  );
-
-  static final muxProtocol = PreferencesNotifier.create<MuxProtocol, String>(
-    "mux-protocol",
-    MuxProtocol.h2mux,
-    mapFrom: MuxProtocol.values.byName,
-    mapTo: (value) => value.name,
-  );
 
   static final chainStatus = PreferencesNotifier.create<ChainStatus, String>(
     "chain-status",
@@ -477,18 +447,6 @@ abstract class ConfigOptions {
     noiseDelay: unblockerWarpNoiseDelay,
   );
 
-  static final hasExperimentalFeatures = Provider.autoDispose<bool>((ref) {
-    // final mode = ref.watch(serviceMode);
-    // if (PlatformUtils.isDesktop && mode == ServiceMode.tun) {
-    //   return true;
-    // }
-    // if (ref.watch(enableTlsFragment) || ref.watch(enableTlsMixedSniCase) || ref.watch(enableTlsPadding) || ref.watch(enableMux) || ref.watch(enableWarp) || ref.watch(bypassLan) || ref.watch(allowConnectionFromLan)) {
-    //   return true;
-    // }
-
-    return false;
-  });
-
   /// preferences to exclude from share and export
   static final privatePreferencesKeys = {
     "extra-security.warp.license-key",
@@ -527,6 +485,7 @@ abstract class ConfigOptions {
     "upload-test-size": uploadTestSize,
     "upload-test-limit": uploadTestLimit,
     "speed-test-direction": speedTestDirection,
+    "enable-clash-api": enableClashApi,
     "clash-api-port": clashApiPort,
     // "bypass-lan": bypassLan,
     "allow-connection-from-lan": allowConnectionFromLan,
@@ -534,22 +493,14 @@ abstract class ConfigOptions {
     "lan-sharing-port": lanSharingPort,
     "local-proxy-auth": localProxyAuth,
     "local-proxy-in-vpn": localProxyInVpn,
-    // "enable-dns-routing": enableDnsRouting,
-
-    // mux
-    // "mux.enable": enableMux,
-    // "mux.padding": muxPadding,
-    // "mux.max-streams": muxMaxStreams,
-    // "mux.protocol": muxProtocol,
+    "independent-dns-cache": independentDnsCache,
+    "block-quic": blockQuic,
 
     // tls-tricks
     "tls-tricks.enable-fragment": enableTlsFragment,
-    "tls-tricks.fragment-packets": fragmentPackets,
     "tls-tricks.fragment-size": tlsFragmentSize,
     "tls-tricks.fragment-sleep": tlsFragmentSleep,
     "tls-tricks.mixed-sni-case": enableTlsMixedSniCase,
-    "tls-tricks.enable-padding": enableTlsPadding,
-    "tls-tricks.padding-size": tlsPaddingSize,
 
     // EXTRA-SECURITY
     // warp
@@ -679,19 +630,14 @@ abstract class ConfigOptions {
       enableFakeDns: ref.watch(enableFakeDns),
       // enableDnsRouting: ref.watch(enableDnsRouting),
       independentDnsCache: ref.watch(independentDnsCache),
-      // mux: SingboxMuxOption(
-      //   enable: ref.watch(enableMux),
-      //   padding: ref.watch(muxPadding),
-      //   maxStreams: ref.watch(muxMaxStreams),
-      //   protocol: ref.watch(muxProtocol),
-      // ),
+      blockQuic: ref.watch(blockQuic),
       tlsTricks: SingboxTlsTricks(
         enableFragment: ref.watch(enableTlsFragment),
         fragmentSize: ref.watch(tlsFragmentSize),
         fragmentSleep: ref.watch(tlsFragmentSleep),
         mixedSniCase: ref.watch(enableTlsMixedSniCase),
-        enablePadding: ref.watch(enableTlsPadding),
-        paddingSize: ref.watch(tlsPaddingSize),
+        enablePadding: false,
+        paddingSize: const OptionalRange(min: 1, max: 1500),
       ),
       chainStatus: ref.watch(chainStatus),
       extraSecurity: SingboxExtraSecurityOption(
