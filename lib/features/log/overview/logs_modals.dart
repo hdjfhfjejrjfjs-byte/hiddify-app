@@ -244,18 +244,19 @@ Future<bool> saveFileAs(
     return UriUtils.tryShareOrLaunchFile(Uri.parse(file.path));
   }
 
-  // saveFile only asks where to put it. On desktop it writes nothing and
-  // ignores `bytes` — on macOS it throws when they are passed — so copying the
-  // file over is ours to do. Reporting success without it was a lie.
-  final saveTo = await FilePicker.platform.saveFile(fileName: file.uri.pathSegments.last);
-  if (saveTo == null) return false;
-
+  // Since file_picker 12 saveFile writes the bytes itself, on desktop too, and a cancelled dialog
+  // gives null.
   try {
-    await file.copy(saveTo);
+    final bytes = await file.readAsBytes();
+    final saved = await FilePicker.platform.saveFile(fileName: file.uri.pathSegments.last, bytes: bytes);
+    if (saved == null) return false;
+    if (PlatformUtils.isDesktop) {
+      await File(saved).writeAsBytes(bytes);
+    }
     notifications.showSuccessToast(t.pages.logs.fileSaved);
     return true;
   } catch (e, stack) {
-    _log.error('saving logs to $saveTo failed', e, stack);
+    _log.error('saving logs failed', e, stack);
     notifications.showErrorToast(t.pages.logs.fileSaveFailed);
     return false;
   }

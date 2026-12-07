@@ -66,10 +66,20 @@ class DiagnosticsExporter {
     final extraFiles = Map<String, List<int>>.of(assembled.extraFiles);
     final genericFiles = Map<String, List<int>>.of(assembled.genericFiles);
 
-    if (!core.isSingleChannel()) {
-      // the background core may run in a root 0700 directory or system extension sandbox: ask inline
-      final options = CallOptions(timeout: const Duration(seconds: 5));
-      try {
+    // the background core may not run at all: a few seconds, then go on without it
+    try {
+      final content = await core.backgroundDiagnostics(
+        // in the clear: it goes inside this report's sensitive part, which is encrypted itself
+        ExportDiagnosticsRequest(inline: true, unencrypted: true),
+      );
+      if (content != null) {
+        if (content.length <= assembled.remainingBgZipBudget) {
+          extraFiles['background-core.zip'] = content;
+        } else {
+          _log.info('the background core zip is too large to include: ${content.length} bytes');
+        }
+      } else if (!core.isSingleChannel()) {
+        final options = CallOptions(timeout: const Duration(seconds: 5));
         final response = await core.bgClient.exportDiagnostics(
           ExportDiagnosticsRequest(inline: true, unencrypted: true),
           options: options,
@@ -79,9 +89,9 @@ class DiagnosticsExporter {
         } else {
           _log.info('the background core zip is too large to include: ${response.content.length} bytes');
         }
-      } catch (e) {
-        _log.info('no diagnostics from the background core: $e');
       }
+    } catch (e) {
+      _log.info('no diagnostics from the background core: $e');
     }
 
     String? version;

@@ -12,7 +12,10 @@ import 'package:hiddify/features/about/widget/about_page.dart';
 import 'package:hiddify/features/app_based_routing/overview/app_list_page.dart';
 import 'package:hiddify/features/firewall/widget/firewall_options_page.dart';
 import 'package:hiddify/features/home/widget/home_page.dart';
+import 'package:hiddify/features/home_widget/home_widget_links.dart';
 import 'package:hiddify/features/intro/widget/intro_page.dart';
+import 'package:hiddify/features/kill_switch/widget/kill_switch_page.dart';
+import 'package:hiddify/features/leak_test/widget/leak_test_page.dart';
 import 'package:hiddify/features/log/overview/logs_page.dart';
 import 'package:hiddify/features/profile/details/profile_details_page.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
@@ -109,6 +112,9 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
             );
           }
           return '/home';
+        } else if (url != null && isHomeWidgetLink(Uri.parse(url))) {
+          // A tap on a home screen widget
+          return homeWidgetLinkLocation(ref, Uri.parse(url));
         } else if (url != null && Uri.parse(url).host == 'import') {
           // Auto import profile from url
           WidgetsBinding.instance.addPostFrameCallback(
@@ -158,6 +164,12 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
                         pageBuilder: (_, state) =>
                             customTransition(TransitionType.fade, state.pageKey, const ProxiesOverviewPage()),
                       ),
+                    GoRoute(
+                      name: 'leakTest',
+                      path: 'leak-test',
+                      pageBuilder: (_, state) =>
+                          customTransition(TransitionType.slide, state.pageKey, const LeakTestPage()),
+                    ),
                     if (isMobileBreakpoint)
                       GoRoute(
                         name: 'profileDetails',
@@ -221,6 +233,12 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
                       _buildRuleRoute(),
                       _buildAppListRoute(),
                     ],
+                    GoRoute(
+                      name: 'killSwitchOptions',
+                      path: 'kill-switch',
+                      pageBuilder: (_, state) =>
+                          customTransition(TransitionType.slide, state.pageKey, const KillSwitchPage()),
+                    ),
                     if (isMobileBreakpoint) ...[
                       GoRoute(
                         name: 'general',

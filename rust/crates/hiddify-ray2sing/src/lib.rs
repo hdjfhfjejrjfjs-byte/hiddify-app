@@ -105,6 +105,8 @@ fn parse_outbound_link(config: &str) -> Result<Option<Value>, String> {
         Some(protocols::tuic_singbox(config)?)
     } else if config.starts_with("juicity://") {
         Some(protocols::juicity_singbox(config)?)
+    } else if config.starts_with("sq://") || config.starts_with("shadowquic://") {
+        Some(protocols::shadowquic_singbox(config)?)
     } else if config.starts_with("hysteria://") {
         Some(protocols::hysteria_singbox(config)?)
     } else if config.starts_with("hysteria2://") || config.starts_with("hy2://") {

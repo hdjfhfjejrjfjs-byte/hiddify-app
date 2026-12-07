@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartx/dartx_io.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -212,18 +211,10 @@ class RulesNotifier extends _$RulesNotifier with AppLogger {
     final t = ref.read(translationsProvider).requireValue;
     try {
       final bytes = utf8.encode(RouteRule(rules: state).writeToJson());
-      final outputFile = await FilePicker.platform.saveFile(
-        fileName: 'route_rules.json',
-        type: FileType.custom,
-        allowedExtensions: ['json'],
-        bytes: bytes,
-      );
+      final outputFile = await FilePicker.platform.saveFile(fileName: 'route_rules.json', bytes: bytes);
       if (outputFile == null) return false;
-      if (PlatformUtils.isDesktop) {
-        final file = File(outputFile);
-        if (file.extension != '.json') return false;
-        if (!await file.exists()) await file.parent.create(recursive: true);
-        await file.writeAsBytes(bytes);
+      if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
+        await File(outputFile).writeAsBytes(bytes);
       }
       ref.read(inAppNotificationControllerProvider).showSuccessToast(t.common.msg.export.file.success);
       return true;
@@ -238,11 +229,13 @@ class RulesNotifier extends _$RulesNotifier with AppLogger {
   Future<bool> importRulesFromJsonFile() async {
     final t = ref.read(translationsProvider).requireValue;
     try {
-      final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json']);
-      if (result == null) return false;
-      final file = File(result.files.single.path!);
-      if (!await file.exists()) return false;
-      final bytes = await file.readAsBytes();
+      final picked = (await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+        withData: true,
+      ))?.files.singleOrNull;
+      if (picked == null) return false;
+      final bytes = picked.bytes ?? await File(picked.path!).readAsBytes();
       final routeRules = RouteRule.fromJson(utf8.decode(bytes));
       state = _withBuiltins(routeRules.rules);
       await _updateFile();

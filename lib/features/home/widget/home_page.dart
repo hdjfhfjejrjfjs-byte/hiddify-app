@@ -1,6 +1,7 @@
 import 'package:dartx/dartx.dart';
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
@@ -35,7 +36,7 @@ class HomePage extends HookConsumerWidget {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Assets.images.logo.svg(height: 24),
+            Assets.images.logo.svg(height: 24, width: 24),
             const Gap(8),
             Flexible(
               child: Text.rich(
@@ -55,6 +56,11 @@ class HomePage extends HookConsumerWidget {
         actions: [
           const HomeTopBarConnectedAction(),
           const Gap(4),
+          IconButton(
+            tooltip: t.pages.leakTest.title,
+            icon: const Icon(Icons.policy_rounded),
+            onPressed: () => context.goNamed('leakTest'),
+          ),
           const HomeQuickSettingsIconButton(),
           Semantics(
             key: const ValueKey("profile_add_button"),
@@ -121,6 +127,34 @@ class HomePage extends HookConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The logo, the app's name and its version, at the top of the home page.
+class HomeTitle extends ConsumerWidget {
+  const HomeTitle({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(translationsProvider).requireValue;
+    return Row(
+      children: [
+        // Both sides: the SVG is decoded after the first frame, and until then flutter_svg lays
+        // out an empty box of the given size. With the height alone that box had no width,
+        // so the title moved right when the logo arrived (#2789).
+        Assets.images.logo.svg(width: 24, height: 24),
+        const Gap(8),
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: t.common.appTitle),
+              const TextSpan(text: " "),
+              const WidgetSpan(child: AppVersionLabel(), alignment: PlaceholderAlignment.middle),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

@@ -1,7 +1,7 @@
 name: hiddify
 description: Cross Platform Multi Protocol Proxy Frontend.
 publish_to: "none"
-version: 5.9.15+50915
+version: 6.0.0+60000
 
 environment:
   sdk: ^3.10.4
@@ -34,6 +34,8 @@ dependencies:
   drift: ^2.35.3
   drift_flutter: ^0.3.1
   shared_preferences: ^2.5.2
+  shared_preferences_platform_interface: ^2.4.1
+  crypto: ^3.0.6
   ffi: ^2.1.2
   path_provider: ^2.1.1
   mobile_scanner: ^7.2.0
@@ -103,6 +105,8 @@ dev_dependencies:
   # google_protobuf: ^3.20.1;
   # the tests build the HTTP/2 errors grpc reports; the version is the override below
   http2: any
+  # the update digest test fakes the downloads folder
+  path_provider_platform_interface: any
 
 # grpc still allows only http2 2.x, but http2 3.1.0 fixes a cancelled call
 # taking down the whole connection (dart-lang/http#1799). Remove this once
@@ -136,6 +140,10 @@ flutter:
     - assets/images/connect_norouz.PNG
     - assets/images/disconnect_norouz.PNG
     - assets/map/world_50m.bin
+    - assets/images/source/ic_launcher_border.png
+    # the config editor's schema and field docs (make config-editor-assets)
+    - assets/config_editor/config_schema.json
+    - assets/config_editor/config_field_docs.json
 
   fonts:
     - family: Shabnam

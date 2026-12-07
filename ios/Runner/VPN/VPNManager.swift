@@ -110,8 +110,31 @@ class VPNManager: ObservableObject {
             }
         }
         applyOnDemand(VPNConfig.shared.alwaysOn)
+
+        do {
+            try await manager.saveToPreferences()
+            try await manager.loadFromPreferences()
+        } catch {
+            print(error.localizedDescription)
+        }
+        applyOnDemand(VPNConfig.shared.alwaysOn)
         try await manager.saveToPreferences()
         try await manager.loadFromPreferences()
+    }
+    private func applyKillSwitch(on: Bool, allowLan: Bool) {
+        guard let proto = manager.protocolConfiguration else { return }
+        proto.includeAllNetworks = on
+        proto.excludeLocalNetworks = on && allowLan
+    }
+
+    func setKillSwitch(on: Bool, allowLan: Bool) async {
+        guard loaded else { return }
+        applyKillSwitch(on: on, allowLan: allowLan)
+        do {
+            try await manager.saveToPreferences()
+        } catch {
+            print(error.localizedDescription)
+        }
     }
 
     /// Always-on is iOS On-Demand with a rule that connects on any network. It is turned on

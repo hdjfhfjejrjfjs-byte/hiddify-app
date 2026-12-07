@@ -27,7 +27,10 @@ import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/connection/widget/connection_wrapper.dart';
 import 'package:hiddify/features/crash_report/notifier/crash_report_notifier.dart';
 import 'package:hiddify/features/crash_report/notifier/trace_session_notifier.dart';
+import 'package:hiddify/features/home_widget/home_widget_sync.dart';
+import 'package:hiddify/features/kill_switch/data/kill_switch_firewall.dart';
 import 'package:hiddify/features/profile/notifier/profiles_update_notifier.dart';
+import 'package:hiddify/features/profile/overview/profiles_update_dialog.dart';
 import 'package:hiddify/features/shortcut/shortcut_wrapper.dart';
 import 'package:hiddify/features/system_tray/notifier/system_tray_notifier.dart';
 import 'package:hiddify/features/window/widget/window_wrapper.dart';
@@ -79,6 +82,9 @@ class App extends HookConsumerWidget with PresLogger {
     ref.listen(traceSessionProvider, (_, _) {});
     if (PlatformUtils.isAndroid) ref.listen(appBasedRoutingProvider, (_, _) {});
     if (PlatformUtils.isDesktop) ref.listen(systemTrayNotifierProvider, (_, _) {});
+    // a kill switch firewall rule left after a crash goes once the user has turned it off
+    if (PlatformUtils.isDesktop) ref.listen(killSwitchFirewallReconcilerProvider, (_, _) {});
+    if (PlatformUtils.isAndroid || PlatformUtils.isIOS) ref.listen(homeWidgetSyncProvider, (_, _) {});
 
     // a crash in the previous run is offered for sending once the first frame is up
     useEffect(() {
@@ -179,14 +185,22 @@ class App extends HookConsumerWidget with PresLogger {
                   title: Constants.appName,
                   builder: (context, child) {
                     final theme = Theme.of(context);
-                    final content = SnackBarHost(
-                      child: upgrader == null
-                          ? child ?? const SizedBox()
-                          : UpgradeAlert(
-                              upgrader: upgrader,
-                              navigatorKey: router.routerDelegate.navigatorKey,
-                              child: child ?? const SizedBox(),
-                            ),
+                    final page = child ?? const SizedBox();
+                    final content = Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        SnackBarHost(
+                          child: upgrader == null
+                              ? page
+                              : UpgradeAlert(
+                                  upgrader: upgrader,
+                                  navigatorKey: router.routerDelegate.navigatorKey,
+                                  child: page,
+                                ),
+                        ),
+                        // a manual "update all" sent to the background, above every page
+                        const ProfilesUpdatePill(),
+                      ],
                     );
                     if (kDebugMode && _debugAccessibility) {
                       return AccessibilityTools(checkFontOverflows: true, child: content);

@@ -10,13 +10,17 @@ import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/core/model/trusted_links.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/widget/adaptive_icon.dart';
 import 'package:hiddify/core/widget/adaptive_menu.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
+import 'package:hiddify/features/profile/model/profile_protection.dart';
 import 'package:hiddify/features/profile/notifier/profile_notifier.dart';
 import 'package:hiddify/features/profile/overview/profiles_notifier.dart';
+import 'package:hiddify/features/profile/protection/unlock_profile.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_top.dart';
+import 'package:hiddify/features/proxy/widget/server_upgrade.dart';
 import 'package:hiddify/gen/fonts.gen.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -183,12 +187,16 @@ class ProfileTile extends HookConsumerWidget {
         ? Icon(Icons.push_pin_rounded, size: 16, color: theme.colorScheme.onSurfaceVariant)
         : null;
 
-    if (trailing == null) return nameText;
+    // a server the active profile uses needs an upgrade before a compatibility path it takes is
+    // removed; nothing shows otherwise
+    final Widget? upgrade = profile.active ? const ProfileServerUpgradeIcon() : null;
+    if (trailing == null && upgrade == null) return nameText;
 
     final row = Row(
       children: [
         Expanded(child: nameText),
-        Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: trailing),
+        ?upgrade,
+        if (trailing != null) Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: trailing),
       ],
     );
     if (!isMain) return row;
@@ -366,6 +374,7 @@ class ProfileActionsMenu extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
+    final lock = ref.watch(profileLockProvider(profile)).value ?? ProfileLock.open;
 
     final menuItems = [
       AdaptiveMenuItem(
@@ -388,17 +397,25 @@ class ProfileActionsMenu extends HookConsumerWidget {
         title: t.common.share,
         leadingIcon: Icon(AdaptiveIcon(context).share),
         onTap: () async {
+          final dialogs = ref.read(dialogNotifierProvider.notifier);
+          if (lock.isProtected) {
+            // an encrypted profile is shared only as the encrypted text it came as
+            final encrypted = switch (profile) {
+              RemoteProfileEntity(:final url) => url,
+              _ => await ref.read(profilesNotifierProvider.notifier).rawConfig(profile),
+            };
+            await dialogs.showShareProfile(name: profile.name, loadConfig: () async => '', encryptedText: encrypted);
+            return;
+          }
           final link = switch (profile) {
             RemoteProfileEntity(:final url, :final name) => LinkParser.generateSubShareLink(url, name),
             _ => '',
           };
-          await ref
-              .read(dialogNotifierProvider.notifier)
-              .showShareProfile(
-                name: profile.name,
-                link: link.isEmpty ? null : link,
-                loadConfig: () => ref.read(profilesNotifierProvider.notifier).generateConfig(profile),
-              );
+          await dialogs.showShareProfile(
+            name: profile.name,
+            link: link.isEmpty ? null : link,
+            loadConfig: () => ref.read(profilesNotifierProvider.notifier).generateConfig(profile),
+          );
         },
       ),
       AdaptiveMenuItem(
@@ -411,6 +428,21 @@ class ProfileActionsMenu extends HookConsumerWidget {
           context.goNamed('profileDetails', pathParameters: {'id': profile.id});
         },
       ),
+      if (lock.canEdit)
+        AdaptiveMenuItem(
+          leadingIcon: const Icon(Icons.edit_rounded),
+          title: t.common.edit,
+          onTap: () {
+            if (Breakpoint(context).isMobile()) context.pop();
+            context.goNamed('profileDetails', pathParameters: {'id': profile.id});
+          },
+        ),
+      if (lock.content != ProfileProtection.none)
+        AdaptiveMenuItem(
+          leadingIcon: const Icon(Icons.lock_open_rounded),
+          title: t.pages.profiles.protection.unlock,
+          onTap: () => unlockProfile(ref, profile),
+        ),
       AdaptiveMenuItem(
         leadingIcon: const Icon(Icons.delete_outline_rounded),
         title: t.common.delete,

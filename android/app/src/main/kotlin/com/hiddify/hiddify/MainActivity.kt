@@ -18,6 +18,7 @@ import com.hiddify.hiddify.bg.ServiceNotification
 import com.hiddify.hiddify.constant.Alert
 import com.hiddify.hiddify.constant.ServiceMode
 import com.hiddify.hiddify.constant.Status
+import com.hiddify.hiddify.widget.HomeWidgetHandler
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import kotlinx.coroutines.CompletableDeferred
@@ -59,6 +60,7 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
         flutterEngine.plugins.add(PlatformSettingsHandler())
         flutterEngine.plugins.add(EventHandler())
         flutterEngine.plugins.add(LogHandler())
+        flutterEngine.plugins.add(HomeWidgetHandler())
     }
 
     fun reconnect() {
@@ -128,17 +130,14 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
             true
         }
     }
+    // The notification permission is asked for, never required: a VPN foreground service runs
+    // without it (Android then lists it only in the task manager). Failing the start on a "no"
+    // locked the user out for good, since after two refusals Android answers "no" at once
+    // without showing the dialog, and the error dialog had no way to grant it.
     private val notificationPermissionLauncher =
         registerForActivityResult(
             ActivityResultContracts.RequestPermission(),
-        ) { isGranted ->
-            if (Settings.dynamicNotification && !isGranted) {
-                onServiceAlert(Alert.RequestNotificationPermission, null)
-                finishStart(false)
-            } else {
-                startService0()
-            }
-        }
+        ) { startService0() }
 
     private val prepareLauncher =
         registerForActivityResult(
@@ -159,9 +158,6 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
     override fun onServiceAlert(type: Alert, message: String?) {
         serviceAlerts.postValue(ServiceEvent(Status.Stopped, type, message))
     }
-
-
-
 
     override fun onDestroy() {
         connection.disconnect()

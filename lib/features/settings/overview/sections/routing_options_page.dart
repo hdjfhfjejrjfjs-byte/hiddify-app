@@ -545,31 +545,18 @@ class _PinnedOptions extends ConsumerWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _MenuOption(
-          title: routing.balancerStrategy.title,
-          icon: Icons.balance_rounded,
-          selected: ref.watch(ConfigOptions.balancerStrategy),
-          choices: BalancerStrategy.values,
-          present: (value) => value.present(t),
-          onSelected: ref.read(ConfigOptions.balancerStrategy.notifier).update,
-          onReset: ref.read(ConfigOptions.balancerStrategy.notifier).reset,
-          describe: (value) => value.describe(t),
-        ),
-        divider,
-        _MenuOption(
-          title: routing.defaultProxy.title,
-          icon: Icons.alt_route_rounded,
-          selected: ref.watch(ConfigOptions.defaultProxy),
-          choices: DefaultProxy.values,
-          present: (value) => value.present(t),
-          onSelected: ref.read(ConfigOptions.defaultProxy.notifier).update,
-          onReset: ref.read(ConfigOptions.defaultProxy.notifier).reset,
-          describe: (value) => value.describe(t),
+        // the goal and the test interval are on their own page (#2522)
+        ListTile(
+          title: Text(t.pages.settings.autoSelect.title),
+          subtitle: Text(ref.watch(ConfigOptions.defaultProxy).present(t)),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => context.goNamed('autoSelect'),
         ),
         divider,
         SwitchListTile.adaptive(
           secondary: const Icon(Icons.dns_rounded),
           title: Text(routing.resolveDestination),
+          subtitle: Text(routing.resolveDestinationHint),
           value: ref.watch(ConfigOptions.resolveDestination),
           onChanged: ref.read(ConfigOptions.resolveDestination.notifier).update,
         ),
@@ -596,6 +583,18 @@ class _PinnedOptions extends ConsumerWidget {
                   positiveBtnTxt: routing.ipv6RouteTurnOn,
                 );
           },
+        ),
+        divider,
+        _MenuOption(
+          title: routing.blockQuic,
+          icon: Icons.block_rounded,
+          helpTitle: routing.blockQuic,
+          help: routing.blockQuicHelp,
+          selected: ref.watch(ConfigOptions.blockQuic),
+          choices: BlockQuicMode.values,
+          present: (value) => value.present(t),
+          onSelected: ref.read(ConfigOptions.blockQuic.notifier).update,
+          describe: (value) => value.describe(t),
         ),
         const Divider(),
       ],

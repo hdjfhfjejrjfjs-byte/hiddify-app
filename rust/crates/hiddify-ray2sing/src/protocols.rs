@@ -611,6 +611,69 @@ pub fn juicity_singbox(juicity_url: &str) -> Result<Value, String> {
     Ok(Value::Object(obj))
 }
 
+pub fn shadowquic_singbox(sq_url: &str) -> Result<Value, String> {
+    let u = parse_url(sq_url, 443)?;
+    let decoded = &u.params;
+    let mut sni = get_one_of_n(decoded, "", &["sni", "peer"]).to_string();
+    if sni.is_empty() && !is_ip_only(&u.hostname) {
+        sni = u.hostname.clone();
+    }
+    let cc = get_one_of_n(decoded, "", &["congestion_control", "congestioncontrol", "cc"]);
+    let udp_over_stream = decoded
+        .get("udp_over_stream")
+        .or_else(|| decoded.get("udpoverstream"))
+        .or_else(|| decoded.get("uos"))
+        .map(|v| to_bool(v, true))
+        .unwrap_or(true);
+    let zero_rtt = decoded
+        .get("zero_rtt")
+        .or_else(|| decoded.get("zero_rtt_handshake"))
+        .or_else(|| decoded.get("0rtt"))
+        .map(|v| to_bool(v, false))
+        .unwrap_or(false);
+
+    let mut obj = Map::new();
+    obj.insert("type".to_string(), Value::String("shadowquic".to_string()));
+    obj.insert("tag".to_string(), Value::String(u.name));
+    insert_dialer_options(&mut obj, decoded);
+    obj.insert("server".to_string(), Value::String(u.hostname));
+    obj.insert("server_port".to_string(), json!(u.port));
+    if !u.username.is_empty() {
+        obj.insert("username".to_string(), Value::String(u.username));
+    }
+    if !u.password.is_empty() {
+        obj.insert("password".to_string(), Value::String(u.password));
+    }
+    if !sni.is_empty() {
+        obj.insert("server_name".to_string(), Value::String(sni));
+    }
+    let alpn_raw = get_one_of_n(decoded, "", &["alpn"]);
+    if !alpn_raw.is_empty() {
+        let alpn_vec: Vec<String> = alpn_raw
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
+        if let Some(v) = listable_json(alpn_vec) {
+            obj.insert("alpn".to_string(), v);
+        }
+    }
+    if !cc.is_empty() {
+        obj.insert(
+            "congestion_control".to_string(),
+            Value::String(cc.to_string()),
+        );
+    }
+    if udp_over_stream {
+        obj.insert("udp_over_stream".to_string(), Value::Bool(true));
+    }
+    if zero_rtt {
+        obj.insert("zero_rtt_handshake".to_string(), Value::Bool(true));
+    }
+    Ok(Value::Object(obj))
+}
+
 pub fn anytls_singbox(anytls_url: &str) -> Result<Value, String> {
     let u = parse_url(anytls_url, 443)?;
     let decoded = &u.params;

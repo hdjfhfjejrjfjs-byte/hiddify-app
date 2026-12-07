@@ -42,11 +42,14 @@ pub const ALLOWED_OVERRIDE_CONFIGS: &[&str] = &[
     "direct-dns-address",
     "remote-dns-address",
     "tls-tricks",
+    "block-quic",
     "chain-status",
     "extra-security",
     "keep-top",
     "keep-top-quick",
     "keep-top-countries",
+    "keep-top-protocols",
+    "keep-top-transports",
     "keep-top-pinned",
     "keep-tags",
 ];
@@ -225,6 +228,8 @@ pub fn protocol_name(proxy_type: &str) -> String {
         "hysteria2" => "Hysteria2".to_string(),
         "tuic" => "TUIC".to_string(),
         "juicity" => "Juicity".to_string(),
+        "shadowquic" => "ShadowQUIC".to_string(),
+        "gooserelay" => "GooseRelay".to_string(),
         "anytls" => "AnyTLS".to_string(),
         "shadowtls" => "ShadowTLS".to_string(),
         "ssh" => "SSH".to_string(),
@@ -551,6 +556,8 @@ pub struct UserOverrideSpec {
     pub keep_top: Option<i64>,
     pub keep_top_quick: Option<bool>,
     pub keep_top_countries: Option<Vec<String>>,
+    pub keep_top_protocols: Option<Vec<String>>,
+    pub keep_top_transports: Option<Vec<String>>,
     pub keep_top_pinned: Option<Vec<String>>,
     pub keep_tags: Option<Vec<String>>,
 }
@@ -589,9 +596,14 @@ pub fn profile_override(
     let keep_top_input = headers
         .shift_remove("keep-top")
         .map(|v| json_value_to_dart_string(&v));
+    let block_quic_input = headers
+        .shift_remove("block-quic")
+        .map(|v| json_value_to_dart_string(&v));
 
     headers.shift_remove("keep-top-quick");
     headers.shift_remove("keep-top-countries");
+    headers.shift_remove("keep-top-protocols");
+    headers.shift_remove("keep-top-transports");
     headers.shift_remove("keep-top-pinned");
 
     let uo_extra = user_override.and_then(|u| u.extra_security.as_deref());
@@ -615,6 +627,13 @@ pub fn profile_override(
         headers.insert("tls-tricks".to_string(), Value::Object(tricks));
     }
 
+    if let Some(bq) = block_quic_input.as_deref() {
+        let lower = bq.trim().to_ascii_lowercase();
+        if lower == "true" || lower == "1" {
+            headers.insert("block-quic".to_string(), Value::Bool(true));
+        }
+    }
+
     let keep_top_val = user_override
         .and_then(|u| u.keep_top)
         .or_else(|| keep_top_header(keep_top_input.as_deref()))
@@ -632,6 +651,26 @@ pub fn profile_override(
         headers.insert(
             "keep-top-countries".to_string(),
             Value::Array(countries.iter().cloned().map(Value::String).collect()),
+        );
+    }
+
+    if let Some(protocols) = user_override
+        .and_then(|u| u.keep_top_protocols.as_ref())
+        .filter(|p| !p.is_empty())
+    {
+        headers.insert(
+            "keep-top-protocols".to_string(),
+            Value::Array(protocols.iter().cloned().map(Value::String).collect()),
+        );
+    }
+
+    if let Some(transports) = user_override
+        .and_then(|u| u.keep_top_transports.as_ref())
+        .filter(|t| !t.is_empty())
+    {
+        headers.insert(
+            "keep-top-transports".to_string(),
+            Value::Array(transports.iter().cloned().map(Value::String).collect()),
         );
     }
 

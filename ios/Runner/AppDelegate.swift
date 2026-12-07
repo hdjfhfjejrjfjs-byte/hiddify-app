@@ -3,7 +3,7 @@ import Flutter
 import HiddifyCore
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
     
     override func application(
         _ application: UIApplication,
@@ -11,8 +11,6 @@ import HiddifyCore
     ) -> Bool {
         setupFileManager()
         SharedLogMirror.shared.syncNow()
-        registerHandlers()
-        GeneratedPluginRegistrant.register(with: self)
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
     }
 
@@ -30,17 +28,24 @@ import HiddifyCore
         SharedLogMirror.shared.stopForegroundSync(flush: true)
         super.applicationDidEnterBackground(application)
     }
+
+    // With UIScene the engine comes up with the scene, after launch: plugins and the app's channels
+    // register on it here, not in didFinishLaunching.
+    func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+        GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+        registerHandlers(engineBridge.pluginRegistry)
+    }
     
     func setupFileManager() {
         FilePath.prepareWorkingDirectory()
         FileManager.default.changeCurrentDirectoryPath(FilePath.sharedDirectory.path)
     }
     
-    func registerHandlers() {
+    func registerHandlers(_ registry: FlutterPluginRegistry) {
         // The registrar is missing when iOS launches the app without a Flutter engine (a launch in
         // the background, for one): skip the handlers instead of crashing the launch.
         func register(_ name: String, _ register: (FlutterPluginRegistrar) -> Void) {
-            guard let registrar = self.registrar(forPlugin: name) else {
+            guard let registrar = registry.registrar(forPlugin: name) else {
                 NSLog("hiddify: no Flutter registrar for \(name), handler not registered")
                 return
             }
@@ -50,6 +55,7 @@ import HiddifyCore
         register(PlatformMethodHandler.name) { PlatformMethodHandler.register(with: $0) }
         register(StatusEventHandler.name) { StatusEventHandler.register(with: $0) }
         register(AlertsEventHandler.name) { AlertsEventHandler.register(with: $0) }
+        register(WidgetMethodHandler.name) { WidgetMethodHandler.register(with: $0) }
     }
 }
 

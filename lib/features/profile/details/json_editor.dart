@@ -6,8 +6,8 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/material.dart';
 
 const _space = 18.0;
 const _codeFont = 'monospace';
@@ -221,6 +221,31 @@ const Map<String, Map<String, dynamic>> protocolSchemaValues = {
     "heartbeat": "10s",
     "tls": {"enabled": true},
   },
+  "juicity": {
+    "type": "juicity",
+    "tag": "juicity-out",
+    "server": "127.0.0.1",
+    "server_port": 443,
+    "uuid": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+    "password": "hello",
+    "congestion_control": "bbr",
+    "pinned_certchain_sha256": "",
+    "underlay": false,
+    "tls": {"enabled": true, "server_name": "example.com"},
+  },
+  "shadowquic": {
+    "type": "shadowquic",
+    "tag": "shadowquic-out",
+    "server": "127.0.0.1",
+    "server_port": 443,
+    "username": "user",
+    "password": "hello",
+    "server_name": "www.example.com",
+    "alpn": ["h3"],
+    "congestion_control": "bbr",
+    "udp_over_stream": false,
+    "zero_rtt_handshake": false,
+  },
   "ssh": {
     "type": "ssh",
     "tag": "ssh-out",
@@ -374,6 +399,8 @@ const Map<String, List<String>> possibleValues = {
     "hysteria",
     "hysteria2",
     "tuic",
+    "juicity",
+    "shadowquic",
     "ssh",
     "shadowtls",
     "custom",

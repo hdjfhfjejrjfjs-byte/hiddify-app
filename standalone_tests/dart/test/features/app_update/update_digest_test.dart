@@ -158,6 +158,7 @@ class _DownloadClient extends NativeHttpClient {
     String path, {
     NativeCancelToken? cancelToken,
     String? userAgent,
+    Map<String, String> headers = const {},
     ({String username, String password})? credentials,
     bool proxyOnly = false,
     NativeProgressCallback? onReceiveProgress,

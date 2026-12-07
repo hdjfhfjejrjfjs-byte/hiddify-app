@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
+import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/router/go_router/go_router_notifier.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
@@ -242,6 +243,14 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     if (menuItem.key == 'dashboard') {
       await ref.read(windowNotifierProvider.notifier).show();
     } else if (menuItem.key == 'connection') {
+      // with the kill switch on, only holding the home button stops the connection
+      final status = ref.read(connectionNotifierProvider).value;
+      if (ref.read(ConfigOptions.killSwitchHoldToStop) && status != null && status is! Disconnected) {
+        await ref.read(windowNotifierProvider.notifier).show();
+        final t = await ref.read(translationsProvider.future);
+        ref.read(inAppNotificationControllerProvider).showInfoToast(t.pages.killSwitch.stopHint);
+        return;
+      }
       await ref.read(connectionNotifierProvider.notifier).toggleConnection();
     } else if (menuItem.key == 'quit') {
       await ref.read(windowNotifierProvider.notifier).exit();
@@ -271,6 +280,8 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
           .setMode(target, elevateIfNeeded: needsElevate);
     } else {
       final newMode = ServiceMode.values.byName(menuItem.key!);
+      // the kill switch keeps VPN mode
+      if (ref.read(ConfigOptions.killSwitch) && newMode != ServiceMode.tun && newMode != ServiceMode.router) return;
       loggy.debug("switching service mode: [$newMode]");
       await ref.read(ConfigOptions.serviceMode.notifier).update(newMode);
     }

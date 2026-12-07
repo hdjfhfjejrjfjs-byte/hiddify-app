@@ -42,6 +42,10 @@ abstract class Preferences {
     false,
   );
 
+  // Set when the user picks an auto mode, until the main group is moved to the mode's group: the
+  // core keeps the main group's last pick over the mode, also across a restart (#2522).
+  static final autoModeSelectPending = PreferencesNotifier.create<bool, bool>("auto_mode_select_pending", false);
+
   static final includeApps = PreferencesNotifier.create<List<String>, List<String>>(
     "per_app_proxy_include_list",
     <String>[],
@@ -67,6 +71,9 @@ abstract class Preferences {
   /// Whether the proxy list shows the sleeping proxies keep top leaves at rest: open at first, then as the
   /// user left it.
   static final showSleepingProxies = PreferencesNotifier.create<bool, bool>("show_sleeping_proxies", true);
+
+  /// Whether the app automatically queries exit/origin GeoIP info for the map and proxy list.
+  static final autoCheckIp = PreferencesNotifier.create<bool, bool>("auto_check_ip", true);
 
   /// The newest crash report the user was offered, by name, so each crash is offered once.
   static final lastSeenCrashReport = PreferencesNotifier.create<String, String>("last_seen_crash_report", "");
@@ -128,8 +135,6 @@ abstract class Preferences {
   static final markNewProfileActive = PreferencesNotifier.create<bool, bool>("mark_new_profile_active", true);
 
   static final dynamicNotification = PreferencesNotifier.create<bool, bool>("dynamic_notification", true);
-
-  static final autoCheckIp = PreferencesNotifier.create<bool, bool>("auto_check_ip", true);
 
   /// The beta channel: updates to pre-releases (a .dev tag, or one still a pre-release on GitHub)
   /// too, not only to stable releases.

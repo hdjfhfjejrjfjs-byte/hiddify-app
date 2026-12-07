@@ -45,6 +45,7 @@ pub const ALLOWED_PROFILE_HEADERS: &[&str] = &[
     "ipinfo-url",
     "extra-security",
     "fragment",
+    "block-quic",
     "keep-top",
 ];
 
@@ -426,6 +427,7 @@ pub fn detect_protocol(content: &str) -> String {
             "trojan" => Some(decoded_frag.unwrap_or_else(|| "Trojan".to_string())),
             "tuic" => Some(decoded_frag.unwrap_or_else(|| "TUIC".to_string())),
             "juicity" => Some(decoded_frag.unwrap_or_else(|| "Juicity".to_string())),
+            "sq" | "shadowquic" => Some(decoded_frag.unwrap_or_else(|| "ShadowQUIC".to_string())),
             "hy2" | "hysteria2" => Some(decoded_frag.unwrap_or_else(|| "Hysteria2".to_string())),
             "hy" | "hysteria" => Some(decoded_frag.unwrap_or_else(|| "Hysteria".to_string())),
             "ssh" => Some(decoded_frag.unwrap_or_else(|| "SSH".to_string())),
