@@ -105,6 +105,7 @@ abstract class SingboxConfigOption with _$SingboxConfigOption {
     // required bool enableDnsRouting,
     required bool independentDnsCache,
     required Map<String, dynamic> routeRule,
+    @Default(<String, dynamic>{}) Map<String, dynamic> blocklist,
     // required SingboxMuxOption mux,
     required SingboxTlsTricks tlsTricks,
     required ChainStatus chainStatus,

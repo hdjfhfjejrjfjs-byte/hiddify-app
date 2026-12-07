@@ -194,6 +194,8 @@ class RawClashConnectionsResponse {
     this.downloadTotal = 0,
     this.uploadTotal = 0,
     this.connections = const [],
+    this.blockedTotal = 0,
+    this.blockedConnections = const [],
   });
 
   static const empty = RawClashConnectionsResponse();
@@ -201,25 +203,32 @@ class RawClashConnectionsResponse {
   final int downloadTotal;
   final int uploadTotal;
   final List<RawClashConnection> connections;
+  final int blockedTotal;
+  final List<RawClashConnection> blockedConnections;
 
   factory RawClashConnectionsResponse.fromJson(Map<String, dynamic> json, {DateTime? now}) {
-    final rawList = json['connections'];
-    final parsed = <RawClashConnection>[];
-    if (rawList is List) {
-      for (final item in rawList) {
-        if (item is Map<String, dynamic>) {
-          final conn = RawClashConnection.fromJson(item, fallbackNow: now);
-          if (conn != null) parsed.add(conn);
-        } else if (item is Map) {
-          final conn = RawClashConnection.fromJson(Map<String, dynamic>.from(item), fallbackNow: now);
-          if (conn != null) parsed.add(conn);
+    List<RawClashConnection> parseList(Object? rawList) {
+      final parsed = <RawClashConnection>[];
+      if (rawList is List) {
+        for (final item in rawList) {
+          if (item is Map<String, dynamic>) {
+            final conn = RawClashConnection.fromJson(item, fallbackNow: now);
+            if (conn != null) parsed.add(conn);
+          } else if (item is Map) {
+            final conn = RawClashConnection.fromJson(Map<String, dynamic>.from(item), fallbackNow: now);
+            if (conn != null) parsed.add(conn);
+          }
         }
       }
+      return List.unmodifiable(parsed);
     }
+
     return RawClashConnectionsResponse(
       downloadTotal: _asInt(json['downloadTotal']),
       uploadTotal: _asInt(json['uploadTotal']),
-      connections: List.unmodifiable(parsed),
+      connections: parseList(json['connections']),
+      blockedTotal: _asInt(json['blockedTotal']),
+      blockedConnections: parseList(json['blockedConnections']),
     );
   }
 }

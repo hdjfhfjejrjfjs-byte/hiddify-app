@@ -790,13 +790,94 @@ class TrafficSample {
     );
   }
 
+  final activeEntryCount = entries.length;
+
+  // Append recent blocked connection/DNS attempts from core ring buffer so the red
+  // `LiveRouteKind.block` tab, badges, and map hubs surface real blocked attempts.
+  final blockedEntries = <LiveConnectionEntry>[];
+  for (final conn in response.blockedConnections) {
+    if (activeIds.contains(conn.id)) continue;
+    final cleanChains = conn.chains.map(cleanChainTag).where((s) => s.isNotEmpty).toList(growable: false);
+    final extractedName = extractProcessName(conn.processPath);
+    final processName = extractedName.isNotEmpty ? extractedName : conn.processName;
+    final fakeIp = isFakeIp(conn.destinationIp, dnsMode: conn.dnsMode);
+    final geo = geoResolver.resolveSync(
+      ip: conn.destinationIp,
+      host: conn.host,
+      dnsMode: conn.dnsMode,
+    );
+
+    blockCount++;
+    final entry = LiveConnectionEntry(
+      id: conn.id,
+      host: conn.host,
+      destinationIp: conn.destinationIp,
+      destinationPort: conn.destinationPort,
+      sourceIp: conn.sourceIp,
+      sourcePort: conn.sourcePort,
+      inboundType: conn.inboundType,
+      dnsMode: conn.dnsMode,
+      network: conn.network,
+      processName: processName,
+      processPath: conn.processPath,
+      processId: conn.processId,
+      uid: conn.uid,
+      routeKind: LiveRouteKind.block,
+      chains: conn.chains,
+      cleanChains: cleanChains,
+      outboundTag: 'block',
+      rule: conn.rulePayload.isNotEmpty ? '${conn.rule}(${conn.rulePayload})' : conn.rule,
+      rulePayload: conn.rulePayload,
+      countryCode: geo.countryCode,
+      city: geo.city,
+      org: geo.org,
+      isLocal: geo.isLocal,
+      isFakeIp: fakeIp,
+      uploadBytes: 0,
+      downloadBytes: 0,
+      uploadBps: 0,
+      downloadBps: 0,
+      startedAt: conn.startedAt,
+    );
+    blockedEntries.add(entry);
+
+    if (!geo.isLocal && geo.isResolved) {
+      final cc = geo.countryCode.toUpperCase();
+      final cityKey = geo.city.trim().toLowerCase();
+      final hubId = '${LiveRouteKind.block.name}:$cc:$cityKey:block';
+      final worldPos = resolveDestinationWorldPos(geo, mapData: mapData);
+      final bucket = hubBuckets.putIfAbsent(
+        hubId,
+        () => _HubAccumulator(
+          id: hubId,
+          routeKind: LiveRouteKind.block,
+          isChained: false,
+          countryCode: cc,
+          city: geo.city.trim(),
+          latitude: geo.hasCoordinates ? geo.latitude : null,
+          longitude: geo.hasCoordinates ? geo.longitude : null,
+          worldPos: worldPos,
+          outboundTag: 'block',
+          chainTags: cleanChains,
+        ),
+      );
+      bucket.add(
+        entry: entry,
+        isChained: false,
+        lat: geo.hasCoordinates ? geo.latitude : null,
+        lon: geo.hasCoordinates ? geo.longitude : null,
+        worldPos: worldPos,
+      );
+    }
+  }
+
   // Prune closed connection samples so _prevTraffic and lastSpeeds stay strictly bounded.
   if (isFreshPoll) {
     prevTraffic.removeWhere((id, _) => !activeIds.contains(id));
     lastSpeeds?.removeWhere((id, _) => !activeIds.contains(id));
   }
 
-  // Rank individual connections by live throughput desc, then total bytes desc.
+  // Rank individual active connections by live throughput desc, then total bytes desc.
   entries.sort((a, b) {
     final bpsCmp = b.totalBps.compareTo(a.totalBps);
     if (bpsCmp != 0) return bpsCmp;
@@ -804,7 +885,10 @@ class TrafficSample {
     if (bytesCmp != 0) return bytesCmp;
     return b.startedAt.compareTo(a.startedAt);
   });
-  final cappedEntries = entries.length > maxEntries ? entries.sublist(0, maxEntries) : entries;
+  blockedEntries.sort((a, b) => b.startedAt.compareTo(a.startedAt));
+  final cappedActive = entries.length > maxEntries ? entries.sublist(0, maxEntries) : entries;
+  final cappedBlocked = blockedEntries.length > 60 ? blockedEntries.sublist(0, 60) : blockedEntries;
+  final cappedEntries = <LiveConnectionEntry>[...cappedActive, ...cappedBlocked];
 
   // Rank hubs: active throughput desc, then connection count desc, then total bytes desc.
   final allHubs = hubBuckets.values.map((b) => b.build()).toList()
@@ -844,7 +928,7 @@ class TrafficSample {
   return (
     snapshot: LiveConnectionsSnapshot(
       updatedAt: ts,
-      totalActiveCount: entries.length,
+      totalActiveCount: activeEntryCount,
       proxyCount: proxyCount,
       directCount: directCount,
       blockCount: blockCount,

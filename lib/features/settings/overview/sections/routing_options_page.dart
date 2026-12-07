@@ -16,6 +16,7 @@ import 'package:hiddify/features/app_based_routing/model/pkg_flag.dart';
 import 'package:hiddify/features/app_based_routing/overview/app_based_routing_notifier.dart';
 import 'package:hiddify/features/app_based_routing/overview/app_list_notifier.dart';
 import 'package:hiddify/features/app_based_routing/overview/auto_selection_notifier.dart';
+import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
 import 'package:hiddify/features/proxy/active/ip_widget.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/route_rules/widget/rule_tile.dart';
@@ -117,6 +118,7 @@ class RoutingOptionsPage extends HookConsumerWidget {
               ),
             // native, so it applies before every rule
             if (PlatformUtils.isAndroid) const _AppBasedRoutingSection(),
+            const _GlobalBlocklistEntryTile(),
             const _PinnedOptions(),
           ],
         ),
@@ -128,6 +130,67 @@ class RoutingOptionsPage extends HookConsumerWidget {
         tooltip: t.pages.settings.routing.routeRule.add,
         onPressed: () => context.goNamed('rule', pathParameters: {'orderId': 'new'}),
         child: const Icon(Icons.add_rounded),
+      ),
+    );
+  }
+}
+
+/// First-class Global Blocklist entry point at the top of Routing settings (highest priority).
+class _GlobalBlocklistEntryTile extends ConsumerWidget {
+  const _GlobalBlocklistEntryTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(translationsProvider).requireValue;
+    final text = t.pages.settings.blocklist;
+    final blocklist = ref.watch(blocklistNotifierProvider);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Material(
+        color: scheme.errorContainer.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('routing_open_blocklist_tile'),
+          onTap: () => context.pushNamed('blocklist'),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Icon(Icons.gpp_bad_rounded, color: scheme.error, size: 22),
+                const Gap(12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        text.title,
+                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const Gap(2),
+                      Text(
+                        blocklist.entries.isEmpty
+                            ? text.subtitle
+                            : text.summaryBadge(
+                                enabled: blocklist.enabledCount,
+                                total: blocklist.entries.length,
+                              ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+                const Gap(8),
+                Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

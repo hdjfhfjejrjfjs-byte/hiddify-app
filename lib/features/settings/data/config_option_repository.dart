@@ -12,6 +12,7 @@ import 'package:hiddify/core/rust/hiddify_rust.dart';
 import 'package:hiddify/core/utils/exception_handler.dart';
 import 'package:hiddify/core/utils/json_converters.dart';
 import 'package:hiddify/core/utils/preferences_utils.dart';
+import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
 import 'package:hiddify/features/crash_report/notifier/trace_session_notifier.dart';
 import 'package:hiddify/features/log/model/log_level.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
@@ -790,6 +791,7 @@ abstract class ConfigOptions {
         profile: SingboxUnblockerProfileOption(id: ref.watch(unblockerProfileId)),
       ),
       routeRule: RouteRule(rules: ref.watch(rulesNotifierProvider)).toProto3Json()! as Map<String, dynamic>,
+      blocklist: ref.watch(blocklistNotifierProvider.select((s) => s.toCoreJson())),
     );
   }
 }

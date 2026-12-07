@@ -10,6 +10,7 @@ import 'package:hiddify/core/router/go_router/helper/custom_transition.dart';
 import 'package:hiddify/core/router/go_router/refresh_listenable.dart';
 import 'package:hiddify/features/about/widget/about_page.dart';
 import 'package:hiddify/features/app_based_routing/overview/app_list_page.dart';
+import 'package:hiddify/features/blocklist/widget/blocklist_page.dart';
 import 'package:hiddify/features/firewall/widget/firewall_options_page.dart';
 import 'package:hiddify/features/home/widget/home_page.dart';
 import 'package:hiddify/features/home_widget/home_widget_links.dart';
@@ -276,6 +277,12 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
                         path: 'firewall-options',
                         pageBuilder: (_, state) =>
                             customTransition(TransitionType.slide, state.pageKey, const FirewallOptionsPage()),
+                      ),
+                      GoRoute(
+                        name: 'blocklist',
+                        path: 'blocklist',
+                        pageBuilder: (_, state) =>
+                            customTransition(TransitionType.slide, state.pageKey, const BlocklistPage()),
                       ),
                       GoRoute(
                         name: 'tlsTricks',
