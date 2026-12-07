@@ -804,5 +804,57 @@ void main() {
       expect(state.isBlocked('203.0.113.88/32'), isFalse);
       expect(state.isBlocked('203.0.113.77/32'), isFalse);
     });
+
+    test('validates, mutates, and projects quick Domain Blocklist independently of IP Blocklist', () {
+      expect(validateBlockableDomain('API.GitHub.COM.').domain, 'api.github.com');
+      expect(validateBlockableDomain('198.52.10.5').rejection, QuickBlockDomainStatus.invalidDomain);
+      expect(validateBlockableDomain('localhost').rejection, QuickBlockDomainStatus.invalidDomain);
+      expect(validateBlockableDomain('').rejection, QuickBlockDomainStatus.invalidDomain);
+
+      final created = buildQuickDomainBlocklistRule('ads.example.com');
+      expect(created.name, kQuickDomainBlocklistRuleName);
+      expect(created.outbound, Outbound.block);
+      expect(created.domains, ['ads.example.com']);
+      expect(created.ipCidrs, isEmpty);
+      expect(ruleMixesIpAndDomainConditions(created), isFalse);
+
+      final dup = addDomainToQuickBlocklistRule(created, 'ads.example.com');
+      expect(dup.added, isFalse);
+
+      final second = addDomainToQuickBlocklistRule(created, 'track.example.com');
+      expect(second.added, isTrue);
+      expect(second.updatedRule.domains, ['ads.example.com', 'track.example.com']);
+
+      final removedOne = removeDomainFromQuickBlocklistRule(second.updatedRule, 'ads.example.com');
+      expect(removedOne.removed, isTrue);
+      expect(removedOne.shouldDelete, isFalse);
+      expect(removedOne.updatedRule?.domains, ['track.example.com']);
+
+      final removedLast = removeDomainFromQuickBlocklistRule(removedOne.updatedRule!, 'track.example.com');
+      expect(removedLast.removed, isTrue);
+      expect(removedLast.shouldDelete, isTrue);
+
+      final mixed = Rule(
+        name: 'Bad Mixed Rule',
+        enabled: true,
+        outbound: Outbound.block,
+        ipCidrs: ['1.2.3.4/32'],
+        domains: ['ads.example.com'],
+      );
+      expect(ruleMixesIpAndDomainConditions(mixed), isTrue);
+
+      final state = extractQuickBlocklistState([
+        created,
+        Rule(
+          name: 'Other Domain Block',
+          enabled: true,
+          outbound: Outbound.block,
+          domains: ['tracker.org'],
+        ),
+      ]);
+      expect(state.isQuickDomainBlocked('ads.example.com'), isTrue);
+      expect(state.isDomainBlockedByOtherRule('tracker.org'), isTrue);
+      expect(state.isDomainBlocked('safe.org'), isFalse);
+    });
   });
 }

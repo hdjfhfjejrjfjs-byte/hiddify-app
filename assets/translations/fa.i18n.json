@@ -164,6 +164,13 @@
           "blockIpFakeHint": "‏FakeIP با IP قابل مسدودسازی نیست",
           "blockIpFailed": "به‌روزرسانی لیست مسدود ممکن نشد",
           "ipBlocklistRuleName": "لیست مسدود IP",
+          "blockDomain": "مسدود کردن دامنه",
+          "unblockDomain": "رفع مسدودیت دامنه",
+          "domainBlockedBadge": "دامنه مسدود شده",
+          "blockDomainAdded": "‏${domain} به لیست مسدود دامنه اضافه شد",
+          "blockDomainRemoved": "‏${domain} از لیست مسدود دامنه حذف شد",
+          "blockDomainFailed": "به‌روزرسانی لیست مسدود دامنه ممکن نشد",
+          "domainBlocklistRuleName": "لیست مسدود دامنه",
           "manageBlocklist": "مدیریت",
           "filteredCount": "نمایش ${shown} از ${total}"
         }
@@ -578,6 +585,7 @@
             "validDomainSuffixEx": ".com یا .ir",
             "validDomainSuffix": "«پسوند دامنه» معتبر مانند\n@:pages.settings.routing.routeRule.rule.validDomainSuffixEx",
             "builtinReadOnly": "قانون توکار قابل تغییر نیست. از آن کپی بگیرید و کپی را تغییر دهید.",
+            "mixedIpDomainAndWarning": "ترکیب IP و دامنه در یک قانون به‌صورت «و (AND)» اعمال می‌شود (هر دو باید مطابقت داشته باشند) و مسدودسازی DNS را غیرفعال می‌کند. برای مسدودسازی مستقل، IP و دامنه را در قوانین جداگانه قرار دهید.",
             "tileTitle(map)": {
               "name": "نام",
               "outbound": "خروجی در صورت تطابق",

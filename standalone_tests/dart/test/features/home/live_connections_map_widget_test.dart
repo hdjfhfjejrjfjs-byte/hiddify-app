@@ -979,15 +979,25 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('live_connections_search_clear_btn')));
       await tester.pump();
 
-      // 4. FakeIP connection shows disabled Block IP button (never allows blocking 198.18.x.x).
+      // 4. FakeIP connection shows disabled Block IP button (never allows blocking 198.18.x.x),
+      //    AND an enabled Block Domain button that blocks + undoes cleanly.
       await tester.tap(find.text('fakeip.example.com'));
       await tester.pump();
       final fakeBtn = tester.widget<OutlinedButton>(
         find.byKey(const ValueKey('live_conn_block_ip_conn-fake')),
       );
       expect(fakeBtn.onPressed, isNull);
-      await tester.tap(find.text('fakeip.example.com'));
+      final fakeDomainBtnFinder = find.byKey(const ValueKey('live_conn_block_domain_conn-fake'));
+      await tester.ensureVisible(fakeDomainBtnFinder);
       await tester.pump();
+      final fakeDomainBtn = tester.widget<OutlinedButton>(fakeDomainBtnFinder);
+      expect(fakeDomainBtn.onPressed, isNotNull);
+      await tester.tap(fakeDomainBtnFinder);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('live_sheet_action_banner')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('live_sheet_banner_undo_btn')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 4600));
 
       // 5. Connection already blocked by another custom rule shows disabled "Blocked" button.
       await tester.tap(find.text('already-custom.example.org'));
@@ -1026,6 +1036,14 @@ class _FakeQuickBlocklistController implements QuickIpBlocklistController {
 
   @override
   Future<QuickBlockIpResult> unblockIp(String rawIp, {bool isFake = false, String dnsMode = ''}) => onUnblock(rawIp);
+
+  @override
+  Future<QuickBlockDomainResult> blockDomain(String rawHost) =>
+      Future.value(QuickBlockDomainResult(status: QuickBlockDomainStatus.blocked, domain: normalizeDomainEntry(rawHost)));
+
+  @override
+  Future<QuickBlockDomainResult> unblockDomain(String rawHost) =>
+      Future.value(QuickBlockDomainResult(status: QuickBlockDomainStatus.unblocked, domain: normalizeDomainEntry(rawHost)));
 }
 
 class _SpyBottomSheetsNotifier extends BottomSheetsNotifier {

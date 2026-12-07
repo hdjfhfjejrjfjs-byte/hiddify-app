@@ -164,6 +164,13 @@
           "blockIpFakeHint": "FakeIP 为虚拟地址，不支持按 IP 拉黑",
           "blockIpFailed": "更新 IP 黑名单失败",
           "ipBlocklistRuleName": "IP 黑名单",
+          "blockDomain": "拉黑域名",
+          "unblockDomain": "移出域名黑名单",
+          "domainBlockedBadge": "域名已拉黑",
+          "blockDomainAdded": "已将 ${domain} 加入域名黑名单",
+          "blockDomainRemoved": "已将 ${domain} 移出域名黑名单",
+          "blockDomainFailed": "更新域名黑名单失败",
+          "domainBlocklistRuleName": "域名黑名单",
           "manageBlocklist": "管理规则",
           "filteredCount": "显示 ${shown} / ${total} 条"
         }
@@ -559,6 +566,7 @@
             "validDomainSuffixEx": ".com 或 .ir",
             "validDomainSuffix": "有效的“域名后缀”，例如\n@:pages.settings.routing.routeRule.rule.validDomainSuffixEx",
             "builtinReadOnly": "内置规则无法更改。请复制后编辑副本。",
+            "mixedIpDomainAndWarning": "同一条规则内同时填写 IP 与域名是「且 (AND)」关系（必须同时满足才会命中），且会跳过 DNS 拦截。如需分别拉黑，请拆分为两条独立规则。",
             "tileTitle(map)": {
               "name": "名称",
               "outbound": "匹配时出站",

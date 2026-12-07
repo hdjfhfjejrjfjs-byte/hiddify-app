@@ -164,6 +164,13 @@
           "blockIpFakeHint": "FakeIP 為虛擬位址，不支援依 IP 封鎖",
           "blockIpFailed": "更新 IP 黑名單失敗",
           "ipBlocklistRuleName": "IP 黑名單",
+          "blockDomain": "封鎖網域",
+          "unblockDomain": "移出網域黑名單",
+          "domainBlockedBadge": "網域已封鎖",
+          "blockDomainAdded": "已將 ${domain} 加入網域黑名單",
+          "blockDomainRemoved": "已將 ${domain} 移出網域黑名單",
+          "blockDomainFailed": "更新網域黑名單失敗",
+          "domainBlocklistRuleName": "網域黑名單",
           "manageBlocklist": "管理規則",
           "filteredCount": "顯示 ${shown} / ${total} 筆"
         }
@@ -559,6 +566,7 @@
             "validDomainSuffixEx": ".com 或 .tw",
             "validDomainSuffix": "有效的「網域後綴」，例如\n@:pages.settings.routing.routeRule.rule.validDomainSuffixEx",
             "builtinReadOnly": "內建規則無法變更。請複製後編輯副本。",
+            "mixedIpDomainAndWarning": "同一規則內同時填寫 IP 與網域為「且 (AND)」關係（須同時符合才會命中），且會略過 DNS 攔截。若要分別封鎖，請拆分為兩條獨立規則。",
             "tileTitle(map)": {
               "name": "名稱",
               "outbound": "符合時出站",

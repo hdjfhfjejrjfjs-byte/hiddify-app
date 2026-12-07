@@ -3,15 +3,21 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:hiddify/core/directories/directories_provider.dart';
 import 'package:hiddify/core/rust/hiddify_rust.dart';
+import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/data/destination_geo_resolver.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
+import 'package:hiddify/features/settings/notifier/config_option/config_option_notifier.dart';
 import 'package:hiddify/hiddifycore/generated/v2/config/route_rule.pb.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Stable name for the user-editable routing rule managed by quick IP blocking from the live map.
 const String kQuickIpBlocklistRuleName = 'IP Blocklist';
 
-/// Outcome of a quick-block / quick-unblock request.
+/// Stable name for the dedicated domain-blocking rule (kept separate from [kQuickIpBlocklistRuleName]
+/// because sing-box combines `ip_cidr` and `domain` inside a single rule with logical AND).
+const String kQuickDomainBlocklistRuleName = 'Domain Blocklist';
+
+/// Outcome of a quick-block / quick-unblock IP request.
 enum QuickBlockIpStatus {
   blocked,
   alreadyBlocked,
@@ -38,12 +44,39 @@ class QuickBlockIpResult {
       status == QuickBlockIpStatus.unblocked;
 }
 
-/// Snapshot of single-host CIDRs currently blocked by active `Outbound.block` routing rules.
+/// Outcome of a quick-block / quick-unblock domain request.
+enum QuickBlockDomainStatus {
+  blocked,
+  alreadyBlocked,
+  unblocked,
+  invalidDomain,
+  failed,
+}
+
+@immutable
+class QuickBlockDomainResult {
+  const QuickBlockDomainResult({
+    required this.status,
+    this.domain,
+  });
+
+  final QuickBlockDomainStatus status;
+  final String? domain;
+
+  bool get isSuccess =>
+      status == QuickBlockDomainStatus.blocked ||
+      status == QuickBlockDomainStatus.alreadyBlocked ||
+      status == QuickBlockDomainStatus.unblocked;
+}
+
+/// Snapshot of single-host CIDRs and domains currently blocked by active `Outbound.block` routing rules.
 @immutable
 class QuickBlocklistState {
   const QuickBlocklistState({
     this.quickBlockedCidrs = const <String>{},
     this.otherBlockedCidrs = const <String>{},
+    this.quickBlockedDomains = const <String>{},
+    this.otherBlockedDomains = const <String>{},
   });
 
   static const empty = QuickBlocklistState();
@@ -54,22 +87,38 @@ class QuickBlocklistState {
   /// Normalized `/32` or `/128` CIDRs currently active in any other enabled `Outbound.block` rule.
   final Set<String> otherBlockedCidrs;
 
+  /// Normalized lowercase domains currently active in the dedicated [kQuickDomainBlocklistRuleName] rule.
+  final Set<String> quickBlockedDomains;
+
+  /// Normalized lowercase domains currently active in any other enabled `Outbound.block` rule.
+  final Set<String> otherBlockedDomains;
+
   bool isQuickBlocked(String cidr) => quickBlockedCidrs.contains(cidr);
 
   bool isBlockedByOtherRule(String cidr) => otherBlockedCidrs.contains(cidr);
 
   bool isBlocked(String cidr) => isQuickBlocked(cidr) || isBlockedByOtherRule(cidr);
 
+  bool isQuickDomainBlocked(String domain) => quickBlockedDomains.contains(domain);
+
+  bool isDomainBlockedByOtherRule(String domain) => otherBlockedDomains.contains(domain);
+
+  bool isDomainBlocked(String domain) => isQuickDomainBlocked(domain) || isDomainBlockedByOtherRule(domain);
+
   @override
   bool operator ==(Object other) =>
       other is QuickBlocklistState &&
       setEquals(other.quickBlockedCidrs, quickBlockedCidrs) &&
-      setEquals(other.otherBlockedCidrs, otherBlockedCidrs);
+      setEquals(other.otherBlockedCidrs, otherBlockedCidrs) &&
+      setEquals(other.quickBlockedDomains, quickBlockedDomains) &&
+      setEquals(other.otherBlockedDomains, otherBlockedDomains);
 
   @override
   int get hashCode => Object.hash(
         Object.hashAllUnordered(quickBlockedCidrs),
         Object.hashAllUnordered(otherBlockedCidrs),
+        Object.hashAllUnordered(quickBlockedDomains),
+        Object.hashAllUnordered(otherBlockedDomains),
       );
 }
 
@@ -187,10 +236,56 @@ String? normalizeSingleIpCidrEntry(String entry) {
   return '${unwrapped.address.toLowerCase()}/128';
 }
 
+final RegExp _kDomainLabelRe = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
+
+/// Normalizes a domain string (`EXAMPLE.COM.` -> `example.com`). Returns `null` if invalid,
+/// empty, `localhost`, or an IP literal.
+String? normalizeDomainEntry(String raw) {
+  var s = raw.trim().toLowerCase();
+  while (s.endsWith('.')) {
+    s = s.substring(0, s.length - 1);
+  }
+  if (s.isEmpty || s.length > 253 || s == 'localhost' || !s.contains('.')) {
+    return null;
+  }
+  if (InternetAddress.tryParse(_stripBracketsAndZone(s)) != null) {
+    return null;
+  }
+  final labels = s.split('.');
+  if (labels.length < 2 || labels.last.length < 2) {
+    return null;
+  }
+  for (final label in labels) {
+    if (!_kDomainLabelRe.hasMatch(label)) {
+      return null;
+    }
+  }
+  return s;
+}
+
+/// Validates a host string from a live connection for quick domain blocking.
+({String? domain, QuickBlockDomainStatus? rejection}) validateBlockableDomain(String rawHost) {
+  final norm = normalizeDomainEntry(rawHost);
+  if (norm == null) {
+    return (domain: null, rejection: QuickBlockDomainStatus.invalidDomain);
+  }
+  return (domain: norm, rejection: null);
+}
+
 /// Finds the dedicated quick-blocklist rule in [rules], if present.
 Rule? findQuickIpBlocklistRule(List<Rule> rules) {
   for (final rule in rules) {
     if (rule.name == kQuickIpBlocklistRuleName && rule.outbound == Outbound.block) {
+      return rule;
+    }
+  }
+  return null;
+}
+
+/// Finds the dedicated quick domain-blocklist rule in [rules], if present.
+Rule? findQuickDomainBlocklistRule(List<Rule> rules) {
+  for (final rule in rules) {
+    if (rule.name == kQuickDomainBlocklistRuleName && rule.outbound == Outbound.block) {
       return rule;
     }
   }
@@ -213,6 +308,33 @@ bool ruleHasOtherConditions(Rule rule) {
       rule.domainRegexes.isNotEmpty;
 }
 
+/// Returns `true` if [rule] has matching criteria other than `domains`.
+bool ruleHasOtherConditionsBesidesDomains(Rule rule) {
+  return rule.ruleSets.isNotEmpty ||
+      rule.packageNames.isNotEmpty ||
+      rule.processNames.isNotEmpty ||
+      rule.processPaths.isNotEmpty ||
+      rule.portRanges.isNotEmpty ||
+      rule.sourcePortRanges.isNotEmpty ||
+      rule.protocols.isNotEmpty ||
+      rule.ipCidrs.isNotEmpty ||
+      rule.sourceIpCidrs.isNotEmpty ||
+      rule.domainSuffixes.isNotEmpty ||
+      rule.domainKeywords.isNotEmpty ||
+      rule.domainRegexes.isNotEmpty;
+}
+
+/// Returns `true` when [rule] mixes IP conditions and domain conditions in the same rule,
+/// which sing-box evaluates as logical AND and skips DNS blocking for.
+bool ruleMixesIpAndDomainConditions(Rule rule) {
+  final hasIp = rule.ipCidrs.isNotEmpty || rule.sourceIpCidrs.isNotEmpty;
+  final hasDomain = rule.domains.isNotEmpty ||
+      rule.domainSuffixes.isNotEmpty ||
+      rule.domainKeywords.isNotEmpty ||
+      rule.domainRegexes.isNotEmpty;
+  return hasIp && hasDomain;
+}
+
 /// Builds a new top-priority `Outbound.block` rule for [cidr].
 Rule buildQuickIpBlocklistRule(String cidr) {
   return Rule(
@@ -221,6 +343,17 @@ Rule buildQuickIpBlocklistRule(String cidr) {
     outbound: Outbound.block,
     network: Network.all,
     ipCidrs: [cidr],
+  );
+}
+
+/// Builds a new top-priority `Outbound.block` rule for [domain].
+Rule buildQuickDomainBlocklistRule(String domain) {
+  return Rule(
+    name: kQuickDomainBlocklistRuleName,
+    enabled: true,
+    outbound: Outbound.block,
+    network: Network.all,
+    domains: [domain],
   );
 }
 
@@ -255,10 +388,43 @@ Rule buildQuickIpBlocklistRule(String cidr) {
   return (updatedRule: copy, shouldDelete: false, removed: true);
 }
 
-/// Projects active single-host blocked CIDRs from [rules].
+/// Returns a deep-copied rule with `enabled = true` and [domain] appended if not already represented.
+({Rule updatedRule, bool added}) addDomainToQuickBlocklistRule(Rule existing, String domain) {
+  final copy = existing.deepCopy();
+  final alreadyHas = copy.domains.any((entry) => normalizeDomainEntry(entry) == domain);
+  final wasDisabled = !copy.enabled;
+  copy.enabled = true;
+  if (!alreadyHas) {
+    copy.domains.add(domain);
+  }
+  return (updatedRule: copy, added: !alreadyHas || wasDisabled);
+}
+
+/// Returns a deep-copied rule with all entries matching [domain] removed.
+/// If no `domains` and no other match conditions remain, sets [shouldDelete] to `true`.
+({Rule? updatedRule, bool shouldDelete, bool removed}) removeDomainFromQuickBlocklistRule(
+  Rule existing,
+  String domain,
+) {
+  final copy = existing.deepCopy();
+  final beforeLen = copy.domains.length;
+  copy.domains.removeWhere((entry) => normalizeDomainEntry(entry) == domain);
+  final removed = copy.domains.length != beforeLen;
+  if (!removed) {
+    return (updatedRule: null, shouldDelete: false, removed: false);
+  }
+  if (copy.domains.isEmpty && !ruleHasOtherConditionsBesidesDomains(copy)) {
+    return (updatedRule: null, shouldDelete: true, removed: true);
+  }
+  return (updatedRule: copy, shouldDelete: false, removed: true);
+}
+
+/// Projects active single-host blocked CIDRs and domains from [rules].
 QuickBlocklistState extractQuickBlocklistState(List<Rule> rules) {
   final quick = <String>{};
   final other = <String>{};
+  final quickDomains = <String>{};
+  final otherDomains = <String>{};
   for (final rule in rules) {
     if (!rule.enabled || rule.outbound != Outbound.block) continue;
     final target = rule.name == kQuickIpBlocklistRuleName ? quick : other;
@@ -268,14 +434,23 @@ QuickBlocklistState extractQuickBlocklistState(List<Rule> rules) {
         target.add(norm);
       }
     }
+    final domainTarget = rule.name == kQuickDomainBlocklistRuleName ? quickDomains : otherDomains;
+    for (final entry in rule.domains) {
+      final norm = normalizeDomainEntry(entry);
+      if (norm != null) {
+        domainTarget.add(norm);
+      }
+    }
   }
   return QuickBlocklistState(
     quickBlockedCidrs: Set.unmodifiable(quick),
     otherBlockedCidrs: Set.unmodifiable(other),
+    quickBlockedDomains: Set.unmodifiable(quickDomains),
+    otherBlockedDomains: Set.unmodifiable(otherDomains),
   );
 }
 
-/// Abstraction for adding/removing IPs in the user's routing blocklist.
+/// Abstraction for adding/removing IPs and domains in the user's routing blocklist.
 /// Injectable for widget tests that run without native `hiddifyRust` FFI or disk directories.
 abstract class QuickIpBlocklistController {
   Future<QuickBlockIpResult> blockIp(
@@ -289,12 +464,28 @@ abstract class QuickIpBlocklistController {
     bool isFake = false,
     String dnsMode = '',
   });
+
+  Future<QuickBlockDomainResult> blockDomain(String rawHost) async =>
+      const QuickBlockDomainResult(status: QuickBlockDomainStatus.failed);
+
+  Future<QuickBlockDomainResult> unblockDomain(String rawHost) async =>
+      const QuickBlockDomainResult(status: QuickBlockDomainStatus.failed);
 }
 
 class _RulesQuickIpBlocklistController implements QuickIpBlocklistController {
   _RulesQuickIpBlocklistController(this._ref);
 
   final Ref _ref;
+
+  Future<void> _flushCoreReloadIfRunning() async {
+    try {
+      if (_ref.read(serviceRunningProvider)) {
+        await _ref.read(configOptionNotifierProvider.notifier).flushPendingApply();
+      }
+    } catch (_) {
+      // Ignore if core/config notifier is unavailable (e.g. disconnected or unit tests).
+    }
+  }
 
   @override
   Future<QuickBlockIpResult> blockIp(
@@ -315,6 +506,7 @@ class _RulesQuickIpBlocklistController implements QuickIpBlocklistController {
 
       if (existing == null) {
         await notifier.addRule(buildQuickIpBlocklistRule(cidr));
+        await _flushCoreReloadIfRunning();
         return QuickBlockIpResult(status: QuickBlockIpStatus.blocked, cidr: cidr);
       }
 
@@ -323,6 +515,7 @@ class _RulesQuickIpBlocklistController implements QuickIpBlocklistController {
         return QuickBlockIpResult(status: QuickBlockIpStatus.alreadyBlocked, cidr: cidr);
       }
       await notifier.updateRule(mutated.updatedRule);
+      await _flushCoreReloadIfRunning();
       return QuickBlockIpResult(status: QuickBlockIpStatus.blocked, cidr: cidr);
     } catch (_) {
       return QuickBlockIpResult(status: QuickBlockIpStatus.failed, cidr: cidr);
@@ -358,9 +551,72 @@ class _RulesQuickIpBlocklistController implements QuickIpBlocklistController {
       } else if (mutated.updatedRule != null) {
         await notifier.updateRule(mutated.updatedRule!);
       }
+      await _flushCoreReloadIfRunning();
       return QuickBlockIpResult(status: QuickBlockIpStatus.unblocked, cidr: normalized);
     } catch (_) {
       return QuickBlockIpResult(status: QuickBlockIpStatus.failed, cidr: normalized);
+    }
+  }
+
+  @override
+  Future<QuickBlockDomainResult> blockDomain(String rawHost) async {
+    final check = validateBlockableDomain(rawHost);
+    if (check.rejection != null || check.domain == null) {
+      return QuickBlockDomainResult(status: check.rejection ?? QuickBlockDomainStatus.invalidDomain);
+    }
+    final domain = check.domain!;
+
+    try {
+      final rules = _ref.read(rulesNotifierProvider);
+      final notifier = _ref.read(rulesNotifierProvider.notifier);
+      final existing = findQuickDomainBlocklistRule(rules);
+
+      if (existing == null) {
+        await notifier.addRule(buildQuickDomainBlocklistRule(domain));
+        await _flushCoreReloadIfRunning();
+        return QuickBlockDomainResult(status: QuickBlockDomainStatus.blocked, domain: domain);
+      }
+
+      final mutated = addDomainToQuickBlocklistRule(existing, domain);
+      if (!mutated.added) {
+        return QuickBlockDomainResult(status: QuickBlockDomainStatus.alreadyBlocked, domain: domain);
+      }
+      await notifier.updateRule(mutated.updatedRule);
+      await _flushCoreReloadIfRunning();
+      return QuickBlockDomainResult(status: QuickBlockDomainStatus.blocked, domain: domain);
+    } catch (_) {
+      return QuickBlockDomainResult(status: QuickBlockDomainStatus.failed, domain: domain);
+    }
+  }
+
+  @override
+  Future<QuickBlockDomainResult> unblockDomain(String rawHost) async {
+    final normalized = normalizeDomainEntry(rawHost);
+    if (normalized == null) {
+      return const QuickBlockDomainResult(status: QuickBlockDomainStatus.invalidDomain);
+    }
+
+    try {
+      final rules = _ref.read(rulesNotifierProvider);
+      final notifier = _ref.read(rulesNotifierProvider.notifier);
+      final existing = findQuickDomainBlocklistRule(rules);
+      if (existing == null) {
+        return QuickBlockDomainResult(status: QuickBlockDomainStatus.unblocked, domain: normalized);
+      }
+
+      final mutated = removeDomainFromQuickBlocklistRule(existing, normalized);
+      if (!mutated.removed) {
+        return QuickBlockDomainResult(status: QuickBlockDomainStatus.unblocked, domain: normalized);
+      }
+      if (mutated.shouldDelete) {
+        await notifier.deleteRule(existing.listOrder);
+      } else if (mutated.updatedRule != null) {
+        await notifier.updateRule(mutated.updatedRule!);
+      }
+      await _flushCoreReloadIfRunning();
+      return QuickBlockDomainResult(status: QuickBlockDomainStatus.unblocked, domain: normalized);
+    } catch (_) {
+      return QuickBlockDomainResult(status: QuickBlockDomainStatus.failed, domain: normalized);
     }
   }
 }
