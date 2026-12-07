@@ -84,71 +84,76 @@ class SettingInputDialog<T> extends HookConsumerWidget with PresLogger {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (possibleValues != null)
-                RawAutocomplete<String>(
-                  textEditingController: textController,
-                  focusNode: inputFocusNode,
-                  optionsBuilder: (textEditingValue) {
-                    final pattern = textEditingValue.text;
-                    final items = possibleValues!.map((p) => p.toString());
-                    var res = items
-                        .where((suggestion) => suggestion.toLowerCase().contains(pattern.toLowerCase()))
-                        .toList();
-                    if (res.length <= 1) res = [pattern, ...items.where((s) => s != pattern)];
-                    return res;
-                  },
-                  onSelected: (suggestion) {
-                    textController.text = suggestion;
-                    if (errorMessage.value != null) errorMessage.value = null;
-                  },
-                  fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
-                    focusNode.onKeyEvent = handleKeyEvent;
-                    return TextField(
-                      controller: controller,
-                      focusNode: focusNode,
-                      textDirection: TextDirection.ltr,
-                      inputFormatters: inputFormatters,
-                      keyboardType: digitsOnly ? TextInputType.number : null,
-                      autofocus: true,
-                      onChanged: (_) {
-                        if (errorMessage.value != null) errorMessage.value = null;
-                      },
-                      decoration: InputDecoration(
-                        hintText: title,
-                        errorText: errorMessage.value,
-                      ),
-                    );
-                  },
-                  optionsViewBuilder: (context, onSelected, options) {
-                    return Align(
-                      alignment: AlignmentDirectional.topStart,
-                      child: Material(
-                        elevation: 4,
-                        borderRadius: BorderRadius.circular(8),
-                        clipBehavior: Clip.antiAlias,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxHeight: 220, maxWidth: 320),
-                          child: ListView.builder(
-                            padding: EdgeInsets.zero,
-                            shrinkWrap: true,
-                            itemCount: options.length,
-                            itemBuilder: (context, index) {
-                              final suggestion = options.elementAt(index);
-                              return ListTile(
-                                contentPadding: const EdgeInsets.symmetric(vertical: 3, horizontal: 10),
-                                minTileHeight: 0,
-                                title: Text(
-                                  suggestion,
-                                  textDirection: TextDirection.ltr,
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                                onTap: () => onSelected(suggestion),
-                              );
-                            },
+                LayoutBuilder(
+                  builder: (context, constraints) => RawAutocomplete<String>(
+                    textEditingController: textController,
+                    focusNode: inputFocusNode,
+                    optionsBuilder: (textEditingValue) {
+                      final pattern = textEditingValue.text;
+                      final items = possibleValues!.map((p) => p.toString());
+                      var res = items
+                          .where((suggestion) => suggestion.toLowerCase().contains(pattern.toLowerCase()))
+                          .toList();
+                      if (res.length <= 1) res = [pattern, ...items.where((s) => s != pattern)];
+                      return res;
+                    },
+                    onSelected: (suggestion) {
+                      textController.text = suggestion;
+                      if (errorMessage.value != null) errorMessage.value = null;
+                    },
+                    fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
+                      focusNode.onKeyEvent = handleKeyEvent;
+                      return TextField(
+                        controller: controller,
+                        focusNode: focusNode,
+                        textDirection: TextDirection.ltr,
+                        inputFormatters: inputFormatters,
+                        keyboardType: digitsOnly ? TextInputType.number : null,
+                        autofocus: true,
+                        onChanged: (_) {
+                          if (errorMessage.value != null) errorMessage.value = null;
+                        },
+                        decoration: InputDecoration(
+                          hintText: title,
+                          errorText: errorMessage.value,
+                        ),
+                      );
+                    },
+                    optionsViewBuilder: (context, onSelected, options) {
+                      return Align(
+                        alignment: AlignmentDirectional.topStart,
+                        child: Material(
+                          elevation: 4,
+                          borderRadius: BorderRadius.circular(8),
+                          clipBehavior: Clip.antiAlias,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: constraints.maxWidth,
+                              maxHeight: 220,
+                            ),
+                            child: ListView.builder(
+                              padding: EdgeInsets.zero,
+                              shrinkWrap: true,
+                              itemCount: options.length,
+                              itemBuilder: (context, index) {
+                                final suggestion = options.elementAt(index);
+                                return ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(vertical: 3, horizontal: 10),
+                                  minTileHeight: 0,
+                                  title: Text(
+                                    suggestion,
+                                    textDirection: TextDirection.ltr,
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                  onTap: () => onSelected(suggestion),
+                                );
+                              },
+                            ),
                           ),
                         ),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 )
               else
                 Column(

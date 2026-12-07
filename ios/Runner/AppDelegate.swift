@@ -10,30 +10,14 @@ import HiddifyCore
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
         setupFileManager()
+        SharedLogMirror.shared.startObservingLifecycle()
         SharedLogMirror.shared.syncNow()
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
     }
 
-    override func applicationDidBecomeActive(_ application: UIApplication) {
-        super.applicationDidBecomeActive(application)
-        SharedLogMirror.shared.startForegroundSync()
-    }
-
-    override func applicationWillResignActive(_ application: UIApplication) {
-        SharedLogMirror.shared.stopForegroundSync(flush: true)
-        super.applicationWillResignActive(application)
-    }
-
-    override func applicationDidEnterBackground(_ application: UIApplication) {
-        SharedLogMirror.shared.stopForegroundSync(flush: true)
-        super.applicationDidEnterBackground(application)
-    }
-
-    // With UIScene the engine comes up with the scene, after launch: plugins and the app's channels
-    // register on it here, not in didFinishLaunching.
     func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+        registerHandlers(with: engineBridge.pluginRegistry)
         GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-        registerHandlers(engineBridge.pluginRegistry)
     }
     
     func setupFileManager() {
@@ -41,9 +25,7 @@ import HiddifyCore
         FileManager.default.changeCurrentDirectoryPath(FilePath.sharedDirectory.path)
     }
     
-    func registerHandlers(_ registry: FlutterPluginRegistry) {
-        // The registrar is missing when iOS launches the app without a Flutter engine (a launch in
-        // the background, for one): skip the handlers instead of crashing the launch.
+    func registerHandlers(with registry: FlutterPluginRegistry) {
         func register(_ name: String, _ register: (FlutterPluginRegistrar) -> Void) {
             guard let registrar = registry.registrar(forPlugin: name) else {
                 NSLog("hiddify: no Flutter registrar for \(name), handler not registered")
@@ -55,7 +37,6 @@ import HiddifyCore
         register(PlatformMethodHandler.name) { PlatformMethodHandler.register(with: $0) }
         register(StatusEventHandler.name) { StatusEventHandler.register(with: $0) }
         register(AlertsEventHandler.name) { AlertsEventHandler.register(with: $0) }
-        register(WidgetMethodHandler.name) { WidgetMethodHandler.register(with: $0) }
     }
 }
 
@@ -73,8 +54,38 @@ final class SharedLogMirror {
     private let queue = DispatchQueue(label: "com.hiddify.ios.log-mirror", qos: .utility)
     private var timer: DispatchSourceTimer?
     private var lastSynced: [String: FileStamp] = [:]
+    private var observingLifecycle = false
 
     private init() {}
+
+    /// Uses `NotificationCenter` lifecycle notifications so foreground/background log mirroring
+    /// works reliably under both UIScene and legacy AppDelegate lifecycles.
+    func startObservingLifecycle() {
+        guard !observingLifecycle else { return }
+        observingLifecycle = true
+        let center = NotificationCenter.default
+        center.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.startForegroundSync()
+        }
+        center.addObserver(
+            forName: UIApplication.willResignActiveNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.stopForegroundSync(flush: true)
+        }
+        center.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.stopForegroundSync(flush: true)
+        }
+    }
 
     func syncNow() {
         queue.async { [weak self] in
