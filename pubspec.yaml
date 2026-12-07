@@ -66,7 +66,6 @@ dependencies:
   version: ^3.0.2
   qr_flutter: ^4.1.0
   flutter_displaymode: ^0.6.0
-  cupertino_http: ^2.0.1
   dart_mappable: ^4.10.0
   json_path: ^0.7.1
   in_app_review: ^2.0.10
@@ -75,7 +74,6 @@ dependencies:
   protobuf: ^5.0.0
   grpc: ^4.0.1
   dynamic_color: ^1.8.1
-  flutter_typeahead: ^5.0.1
   text_scroll: ^0.2.0
   flutter_markdown_plus: ^1.0.6
   # platform-specific settings: https://github.com/miguelpruivo/flutter_file_picker/wiki/Setup
