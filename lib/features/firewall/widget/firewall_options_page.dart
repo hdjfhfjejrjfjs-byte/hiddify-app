@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gap/gap.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/widget/section_header.dart';
+import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/firewall/model/firewall_models.dart';
@@ -199,7 +201,8 @@ class FirewallOptionsPage extends ConsumerWidget {
     final dnsProtection = ref.watch(FirewallPreferences.dnsLeakProtection);
     final allowedCidrs = ref.watch(FirewallPreferences.allowedCidrs);
     final allowedDns = ref.watch(FirewallPreferences.allowedDns);
-    final blockedCidrs = ref.watch(FirewallPreferences.blockedCidrs);
+    final globalBlocklist = ref.watch(blocklistNotifierProvider);
+    final syncedBlockedIpCount = globalBlocklist.enabledIpCount;
     final serviceMode = ref.watch(ConfigOptions.serviceMode);
     final status = ref.watch(firewallNotifierProvider);
     final isAppleNeBackend =
@@ -501,22 +504,55 @@ class FirewallOptionsPage extends ConsumerWidget {
             ),
             onRemove: ref.read(firewallNotifierProvider.notifier).removeAllowedDns,
           ),
-          _ExceptionChipSection(
-            sectionKey: const ValueKey('firewall_blocked_cidrs_section'),
-            icon: Icons.block_rounded,
-            title: text.blockedCidrs,
-            subtitle: text.blockedCidrsHint,
-            emptyLabel: text.noneConfigured,
-            addLabel: text.addEntry,
-            items: blockedCidrs,
-            onAddPressed: () => _showAddEntryDialog(
-              context: context,
-              t: t,
-              title: text.blockedCidrs,
-              hint: text.inputIpCidrHint,
-              onSubmit: ref.read(firewallNotifierProvider.notifier).addBlockedCidr,
+          Padding(
+            key: const ValueKey('firewall_blocked_cidrs_section'),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+            child: Material(
+              color: scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(14),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const ValueKey('firewall_open_blocklist_btn'),
+                onTap: () => context.pushNamed('blocklist'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
+                    children: [
+                      Icon(Icons.gpp_bad_rounded, color: semantic.danger, size: 22),
+                      const Gap(12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              t.pages.settings.blocklist.firewallSyncCardTitle,
+                              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                            const Gap(2),
+                            Text(
+                              t.pages.settings.blocklist.firewallSyncCardSubtitle(
+                                count: syncedBlockedIpCount,
+                              ),
+                              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Gap(8),
+                      Text(
+                        t.pages.settings.blocklist.openBlocklist,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: scheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const Gap(2),
+                      Icon(Icons.chevron_right_rounded, size: 18, color: scheme.primary),
+                    ],
+                  ),
+                ),
+              ),
             ),
-            onRemove: ref.read(firewallNotifierProvider.notifier).removeBlockedCidr,
           ),
         ],
         if (status.allowedEndpoints.isNotEmpty)

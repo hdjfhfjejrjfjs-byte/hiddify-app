@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:hiddify/core/directories/directories_provider.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
@@ -74,6 +76,16 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
     ref.listen(FirewallPreferences.allowedCidrs, (_, _) => triggerAutoSync());
     ref.listen(FirewallPreferences.allowedDns, (_, _) => triggerAutoSync());
     ref.listen(FirewallPreferences.blockedCidrs, (_, _) => triggerAutoSync());
+    ref.listen(
+      blocklistNotifierProvider.select((s) => s.enabledIpCidrs),
+      (prev, next) {
+        if (listEquals(prev, next)) return;
+        // Only sync OS host firewall automatically when KillSwitch (Soft or Strict) is enabled;
+        // never force-prompt administrator elevation when KillSwitch is Off.
+        if (!ref.read(FirewallPreferences.mode).isEnabled) return;
+        triggerAutoSync();
+      },
+    );
     ref.listen(ConfigOptions.serviceMode, (_, _) => triggerAutoSync());
     ref.listen(ConfigOptions.mixedPort, (_, _) => triggerAutoSync());
     ref.listen(Preferences.startedByUser, (_, _) => triggerAutoSync());
@@ -383,6 +395,12 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
     final useAppleNe = _usesAppleNetworkExtension();
     final corePaths = _resolveDesktopCoreExecutables();
 
+    final unifiedBlockedCidrs = <String>{
+      ...ref.read(FirewallPreferences.blockedCidrs),
+      ...ref.read(blocklistNotifierProvider).enabledIpCidrs,
+    }.toList()
+      ..sort();
+
     return FirewallPolicyInput(
       workingDir: workingDir,
       mode: ref.read(FirewallPreferences.mode),
@@ -394,7 +412,7 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
       dnsLeakProtection: ref.read(FirewallPreferences.dnsLeakProtection),
       allowedEndpoints: endpoints,
       allowedCidrs: ref.read(FirewallPreferences.allowedCidrs),
-      blockedCidrs: ref.read(FirewallPreferences.blockedCidrs),
+      blockedCidrs: unifiedBlockedCidrs,
       allowedDns: ref.read(FirewallPreferences.allowedDns),
       coreExecutablePath: corePaths.firstOrNull,
       coreExecutablePaths: corePaths,

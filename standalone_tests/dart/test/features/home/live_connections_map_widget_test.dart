@@ -1021,7 +1021,7 @@ void main() {
   _registerAuditPolishTests();
 }
 
-class _FakeQuickBlocklistController implements QuickIpBlocklistController {
+class _FakeQuickBlocklistController extends QuickIpBlocklistController {
   _FakeQuickBlocklistController({
     required this.onBlock,
     required this.onUnblock,

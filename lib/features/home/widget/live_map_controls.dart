@@ -8,9 +8,9 @@ import 'package:hiddify/core/localization/locale_preferences.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
-import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/utils/geo_region_resolver.dart';
+import 'package:hiddify/features/blocklist/model/blocklist_models.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
 import 'package:hiddify/features/home/notifier/live_connections_notifier.dart';
 import 'package:hiddify/features/home/notifier/quick_ip_blocklist_controller.dart';
@@ -731,7 +731,9 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
   String? _bannerMessage;
   bool _bannerIsError = false;
   String? _bannerUndoCidr;
+  String? _bannerUndoSubnet;
   String? _bannerUndoDomain;
+  String? _bannerUndoSuffix;
   bool _bannerShowManageRule = false;
   bool _bannerUndoBusy = false;
 
@@ -809,7 +811,9 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
     _bannerMessage = null;
     _bannerIsError = false;
     _bannerUndoCidr = null;
+    _bannerUndoSubnet = null;
     _bannerUndoDomain = null;
+    _bannerUndoSuffix = null;
     _bannerShowManageRule = false;
   }
 
@@ -817,7 +821,9 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
     String message, {
     bool isError = false,
     String? undoCidr,
+    String? undoSubnet,
     String? undoDomain,
+    String? undoSuffix,
     bool showManageRule = false,
   }) {
     _bannerAutoDismissTimer?.cancel();
@@ -825,7 +831,9 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
     _bannerMessage = message;
     _bannerIsError = isError;
     _bannerUndoCidr = undoCidr;
+    _bannerUndoSubnet = undoSubnet;
     _bannerUndoDomain = undoDomain;
+    _bannerUndoSuffix = undoSuffix;
     _bannerShowManageRule = showManageRule;
     if (!isError) {
       _bannerAutoDismissTimer = Timer(const Duration(milliseconds: 4500), () {
@@ -838,14 +846,9 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
 
   void _openRoutingRulesSettings() {
     final router = GoRouter.maybeOf(context);
-    final isMobile = Breakpoint(context).isMobile();
     Navigator.of(context).pop();
     if (router == null) return;
-    if (isMobile) {
-      router.goNamed('routingOptions');
-    } else {
-      router.goNamed('settings', queryParameters: const {'section': 'routing'});
-    }
+    unawaited(router.pushNamed('blocklist'));
   }
 
   Future<void> _blockConnectionIp(LiveConnectionEntry conn, Translations t) async {
@@ -867,7 +870,9 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
           _showBanner(
             result.status == QuickBlockIpStatus.fakeIp
                 ? liveStrings.blockIpFakeHint
-                : liveStrings.blockIpFailed,
+                : result.status == QuickBlockIpStatus.protectedServer
+                    ? liveStrings.blockProtectedHint(target: result.conflictDetail ?? conn.destinationIp)
+                    : liveStrings.blockIpFailed,
             isError: true,
           );
         });
@@ -875,11 +880,11 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
       }
 
       final cidr = result.cidr!;
-      // Immediately sever active sockets targeting this blocked IP so the block takes effect right away.
+      final isHistoricalBlocked = conn.id.startsWith('blk-');
       final activeConnections = ref.read(liveConnectionsNotifierProvider).connections;
-      final idsToClose = <String>{conn.id};
+      final idsToClose = <String>{if (!isHistoricalBlocked) conn.id};
       for (final item in activeConnections) {
-        if (item.id == conn.id) continue;
+        if (item.id == conn.id || item.id.startsWith('blk-')) continue;
         final itemCheck = validateBlockableIp(
           item.destinationIp,
           isFake: item.isFakeIp,
@@ -890,9 +895,11 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
         }
       }
       final liveNotifier = ref.read(liveConnectionsNotifierProvider.notifier);
-      await Future.wait(
-        idsToClose.map((id) => liveNotifier.closeConnection(id).catchError((_) => false)),
-      );
+      if (idsToClose.isNotEmpty) {
+        await Future.wait(
+          idsToClose.map((id) => liveNotifier.closeConnection(id).catchError((_) => false)),
+        );
+      }
       if (!mounted) return;
       setState(() {
         if (_expandedConnId == conn.id) {
@@ -908,6 +915,124 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
       if (mounted) {
         setState(() => _blockingIds.remove(conn.id));
       }
+    }
+  }
+
+  Future<void> _blockConnectionSubnet(LiveConnectionEntry conn, String subnetCidr, Translations t) async {
+    if (_blockingIds.contains(conn.id)) return;
+    final liveStrings = t.pages.home.map.live;
+    setState(() {
+      _blockingIds.add(conn.id);
+      _clearBanner();
+    });
+    try {
+      final result = await ref.read(quickIpBlocklistControllerProvider).blockCidr(subnetCidr);
+      if (!mounted) return;
+      if (!result.isSuccess || result.cidr == null) {
+        setState(() {
+          _showBanner(
+            result.status == QuickBlockIpStatus.protectedServer
+                ? liveStrings.blockProtectedHint(target: result.conflictDetail ?? subnetCidr)
+                : liveStrings.blockIpFailed,
+            isError: true,
+          );
+        });
+        return;
+      }
+      final cidr = result.cidr!;
+      final liveNotifier = ref.read(liveConnectionsNotifierProvider.notifier);
+      await liveNotifier.refreshNow(queueIfInFlight: true);
+      if (!mounted) return;
+      setState(() {
+        if (_expandedConnId == conn.id) _expandedConnId = null;
+        _showBanner(
+          liveStrings.blockIpAdded(ip: cidr),
+          undoSubnet: result.status == QuickBlockIpStatus.blocked ? cidr : null,
+          showManageRule: true,
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _blockingIds.remove(conn.id));
+    }
+  }
+
+  Future<void> _unblockSubnet(String subnetCidr, {required Translations t}) async {
+    if (_bannerUndoBusy) return;
+    final liveStrings = t.pages.home.map.live;
+    setState(() => _bannerUndoBusy = true);
+    try {
+      final result = await ref.read(quickIpBlocklistControllerProvider).unblockCidr(subnetCidr);
+      if (!mounted) return;
+      setState(() {
+        _showBanner(
+          result.isSuccess
+              ? liveStrings.blockIpRemoved(ip: result.cidr ?? subnetCidr)
+              : liveStrings.blockIpFailed,
+          isError: !result.isSuccess,
+          showManageRule: result.isSuccess,
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _bannerUndoBusy = false);
+    }
+  }
+
+  Future<void> _blockConnectionRootSuffix(LiveConnectionEntry conn, String rootDomain, Translations t) async {
+    if (_blockingDomainIds.contains(conn.id)) return;
+    final liveStrings = t.pages.home.map.live;
+    setState(() {
+      _blockingDomainIds.add(conn.id);
+      _clearBanner();
+    });
+    try {
+      final result = await ref.read(quickIpBlocklistControllerProvider).blockDomainSuffix(rootDomain);
+      if (!mounted) return;
+      if (!result.isSuccess || result.domain == null) {
+        setState(() {
+          _showBanner(
+            result.status == QuickBlockDomainStatus.protectedServer
+                ? liveStrings.blockProtectedHint(target: result.conflictDetail ?? rootDomain)
+                : liveStrings.blockDomainFailed,
+            isError: true,
+          );
+        });
+        return;
+      }
+      final suffix = result.domain!;
+      final liveNotifier = ref.read(liveConnectionsNotifierProvider.notifier);
+      await liveNotifier.refreshNow(queueIfInFlight: true);
+      if (!mounted) return;
+      setState(() {
+        if (_expandedConnId == conn.id) _expandedConnId = null;
+        _showBanner(
+          liveStrings.blockDomainAdded(domain: '*.$suffix'),
+          undoSuffix: result.status == QuickBlockDomainStatus.blocked ? suffix : null,
+          showManageRule: true,
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _blockingDomainIds.remove(conn.id));
+    }
+  }
+
+  Future<void> _unblockSuffix(String suffix, {required Translations t}) async {
+    if (_bannerUndoBusy) return;
+    final liveStrings = t.pages.home.map.live;
+    setState(() => _bannerUndoBusy = true);
+    try {
+      final result = await ref.read(quickIpBlocklistControllerProvider).unblockDomainSuffix(suffix);
+      if (!mounted) return;
+      setState(() {
+        _showBanner(
+          result.isSuccess
+              ? liveStrings.blockDomainRemoved(domain: '*.${result.domain ?? suffix}')
+              : liveStrings.blockDomainFailed,
+          isError: !result.isSuccess,
+          showManageRule: result.isSuccess,
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _bannerUndoBusy = false);
     }
   }
 
@@ -962,24 +1087,32 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
       if (!mounted) return;
       if (!result.isSuccess || result.domain == null) {
         setState(() {
-          _showBanner(liveStrings.blockDomainFailed, isError: true);
+          _showBanner(
+            result.status == QuickBlockDomainStatus.protectedServer
+                ? liveStrings.blockProtectedHint(target: result.conflictDetail ?? conn.host)
+                : liveStrings.blockDomainFailed,
+            isError: true,
+          );
         });
         return;
       }
 
       final domain = result.domain!;
+      final isHistoricalBlocked = conn.id.startsWith('blk-');
       final activeConnections = ref.read(liveConnectionsNotifierProvider).connections;
-      final idsToClose = <String>{conn.id};
+      final idsToClose = <String>{if (!isHistoricalBlocked) conn.id};
       for (final item in activeConnections) {
-        if (item.id == conn.id) continue;
+        if (item.id == conn.id || item.id.startsWith('blk-')) continue;
         if (normalizeDomainEntry(item.host) == domain) {
           idsToClose.add(item.id);
         }
       }
       final liveNotifier = ref.read(liveConnectionsNotifierProvider.notifier);
-      await Future.wait(
-        idsToClose.map((id) => liveNotifier.closeConnection(id).catchError((_) => false)),
-      );
+      if (idsToClose.isNotEmpty) {
+        await Future.wait(
+          idsToClose.map((id) => liveNotifier.closeConnection(id).catchError((_) => false)),
+        );
+      }
       if (!mounted) return;
       setState(() {
         if (_expandedConnId == conn.id) {
@@ -1165,6 +1298,12 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                         ),
                       ],
                     ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('live_sheet_open_blocklist_btn'),
+                    tooltip: liveStrings.manageBlocklist,
+                    onPressed: _openRoutingRulesSettings,
+                    icon: Icon(Icons.gpp_bad_outlined, color: semantic.danger),
                   ),
                   IconButton(
                     key: const ValueKey('live_sheet_toggle_refresh_btn'),
@@ -1377,7 +1516,10 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                           style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurface),
                         ),
                       ),
-                      if (_bannerUndoCidr != null || _bannerUndoDomain != null) ...[
+                      if (_bannerUndoCidr != null ||
+                          _bannerUndoSubnet != null ||
+                          _bannerUndoDomain != null ||
+                          _bannerUndoSuffix != null) ...[
                         const Gap(4),
                         TextButton(
                           key: const ValueKey('live_sheet_banner_undo_btn'),
@@ -1390,9 +1532,13 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                           onPressed: _bannerUndoBusy
                               ? null
                               : () => unawaited(
-                                    _bannerUndoDomain != null
-                                        ? _unblockDomain(_bannerUndoDomain!, t: t)
-                                        : _unblockIp(_bannerUndoCidr!, t: t),
+                                    _bannerUndoSuffix != null
+                                        ? _unblockSuffix(_bannerUndoSuffix!, t: t)
+                                        : _bannerUndoDomain != null
+                                            ? _unblockDomain(_bannerUndoDomain!, t: t)
+                                            : _bannerUndoSubnet != null
+                                                ? _unblockSubnet(_bannerUndoSubnet!, t: t)
+                                                : _unblockIp(_bannerUndoCidr!, t: t),
                                   ),
                           child: Text(liveStrings.blockIpUndo),
                         ),
@@ -1651,13 +1797,21 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
           dnsMode: conn.dnsMode,
         );
         final blockCidr = ipCheck.cidr;
+        final subnetCidr = blockCidr != null ? toSubnetCidr(conn.destinationIp) : null;
         final isQuickBlocked = blockCidr != null && blocklistState.isQuickBlocked(blockCidr);
         final isBlockedByOther = blockCidr != null && !isQuickBlocked && blocklistState.isBlockedByOtherRule(blockCidr);
         final blockDomain = validateBlockableDomain(conn.host).domain;
+        final rootSuffix = blockDomain != null ? extractRegistrableDomain(blockDomain) : null;
         final isQuickDomainBlocked = blockDomain != null && blocklistState.isQuickDomainBlocked(blockDomain);
         final isDomainBlockedByOther =
             blockDomain != null && !isQuickDomainBlocked && blocklistState.isDomainBlockedByOtherRule(blockDomain);
-        final isIpBlocked = isQuickBlocked || isBlockedByOther || isQuickDomainBlocked || isDomainBlockedByOther;
+        final isIpBlocked = isQuickBlocked ||
+            isBlockedByOther ||
+            isQuickDomainBlocked ||
+            isDomainBlockedByOther ||
+            (blockCidr != null && blocklistState.isIpCovered(conn.destinationIp)) ||
+            (blockDomain != null && blocklistState.isDomainBlocked(blockDomain));
+        final isHistoricalBlocked = conn.id.startsWith('blk-');
         final routeColor = switch (conn.routeKind) {
           LiveRouteKind.proxy => semantic.success,
           LiveRouteKind.direct => semantic.info,
@@ -2004,27 +2158,108 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                                   label: Text(liveStrings.blockIp),
                                 ),
                               ),
-                            FilledButton.tonalIcon(
-                              key: ValueKey('live_conn_close_${conn.id}'),
-                              style: FilledButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                backgroundColor: semantic.danger.withValues(alpha: 0.14),
-                                foregroundColor: semantic.danger,
-                              ),
-                              onPressed: isClosing ? null : () => unawaited(_closeConnection(conn.id, t)),
-                              icon: isClosing
-                                  ? SizedBox(
-                                      width: 14,
-                                      height: 14,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 1.8,
-                                        color: semantic.danger,
+                            if (rootSuffix != null || subnetCidr != null)
+                              PopupMenuButton<String>(
+                                key: ValueKey('live_conn_block_more_${conn.id}'),
+                                tooltip: liveStrings.blockMoreMenu,
+                                onSelected: (choice) {
+                                  if (choice == 'suffix' && rootSuffix != null) {
+                                    unawaited(_blockConnectionRootSuffix(conn, rootSuffix, t));
+                                  } else if (choice == 'subnet' && subnetCidr != null) {
+                                    unawaited(_blockConnectionSubnet(conn, subnetCidr, t));
+                                  } else if (choice == 'manage') {
+                                    _openRoutingRulesSettings();
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  if (rootSuffix != null)
+                                    PopupMenuItem(
+                                      value: 'suffix',
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.public_off_rounded, size: 16, color: semantic.danger),
+                                          const Gap(8),
+                                          Flexible(
+                                            child: Text(
+                                              liveStrings.blockRootSuffix(domain: rootSuffix),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    )
-                                  : const Icon(Icons.close_rounded, size: 15),
-                              label: Text(liveStrings.closeConnection),
-                            ),
+                                    ),
+                                  if (subnetCidr != null)
+                                    PopupMenuItem(
+                                      value: 'subnet',
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.hub_outlined, size: 16, color: semantic.warning),
+                                          const Gap(8),
+                                          Flexible(
+                                            child: Text(
+                                              liveStrings.blockSubnet(cidr: subnetCidr),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  const PopupMenuDivider(),
+                                  PopupMenuItem(
+                                    value: 'manage',
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.gpp_bad_outlined, size: 16, color: scheme.primary),
+                                        const Gap(8),
+                                        Text(liveStrings.manageBlocklist),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.7)),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        liveStrings.blockMoreMenu,
+                                        style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurface),
+                                      ),
+                                      const Gap(2),
+                                      Icon(Icons.arrow_drop_down_rounded, size: 16, color: scheme.onSurfaceVariant),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            if (!isHistoricalBlocked)
+                              FilledButton.tonalIcon(
+                                key: ValueKey('live_conn_close_${conn.id}'),
+                                style: FilledButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  backgroundColor: semantic.danger.withValues(alpha: 0.14),
+                                  foregroundColor: semantic.danger,
+                                ),
+                                onPressed: isClosing ? null : () => unawaited(_closeConnection(conn.id, t)),
+                                icon: isClosing
+                                    ? SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 1.8,
+                                          color: semantic.danger,
+                                        ),
+                                      )
+                                    : const Icon(Icons.close_rounded, size: 15),
+                                label: Text(liveStrings.closeConnection),
+                              ),
                           ],
                         ),
                       ),

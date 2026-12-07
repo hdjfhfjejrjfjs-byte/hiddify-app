@@ -31,6 +31,7 @@ import 'package:meta/meta.dart';
 
 abstract interface class ConnectionRepository {
   SingboxConfigOption? get configOptionsSnapshot;
+  void updateConfigOptionsSnapshot(SingboxConfigOption options);
 
   TaskEither<ConnectionFailure, Unit> setup();
   Stream<ConnectionStatus> watchConnectionStatus();
@@ -62,6 +63,11 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
   SingboxConfigOption? _configOptionsSnapshot;
   @override
   SingboxConfigOption? get configOptionsSnapshot => _configOptionsSnapshot;
+
+  @override
+  void updateConfigOptionsSnapshot(SingboxConfigOption options) {
+    _configOptionsSnapshot = options;
+  }
 
   bool _initialized = false;
 

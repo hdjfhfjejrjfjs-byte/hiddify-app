@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
+import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
 import 'package:hiddify/features/connection/data/connection_data_providers.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
@@ -98,6 +99,17 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
         // notifier is not rebuilt, and a snapshot taken earlier would go stale.
         final serviceSingboxOptions = ref.read(connectionRepositoryProvider).configOptionsSnapshot;
         if (next == serviceSingboxOptions) continue;
+
+        // If ONLY `blocklist` changed and `BlocklistNotifier` already pushed it live via
+        // `PUT /blocklist`, skip full config hot-reload/reconnect and just sync our snapshot.
+        if (serviceSingboxOptions != null &&
+            jsonEncode(serviceSingboxOptions.copyWith(blocklist: next.blocklist).toJson()) ==
+                jsonEncode(next.toJson()) &&
+            ref.read(blocklistNotifierProvider.notifier).wasLivePushed(next.blocklist)) {
+          ref.read(connectionRepositoryProvider).updateConfigOptionsSnapshot(next);
+          state = const AsyncData(false);
+          continue;
+        }
 
         // router mode readies the system (IP forwarding) only when the core starts, so a change
         // between it and VPN mode, the same TUN, is a reconnect too, never a hot reload
