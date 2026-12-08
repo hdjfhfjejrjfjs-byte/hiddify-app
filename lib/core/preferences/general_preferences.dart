@@ -64,6 +64,13 @@ abstract class Preferences {
     validator: (value) => value >= 180.0 && value <= 360.0,
   );
 
+  /// User's custom height fraction for `QuickSettingsModal` (`null` uses the adaptive default).
+  static final quickSettingsSheetHeight = PreferencesNotifier.create<double?, double?>(
+    "quick_settings_sheet_height",
+    null,
+    validator: (value) => value == null || (value >= 0.15 && value <= 0.96),
+  );
+
   /// Whether the proxy list shows the sleeping proxies keep top leaves at rest: open at first, then as the
   /// user left it.
   static final showSleepingProxies = PreferencesNotifier.create<bool, bool>("show_sleeping_proxies", true);

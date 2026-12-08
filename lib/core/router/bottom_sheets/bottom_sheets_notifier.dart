@@ -21,7 +21,12 @@ class BottomSheetsNotifier extends _$BottomSheetsNotifier {
   @override
   void build() {}
 
-  Future<T?> _show<T>({required Widget child, required bool isScrollControlled}) async {
+  Future<T?> _show<T>({
+    required Widget child,
+    required bool isScrollControlled,
+    bool showDragHandle = true,
+    bool useSafeArea = false,
+  }) async {
     final context = rootNavKey.currentContext;
     if (context == null) return null;
     // ref.read(popupCountNotifierProvider.notifier).increase();
@@ -31,7 +36,8 @@ class BottomSheetsNotifier extends _$BottomSheetsNotifier {
       useRootNavigator: true,
       constraints: BottomSheetConst.boxConstraints,
       isScrollControlled: isScrollControlled,
-      showDragHandle: true,
+      showDragHandle: showDragHandle,
+      useSafeArea: useSafeArea,
       shape: const RoundedRectangleBorder(borderRadius: BottomSheetConst.borderRadius),
       clipBehavior: Clip.antiAlias,
       builder: (context) => Padding(
@@ -73,7 +79,12 @@ class BottomSheetsNotifier extends _$BottomSheetsNotifier {
 
   Future<void> showProfilesOverview() async => await _show(isScrollControlled: true, child: const ProfilesModal());
 
-  Future<void> showQuickSettings() async => await _show(isScrollControlled: false, child: const QuickSettingsModal());
+  Future<void> showQuickSettings() async => await _show(
+    isScrollControlled: true,
+    showDragHandle: false,
+    useSafeArea: true,
+    child: const QuickSettingsModal(),
+  );
 
   Future<void> showLogsShare() async => await _show(isScrollControlled: false, child: const LogsShareModal());
 
