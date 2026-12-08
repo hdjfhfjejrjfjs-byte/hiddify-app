@@ -18,6 +18,7 @@ import 'package:hiddify/features/proxy/overview/offline_proxies_provider.dart';
 import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:hiddify/features/settings/overview/sections/chain_options_page.dart';
 import 'package:hiddify/features/settings/overview/settings_page.dart';
+import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -43,6 +44,11 @@ class _StubProfilesNotifier extends ProfilesNotifier {
 class _StubConnectedNotifier extends ConnectionNotifier {
   @override
   Stream<ConnectionStatus> build() => Stream.value(const Connected());
+}
+
+class _StubStatsNotifier extends StatsNotifier {
+  @override
+  Stream<SystemInfo> build() => Stream.value(SystemInfo.create());
 }
 
 class _StubMainOutbounds extends MainOutboundsNotifier {
@@ -239,6 +245,7 @@ void main() {
         mainOutboundsNotifierProvider.overrideWith(() => _StubMainOutbounds(groupList)),
         proxiesOverviewNotifierProvider.overrideWith(() => _StubProxiesOverview(group)),
         activeProfileProxiesProvider.overrideWith((_) => Future.value(const [])),
+        statsNotifierProvider.overrideWith(_StubStatsNotifier.new),
       ],
     );
     addTearDown(container.dispose);

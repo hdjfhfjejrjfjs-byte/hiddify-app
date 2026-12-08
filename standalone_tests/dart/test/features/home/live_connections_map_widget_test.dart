@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/localization/translations.dart';
@@ -20,12 +21,14 @@ import 'package:hiddify/features/home/notifier/quick_ip_blocklist_controller.dar
 import 'package:hiddify/features/home/widget/home_compact_controls.dart';
 import 'package:hiddify/features/home/widget/home_geo_ip_map.dart';
 import 'package:hiddify/features/home/widget/home_map_overlays.dart';
+import 'package:hiddify/features/home/widget/live_map_controls.dart';
 import 'package:hiddify/features/home/widget/world_map_painters.dart';
 import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/proxy/model/connection_health.dart';
 import 'package:hiddify/features/proxy/overview/offline_proxies_provider.dart';
 import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
+import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -150,6 +153,7 @@ void main() {
           mainOutboundsNotifierProvider.overrideWith(_StubMainOutbounds.new),
           proxiesOverviewNotifierProvider.overrideWith(_StubOverviewNotifier.new),
           activeProfileProxiesProvider.overrideWith((_) => Future.value(const [])),
+          statsNotifierProvider.overrideWith(_StubStatsNotifier.new),
           clashConnectionsFetcherProvider.overrideWithValue(({required int port, required String secret}) async {
             fetchCount++;
             capturedPort = port;
@@ -637,6 +641,7 @@ void main() {
           mainOutboundsNotifierProvider.overrideWith(_StubMainOutbounds.new),
           proxiesOverviewNotifierProvider.overrideWith(_StubOverviewNotifier.new),
           activeProfileProxiesProvider.overrideWith((_) => Future.value(const [])),
+          statsNotifierProvider.overrideWith(_StubStatsNotifier.new),
           clashConnectionsFetcherProvider.overrideWithValue(
             ({required int port, required String secret}) async => ClashFetchSuccess(overlappingResponse),
           ),
@@ -876,6 +881,7 @@ void main() {
           mainOutboundsNotifierProvider.overrideWith(_StubMainOutbounds.new),
           proxiesOverviewNotifierProvider.overrideWith(_StubOverviewNotifier.new),
           activeProfileProxiesProvider.overrideWith((_) => Future.value(const [])),
+          statsNotifierProvider.overrideWith(_StubStatsNotifier.new),
           clashConnectionsFetcherProvider.overrideWithValue(
             ({required int port, required String secret}) async => ClashFetchSuccess(
               RawClashConnectionsResponse(
@@ -1188,6 +1194,114 @@ void _registerAuditPolishTests() {
       expect(spySheets.healthSheetOpened, 1);
     },
   );
+
+  testWidgets(
+    'Bottom-left live traffic and speed HUD merges into one single-row pill on wide collapsed desktop and one two-row card on narrow mobile',
+    (tester) async {
+      final appTheme = AppTheme(AppThemeMode.system, 'en');
+
+      // 1. Wide desktop with collapsed sidebar -> single-row merged stadium pill with speed readout
+      tester.view.physicalSize = const Size(1100, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      SharedPreferences.setMockInitialValues({
+        'live_map_show_connections': true,
+        'live_map_refresh_enabled': true,
+        'live_map_refresh_interval_seconds': 3,
+        'sidebar_collapsed': true,
+        'reduce_animations': true,
+      });
+      final collapsedPrefs = await SharedPreferences.getInstance();
+
+      final desktopContainer = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWith((_) => Future.value(collapsedPrefs)),
+          translationsProvider.overrideWith((_) => AppLocale.en.build()),
+          connectionNotifierProvider.overrideWith(_ConnectedStubNotifier.new),
+          mainOutboundsNotifierProvider.overrideWith(_StubMainOutbounds.new),
+          proxiesOverviewNotifierProvider.overrideWith(_StubOverviewNotifier.new),
+          activeProfileProxiesProvider.overrideWith((_) => Future.value(const [])),
+          statsNotifierProvider.overrideWith(_StubStatsNotifier.new),
+          clashConnectionsFetcherProvider.overrideWithValue(
+            ({required int port, required String secret}) async => ClashFetchSuccess(_sampleClashResponse()),
+          ),
+        ],
+      );
+      addTearDown(desktopContainer.dispose);
+      await desktopContainer.read(sharedPreferencesProvider.future);
+      await desktopContainer.read(translationsProvider.future);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: desktopContainer,
+          child: MaterialApp(
+            theme: appTheme.lightTheme(null),
+            darkTheme: appTheme.darkTheme(null),
+            themeMode: ThemeMode.dark,
+            home: const Scaffold(body: SizedBox.expand(child: HomeGeoIpMap())),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      final desktopChip = find.byType(MapLiveTrafficChip);
+      expect(desktopChip, findsOneWidget);
+      expect(find.byKey(const ValueKey('map_live_speed_readout')), findsOneWidget);
+      expect(find.descendant(of: desktopChip, matching: find.byType(MapGlassSurface)), findsOneWidget);
+      expect(tester.getSize(desktopChip).height, AppHudConst.pillHeight);
+
+      final desktopInspectorRect = tester.getRect(find.byKey(const ValueKey('map_live_traffic_inspector_btn')));
+      final desktopSpeedRect = tester.getRect(find.byKey(const ValueKey('map_live_speed_readout')));
+      expect(desktopSpeedRect.left, greaterThan(desktopInspectorRect.right));
+      expect((desktopSpeedRect.center.dy - desktopInspectorRect.center.dy).abs(), lessThan(4.0));
+
+      // 2. Narrow mobile viewport (380px) -> single unified two-row glass card (speed below live controls)
+      tester.view.physicalSize = const Size(380, 700);
+      tester.view.devicePixelRatio = 1.0;
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: desktopContainer,
+          child: MaterialApp(
+            theme: appTheme.lightTheme(null),
+            darkTheme: appTheme.darkTheme(null),
+            themeMode: ThemeMode.dark,
+            home: const Scaffold(body: SizedBox.expand(child: HomeGeoIpMap())),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final mobileChip = find.byType(MapLiveTrafficChip);
+      expect(mobileChip, findsOneWidget);
+      expect(find.byKey(const ValueKey('map_live_speed_readout')), findsOneWidget);
+      expect(find.descendant(of: mobileChip, matching: find.byType(MapGlassSurface)), findsOneWidget);
+      expect(tester.getSize(mobileChip).height, greaterThan(AppHudConst.pillHeight));
+
+      final mobileInspectorRect = tester.getRect(find.byKey(const ValueKey('map_live_traffic_inspector_btn')));
+      final mobileSpeedRect = tester.getRect(find.byKey(const ValueKey('map_live_speed_readout')));
+      expect(mobileSpeedRect.top, greaterThanOrEqualTo(mobileInspectorRect.bottom));
+
+      // Tapping controls inside the merged narrow card still opens the inspector cleanly
+      await tester.tap(find.byKey(const ValueKey('map_live_traffic_inspector_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Live connections'), findsOneWidget);
+    },
+  );
+}
+
+class _StubStatsNotifier extends StatsNotifier {
+  @override
+  Stream<SystemInfo> build() => Stream.value(
+        SystemInfo(
+          uplink: Int64(12288),
+          downlink: Int64(1572864),
+        ),
+      );
 }
 
 class _StubHighDelayActiveProxy extends ActiveProxyNotifier {

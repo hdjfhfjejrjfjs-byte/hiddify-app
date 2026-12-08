@@ -13,7 +13,6 @@ import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/firewall/model/firewall_models.dart';
 import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
-import 'package:hiddify/features/home/widget/home_map_overlays.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_top.dart';
@@ -22,9 +21,7 @@ import 'package:hiddify/features/proxy/model/proxy_entity.dart';
 import 'package:hiddify/features/proxy/overview/offline_proxies_provider.dart';
 import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
-import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
-import 'package:hiddify/utils/number_formatters.dart';
 import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -338,8 +335,8 @@ class HomeQuickSettingsIconButton extends ConsumerWidget {
   }
 }
 
-/// Shared visibility predicate for [AutoFallbackSpeedPill] so [HomeGeoIpMap] can position
-/// its bottom-start HUD controls cleanly above the speed pill without overlap across breakpoints.
+/// Shared visibility predicate for showing the fallback live speed readout inside
+/// [HomeGeoIpMap]'s bottom-start HUD when connected and the sidebar is collapsed or on mobile.
 bool isAutoFallbackSpeedPillVisible(BuildContext context, WidgetRef ref) {
   final isConnected = ref.watch(
     connectionNotifierProvider.select(
@@ -356,54 +353,4 @@ bool isAutoFallbackSpeedPillVisible(BuildContext context, WidgetRef ref) {
   final isMobile = breakpoint.isMobile();
   final isSidebarCollapsed = persistedCollapsed ?? !breakpoint.isDesktop();
   return isMobile || isSidebarCollapsed;
-}
-
-/// Translucent bottom-left live speed pill shown ONLY when connected AND sidebar is collapsed or on mobile.
-class AutoFallbackSpeedPill extends ConsumerWidget {
-  const AutoFallbackSpeedPill({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (!isAutoFallbackSpeedPillVisible(context, ref)) return const SizedBox.shrink();
-
-    final (uplink, downlink) = ref.watch(
-      statsNotifierProvider.select((stats) {
-        final s = stats.asData?.value;
-        return s == null ? (0, 0) : (s.uplink.toInt(), s.downlink.toInt());
-      }),
-    );
-
-    final theme = Theme.of(context);
-    final semantic = AppSemanticColors.of(context);
-
-    return MapGlassSurface(
-      stadium: true,
-      child: SizedBox(
-        height: AppHudConst.pillHeight,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('↑ ', style: theme.textTheme.labelMedium?.copyWith(color: semantic.info, fontWeight: FontWeight.w700)),
-              Text(
-                uplink.speed(),
-                style: theme.textTheme.labelMedium?.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              const Gap(10),
-              Text('↓ ', style: theme.textTheme.labelMedium?.copyWith(color: semantic.success, fontWeight: FontWeight.w700)),
-              Text(
-                downlink.speed(),
-                style: theme.textTheme.labelMedium?.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

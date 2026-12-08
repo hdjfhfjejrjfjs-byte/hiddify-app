@@ -1065,20 +1065,28 @@ class HomeGeoIpMap extends HookConsumerWidget {
                           ),
                         ),
 
-                      // 8. Bottom-Start Live Traffic & Dynamic Refresh Controls Pill (above AutoFallbackSpeedPill when present)
+                      // 8. Bottom-Start Unified Live Traffic, Dynamic Refresh & Fallback Speed HUD
                       if (isConnected)
                         PositionedDirectional(
                           start: 16,
-                          bottom: hasSpeedPill ? 58 : 16,
-                          child: MapLiveTrafficChip(
-                            showLiveConnections: showLiveConnections,
-                            snapshot: liveSnapshot,
-                            compact: viewW < 480,
-                            onOpenInspector: () => openInspector(),
-                            onOpenRefreshControls: () => unawaited(showMapRefreshControlsSheet(context)),
-                            onManualRefresh: showLiveConnections
-                                ? () => unawaited(ref.read(liveConnectionsNotifierProvider.notifier).refreshNow())
-                                : null,
+                          bottom: 16,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: math.max(160.0, viewW - 88.0)),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.bottomStart,
+                              child: MapLiveTrafficChip(
+                                showLiveConnections: showLiveConnections,
+                                snapshot: liveSnapshot,
+                                compact: viewW < 480,
+                                showSpeed: hasSpeedPill,
+                                onOpenInspector: () => openInspector(),
+                                onOpenRefreshControls: () => unawaited(showMapRefreshControlsSheet(context)),
+                                onManualRefresh: showLiveConnections
+                                    ? () => unawaited(ref.read(liveConnectionsNotifierProvider.notifier).refreshNow())
+                                    : null,
+                              ),
+                            ),
                           ),
                         ),
 

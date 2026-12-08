@@ -116,13 +116,6 @@ class HomePage extends HookConsumerWidget {
               ),
             ),
           ),
-
-          // Auto-fallback live speed pill at bottom-left ONLY when sidebar is collapsed or on mobile.
-          const PositionedDirectional(
-            start: 16,
-            bottom: 16,
-            child: AutoFallbackSpeedPill(),
-          ),
         ],
       ),
     );
