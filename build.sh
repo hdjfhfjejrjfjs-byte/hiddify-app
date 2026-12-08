@@ -41,10 +41,10 @@ PLUMESIGN_BIN="${PLUMESIGN:-}"
 BUILD_DMG=false
 SKIP_CODEGEN=false
 SKIP_RUST=false
-FORCE_LIBS=false
-FORCE_RUST=false
-FORCE_DEPS=false
-DO_CLEAN=false
+FORCE_LIBS=true
+FORCE_RUST=true
+FORCE_DEPS=true
+DO_CLEAN=true
 CHECK_ONLY=false
 SKIP_UPDATE_CHECK="${SKIP_UPDATE_CHECK:-0}"
 SENTRY_DSN="${SENTRY_DSN:-}"
@@ -1056,17 +1056,17 @@ run_interactive_wizard() {
   while true; do
     case $step in
       1)
-        # 重置任务相关标志（默认启用内容哈希增量构建，未变更模块自动跳过）
+        # 重置任务相关标志（默认勾选强制重编 Rust、hiddify-core、刷新依赖与代码生成及 flutter clean）
         INSTALL_ONLY=false
         CHECK_ONLY=false
         TROLLSTORE_MODE=false
         BUILD_DMG=false
         SKIP_CODEGEN=false
         SKIP_RUST=false
-        FORCE_LIBS=false
-        FORCE_RUST=false
-        FORCE_DEPS=false
-        DO_CLEAN=false
+        FORCE_LIBS=true
+        FORCE_RUST=true
+        FORCE_DEPS=true
+        DO_CLEAN=true
         multi_state=""
         BUILT_IOS_IPA=""
         BUILT_ARTIFACTS=()
@@ -1302,13 +1302,13 @@ run_interactive_wizard() {
 
         if [[ -z "$multi_state" ]]; then
           if [[ "$has_dmg_opt" == true ]]; then
-            multi_state="0 0 0 0 0 0 0 0"
+            multi_state="0 1 1 1 0 0 1 0"
           else
-            multi_state="0 0 0 0 0 0 0"
+            multi_state="1 1 1 0 0 1 0"
           fi
         fi
 
-        if tui_multiselect "构建附加开关 (默认按内容哈希增量缓存加速，按空格可勾选强制重编)" "$multi_state" "${multi_opts[@]}"; then
+        if tui_multiselect "构建附加开关 (默认已勾选强制重编 Rust / hiddify-core / 刷新依赖与代码生成 / flutter clean，按空格可切换)" "$multi_state" "${multi_opts[@]}"; then
           multi_state="${TUI_MULTI_SELECTED[*]}"
           local offset=0
           if [[ "$has_dmg_opt" == true ]]; then
