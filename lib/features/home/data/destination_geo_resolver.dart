@@ -51,43 +51,89 @@ const Set<String> _kGenericRepurposedCcTlds = {
 String normalizeDestinationIp(String raw) {
   var s = raw.trim();
   if (s.isEmpty) return '';
-  if (s.startsWith('[') && s.endsWith(']') && s.length > 2) {
+  if (s.codeUnitAt(0) == 0x5B && s.codeUnitAt(s.length - 1) == 0x5D && s.length > 2) {
     s = s.substring(1, s.length - 1);
   }
   final zoneIdx = s.indexOf('%');
   if (zoneIdx >= 0) {
     s = s.substring(0, zoneIdx);
   }
-  final lower = s.toLowerCase();
-  if (lower.startsWith('::ffff:')) {
-    final mapped = s.substring(7);
-    if (_parseIpv4Octets(mapped) != null) {
-      return mapped;
+  if (s.length > 7 && s.codeUnitAt(0) == 0x3A && s.codeUnitAt(1) == 0x3A) {
+    final lower = s.toLowerCase();
+    if (lower.startsWith('::ffff:')) {
+      final mapped = s.substring(7);
+      if (_tryParseIpv4Int(mapped) != null) {
+        return mapped;
+      }
     }
   }
   return s;
 }
 
-List<int>? _parseIpv4Octets(String ip) {
-  final parts = ip.split('.');
-  if (parts.length != 4) return null;
-  final out = List<int>.filled(4, 0);
-  for (var i = 0; i < 4; i++) {
-    final v = int.tryParse(parts[i]);
-    if (v == null || v < 0 || v > 255) return null;
-    out[i] = v;
+/// Zero-allocation pure-ASCII IPv4 parser returning a packed 32-bit unsigned int, or `null`.
+int? _tryParseIpv4Int(String ip) {
+  final len = ip.length;
+  if (len < 7 || len > 15) return null;
+  var result = 0;
+  var octets = 0;
+  var octet = 0;
+  var digits = 0;
+
+  for (var i = 0; i <= len; i++) {
+    final isEnd = i == len;
+    final ch = isEnd ? 0x2E : ip.codeUnitAt(i);
+    if (ch == 0x2E) {
+      if (digits == 0 || octet > 255) return null;
+      result = (result << 8) | octet;
+      octets++;
+      if (octets > 4) return null;
+      octet = 0;
+      digits = 0;
+      continue;
+    }
+    if (ch < 0x30 || ch > 0x39) return null;
+    octet = octet * 10 + (ch - 0x30);
+    digits++;
+    if (digits > 3) return null;
   }
-  return out;
+  return octets == 4 ? result : null;
 }
+
+bool _isIpv4FakeInt(int v4) {
+  final a = (v4 >> 24) & 0xFF;
+  final b = (v4 >> 16) & 0xFF;
+  return a == 198 && (b == 18 || b == 19);
+}
+
+bool _isIpv4PrivateOrReservedInt(int v4) {
+  final a = (v4 >> 24) & 0xFF;
+  final b = (v4 >> 16) & 0xFF;
+  final c = (v4 >> 8) & 0xFF;
+  if (a == 0) return true; // 0.0.0.0/8
+  if (a == 10) return true; // 10.0.0.0/8
+  if (a == 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
+  if (a == 127) return true; // 127.0.0.0/8 loopback
+  if (a == 169 && b == 254) return true; // 169.254.0.0/16 link-local
+  if (a == 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+  if (a == 192 && b == 0 && c == 0) return true; // 192.0.0.0/24 IETF
+  if (a == 192 && b == 0 && c == 2) return true; // TEST-NET-1
+  if (a == 192 && b == 168) return true; // 192.168.0.0/16
+  if (a == 198 && (b == 18 || b == 19)) return true; // 198.18.0.0/15 benchmark / FakeIP
+  if (a == 198 && b == 51 && c == 100) return true; // TEST-NET-2
+  if (a == 203 && b == 0 && c == 113) return true; // TEST-NET-3
+  if (a >= 224) return true; // multicast + reserved + broadcast
+  return false;
+}
+
+String _ipv4GeoCacheKeyFromInt(int v4) =>
+    'v4:${(v4 >> 24) & 0xFF}.${(v4 >> 16) & 0xFF}.${(v4 >> 8) & 0xFF}';
 
 /// Returns true if [ip] or [dnsMode] indicates a sing-box FakeIP (`198.18.0.0/15` or `fake-ip`).
 bool isFakeIp(String ip, {String dnsMode = ''}) {
-  if (dnsMode.trim().toLowerCase() == 'fake-ip') return true;
+  if (dnsMode.isNotEmpty && dnsMode.trim().toLowerCase() == 'fake-ip') return true;
   final norm = normalizeDestinationIp(ip);
-  final octets = _parseIpv4Octets(norm);
-  if (octets != null) {
-    return octets[0] == 198 && (octets[1] == 18 || octets[1] == 19);
-  }
+  final v4 = _tryParseIpv4Int(norm);
+  if (v4 != null) return _isIpv4FakeInt(v4);
   // sing-box default IPv6 FakeIP range: fc00::/18 (handled safely by private/ULA check as well)
   return false;
 }
@@ -98,26 +144,8 @@ bool isPrivateOrReservedIp(String ip) {
   final norm = normalizeDestinationIp(ip);
   if (norm.isEmpty) return false;
 
-  final v4 = _parseIpv4Octets(norm);
-  if (v4 != null) {
-    final a = v4[0];
-    final b = v4[1];
-    final c = v4[2];
-    if (a == 0) return true; // 0.0.0.0/8
-    if (a == 10) return true; // 10.0.0.0/8
-    if (a == 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
-    if (a == 127) return true; // 127.0.0.0/8 loopback
-    if (a == 169 && b == 254) return true; // 169.254.0.0/16 link-local
-    if (a == 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
-    if (a == 192 && b == 0 && c == 0) return true; // 192.0.0.0/24 IETF
-    if (a == 192 && b == 0 && c == 2) return true; // TEST-NET-1
-    if (a == 192 && b == 168) return true; // 192.168.0.0/16
-    if (a == 198 && (b == 18 || b == 19)) return true; // 198.18.0.0/15 benchmark / FakeIP
-    if (a == 198 && b == 51 && c == 100) return true; // TEST-NET-2
-    if (a == 203 && b == 0 && c == 113) return true; // TEST-NET-3
-    if (a >= 224) return true; // multicast + reserved + broadcast
-    return false;
-  }
+  final v4 = _tryParseIpv4Int(norm);
+  if (v4 != null) return _isIpv4PrivateOrReservedInt(v4);
 
   final addr = InternetAddress.tryParse(norm);
   if (addr == null || addr.type != InternetAddressType.IPv6) return false;
@@ -143,8 +171,8 @@ bool isPrivateOrReservedIp(String ip) {
     }
   }
   if (isV4Mapped && bytes[10] == 0xff && bytes[11] == 0xff) {
-    final mappedIp = '${bytes[12]}.${bytes[13]}.${bytes[14]}.${bytes[15]}';
-    return isPrivateOrReservedIp(mappedIp);
+    final mappedInt = (bytes[12] << 24) | (bytes[13] << 16) | (bytes[14] << 8) | bytes[15];
+    return _isIpv4PrivateOrReservedInt(mappedInt);
   }
 
   final b0 = bytes[0];
@@ -161,16 +189,17 @@ bool isPrivateOrReservedIp(String ip) {
 /// - Public IPv6 -> `/48` (`"v6:hhhh:hhhh:hhhh"`)
 /// Returns `null` if [ip] is invalid, FakeIP, or private/reserved.
 String? ipGeoCacheKey(String ip, {String dnsMode = ''}) {
+  if (dnsMode.isNotEmpty && dnsMode.trim().toLowerCase() == 'fake-ip') return null;
   final norm = normalizeDestinationIp(ip);
-  if (norm.isEmpty || isFakeIp(norm, dnsMode: dnsMode) || isPrivateOrReservedIp(norm)) {
-    return null;
-  }
+  if (norm.isEmpty) return null;
 
-  final v4 = _parseIpv4Octets(norm);
+  final v4 = _tryParseIpv4Int(norm);
   if (v4 != null) {
-    return 'v4:${v4[0]}.${v4[1]}.${v4[2]}';
+    if (_isIpv4FakeInt(v4) || _isIpv4PrivateOrReservedInt(v4)) return null;
+    return _ipv4GeoCacheKeyFromInt(v4);
   }
 
+  if (isPrivateOrReservedIp(norm)) return null;
   final addr = InternetAddress.tryParse(norm);
   if (addr != null && addr.type == InternetAddressType.IPv6) {
     final b = addr.rawAddress;
@@ -289,14 +318,24 @@ class DestinationGeoResolver {
     String dnsMode = '',
   }) {
     final normIp = normalizeDestinationIp(ip);
-    final fake = isFakeIp(normIp, dnsMode: dnsMode);
+    final dnsIsFake = dnsMode.isNotEmpty && dnsMode.trim().toLowerCase() == 'fake-ip';
+    final v4 = normIp.isNotEmpty ? _tryParseIpv4Int(normIp) : null;
 
-    if (!fake && normIp.isNotEmpty && isPrivateOrReservedIp(normIp)) {
-      return DestinationGeo.local;
-    }
-
-    // Tier 1: Bounded LRU cache hit by /24 or /48 prefix.
-    if (!fake && normIp.isNotEmpty) {
+    if (v4 != null) {
+      final fake = dnsIsFake || _isIpv4FakeInt(v4);
+      if (!fake) {
+        if (_isIpv4PrivateOrReservedInt(v4)) {
+          return DestinationGeo.local;
+        }
+        final cached = _getCached(_ipv4GeoCacheKeyFromInt(v4));
+        if (cached != null && !cached.isNegative && cached.geo != null) {
+          return cached.geo!;
+        }
+      }
+    } else if (normIp.isNotEmpty && !dnsIsFake) {
+      if (isPrivateOrReservedIp(normIp)) {
+        return DestinationGeo.local;
+      }
       final key = ipGeoCacheKey(normIp, dnsMode: dnsMode);
       if (key != null) {
         final cached = _getCached(key);
@@ -648,6 +687,14 @@ class TrafficSample {
   var totalDownBps = 0;
 
   final hubBuckets = <String, _HubAccumulator>{};
+  final procNameCache = <String, String>{};
+  final chainMetaCache = <String, ({
+    LiveRouteKind routeKind,
+    bool isChained,
+    String outboundTag,
+    List<String> cleanChains,
+  })>{};
+  final geoWorldPosCache = <DestinationGeo, Offset?>{};
 
   for (final conn in response.connections) {
     if (isInternalDnsConnection(conn)) continue;
@@ -682,16 +729,29 @@ class TrafficSample {
       downBps = cached.downBps;
     }
 
-    final routeKind = classifyRouteFromChains(conn.chains);
-    final isChained = routeKind == LiveRouteKind.proxy &&
-        isConnectionChained(conn.chains, globalChainActive: globalChainActive);
-    final outboundTag = resolveNormalizedOutboundTag(
-      conn.chains,
-      routeKind: routeKind,
-      activeExitTag: activeExitTag,
-    );
-    final cleanChains = conn.chains.map(cleanChainTag).where((s) => s.isNotEmpty).toList(growable: false);
-    final extractedName = extractProcessName(conn.processPath);
+    final chainKey = conn.chains.length == 1
+        ? conn.chains[0]
+        : (conn.chains.isEmpty ? '' : conn.chains.join('\x00'));
+    final chainMeta = chainMetaCache.putIfAbsent(chainKey, () {
+      final kind = classifyRouteFromChains(conn.chains);
+      final chained = kind == LiveRouteKind.proxy &&
+          isConnectionChained(conn.chains, globalChainActive: globalChainActive);
+      final outTag = resolveNormalizedOutboundTag(
+        conn.chains,
+        routeKind: kind,
+        activeExitTag: activeExitTag,
+      );
+      final cleaned = conn.chains.map(cleanChainTag).where((s) => s.isNotEmpty).toList(growable: false);
+      return (routeKind: kind, isChained: chained, outboundTag: outTag, cleanChains: cleaned);
+    });
+    final routeKind = chainMeta.routeKind;
+    final isChained = chainMeta.isChained;
+    final outboundTag = chainMeta.outboundTag;
+    final cleanChains = chainMeta.cleanChains;
+
+    final extractedName = conn.processPath.isEmpty
+        ? ''
+        : procNameCache.putIfAbsent(conn.processPath, () => extractProcessName(conn.processPath));
     final processName = extractedName.isNotEmpty ? extractedName : conn.processName;
     final fakeIp = isFakeIp(conn.destinationIp, dnsMode: conn.dnsMode);
 
@@ -764,7 +824,10 @@ class TrafficSample {
     final cc = geo.countryCode.toUpperCase();
     final cityKey = geo.city.trim().toLowerCase();
     final hubId = '${routeKind.name}:$cc:$cityKey:$outboundTag';
-    final worldPos = resolveDestinationWorldPos(geo, mapData: mapData);
+    final worldPos = geoWorldPosCache.putIfAbsent(
+      geo,
+      () => resolveDestinationWorldPos(geo, mapData: mapData),
+    );
 
     final bucket = hubBuckets.putIfAbsent(
       hubId,

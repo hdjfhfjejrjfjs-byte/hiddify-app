@@ -192,9 +192,17 @@ class BlocklistEntry {
     if (rawValue.isEmpty) return null;
     final rawKind = (json['kind'] ?? '').toString().trim();
     final kind = rawKind.isEmpty ? null : BlocklistEntryKind.fromWire(rawKind);
-    final parsed = parseBlocklistInput(rawValue, forcedKind: kind);
-    if (!parsed.isValid || parsed.parsed == null) return null;
-    final p = parsed.parsed!;
+
+    final ParsedBlocklistInput p;
+    final fastParsed = kind != null ? _tryFastParseCanonicalEntry(kind, rawValue) : null;
+    if (fastParsed != null) {
+      p = fastParsed;
+    } else {
+      final parsed = parseBlocklistInput(rawValue, forcedKind: kind);
+      if (!parsed.isValid || parsed.parsed == null) return null;
+      p = parsed.parsed!;
+    }
+
     final rawId = (json['id'] ?? '').toString().trim();
     return BlocklistEntry(
       id: rawId.isEmpty ? p.normalizedKey : rawId,
@@ -345,40 +353,49 @@ class GlobalBlocklistState {
     return set.toList()..sort();
   }
 
+  static final Expando<_CompiledBlocklistIndex> _indexCache = Expando<_CompiledBlocklistIndex>(
+    'GlobalBlocklistStateIndex',
+  );
+
+  _CompiledBlocklistIndex get _index =>
+      _indexCache[this] ?? (_indexCache[this] = _CompiledBlocklistIndex.build(entries));
+
   BlocklistEntry? findByNormalized(BlocklistEntryKind kind, String value) {
-    final key = '${kind.wireValue}:$value';
-    for (final entry in entries) {
-      if (entry.normalizedKey == key) return entry;
-    }
-    return null;
+    return _index.byNormalizedKey['${kind.wireValue}:$value'];
   }
 
   /// Returns the matching enabled entry if [rawIp] is covered by any active IP or CIDR entry.
   BlocklistEntry? matchEnabledIp(String rawIp) {
-    final parsed = _parseIpLiteral(rawIp);
-    if (parsed == null) return null;
-    for (final entry in entries) {
-      if (!entry.enabled || !entry.kind.isIpLike) continue;
-      if (cidrContainsIp(entry.value, parsed)) return entry;
+    if (entries.isEmpty) return null;
+    final trimmed = rawIp.trim();
+    if (trimmed.isEmpty) return null;
+    final idx = _index;
+    if (!idx.hasEnabledIp) return null;
+
+    // Fast path for plain IPv4 literals (zero InternetAddress allocation or FFI).
+    final v4Int = _tryParseIpv4ToInt(trimmed);
+    if (v4Int != null) {
+      return idx.matchIpv4Int(v4Int);
     }
-    return null;
+
+    final parsed = _parseIpLiteral(trimmed);
+    if (parsed == null) return null;
+    if (parsed.type == InternetAddressType.IPv4) {
+      final raw = parsed.rawAddress;
+      final ipInt = (raw[0] << 24) | (raw[1] << 16) | (raw[2] << 8) | raw[3];
+      return idx.matchIpv4Int(ipInt);
+    }
+    return idx.matchIpv6(parsed);
   }
 
   /// Returns the matching enabled entry if [rawDomain] is covered by any active domain or suffix entry.
   BlocklistEntry? matchEnabledDomain(String rawDomain) {
+    if (entries.isEmpty) return null;
+    final idx = _index;
+    if (!idx.hasEnabledDomain) return null;
     final dom = normalizeBlocklistDomain(rawDomain);
     if (dom == null) return null;
-    for (final entry in entries) {
-      if (!entry.enabled || !entry.kind.isDomainLike) continue;
-      if (entry.kind == BlocklistEntryKind.domain && entry.value == dom) {
-        return entry;
-      }
-      if (entry.kind == BlocklistEntryKind.domainSuffix &&
-          blocklistDomainSuffixMatches(dom, entry.value)) {
-        return entry;
-      }
-    }
-    return null;
+    return idx.matchDomain(dom);
   }
 
   Map<String, dynamic> toCoreJson() => {
@@ -454,8 +471,6 @@ class GlobalBlocklistState {
 // ---------------------------------------------------------------------------
 // Normalization, Parsing, Subnetting, Registrable Domain & Self-Lockout Logic
 // ---------------------------------------------------------------------------
-
-final RegExp _kDomainLabelRe = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
 
 const Set<String> _kMultiPartPublicSuffixes = {
   'co.uk',
@@ -617,18 +632,342 @@ String? normalizeBlocklistDomain(String raw) {
   while (s.endsWith('.')) {
     s = s.substring(0, s.length - 1);
   }
-  if (s.isEmpty || s.length > 253 || s == 'localhost' || !s.contains('.')) {
+  if (!_isValidNormalizedDomainAscii(s)) {
     return null;
-  }
-  if (InternetAddress.tryParse(_stripBracketsAndZone(s)) != null) {
-    return null;
-  }
-  final labels = s.split('.');
-  if (labels.length < 2) return null;
-  for (final label in labels) {
-    if (!_kDomainLabelRe.hasMatch(label)) return null;
   }
   return s;
+}
+
+/// Pure-ASCII O(len) validator for an already-trimmed, lowercased domain string (without trailing dot).
+/// Rejects empty, >253 chars, `localhost`, single-label hosts, numeric TLDs (IPv4 literals),
+/// invalid label characters, and labels with leading/trailing hyphens.
+bool _isValidNormalizedDomainAscii(String s) {
+  final len = s.length;
+  if (len < 3 || len > 253 || s == 'localhost') return false;
+
+  var labelStart = 0;
+  var labelCount = 0;
+  var lastLabelHasLetter = false;
+
+  for (var i = 0; i <= len; i++) {
+    final isEnd = i == len;
+    final ch = isEnd ? 0x2E : s.codeUnitAt(i);
+    if (ch == 0x2E) {
+      final labelLen = i - labelStart;
+      if (labelLen < 1 || labelLen > 63) return false;
+      final first = s.codeUnitAt(labelStart);
+      final last = s.codeUnitAt(i - 1);
+      if (first == 0x2D || last == 0x2D) return false;
+      labelCount++;
+      labelStart = i + 1;
+      if (!isEnd) lastLabelHasLetter = false;
+      continue;
+    }
+    final isLower = ch >= 0x61 && ch <= 0x7A;
+    final isDigit = ch >= 0x30 && ch <= 0x39;
+    final isHyphen = ch == 0x2D;
+    if (!isLower && !isDigit && !isHyphen) return false;
+    if (isLower) lastLabelHasLetter = true;
+  }
+
+  // At least 2 labels; final TLD must contain an ASCII letter (rules out IPv4 literals like 1.2.3.4).
+  return labelCount >= 2 && lastLabelHasLetter;
+}
+
+/// Fast pure-ASCII parser for canonical dotted-quad IPv4 literals into a packed 32-bit unsigned int.
+/// Returns `null` on non-IPv4 input, leading zeros (`01.2.3.4`), or out-of-range octets.
+int? _tryParseIpv4ToInt(String s, [int start = 0, int? end]) {
+  final limit = end ?? s.length;
+  if (limit - start < 7 || limit - start > 15) return null;
+
+  var result = 0;
+  var octets = 0;
+  var octet = 0;
+  var digits = 0;
+
+  for (var i = start; i <= limit; i++) {
+    final isEnd = i == limit;
+    final ch = isEnd ? 0x2E : s.codeUnitAt(i);
+    if (ch == 0x2E) {
+      if (digits == 0 || octet > 255) return null;
+      result = (result << 8) | octet;
+      octets++;
+      if (octets > 4) return null;
+      octet = 0;
+      digits = 0;
+      continue;
+    }
+    if (ch < 0x30 || ch > 0x39) return null;
+    if (digits == 1 && octet == 0) return null; // Reject leading zeros (e.g. 01)
+    octet = octet * 10 + (ch - 0x30);
+    digits++;
+    if (digits > 3) return null;
+  }
+  return octets == 4 ? result : null;
+}
+
+int _ipv4MaskForPrefix(int prefix) =>
+    prefix <= 0 ? 0 : ((0xFFFFFFFF << (32 - prefix)) & 0xFFFFFFFF);
+
+bool _isIpv4FakeOrLoopbackOrZero(int ipInt) {
+  if (ipInt == 0) return true;
+  final b0 = (ipInt >> 24) & 0xFF;
+  if (b0 == 127) return true; // 127.0.0.0/8 loopback
+  final b1 = (ipInt >> 16) & 0xFF;
+  if (b0 == 198 && (b1 == 18 || b1 == 19)) return true; // 198.18.0.0/15 FakeIP
+  return false;
+}
+
+/// Fast path for canonical already-normalized entries loaded from disk storage (`blocklist.json`).
+/// Returns `null` for IPv6, non-canonical casing/formatting, or any ambiguous input so the full
+/// [parseBlocklistInput] pipeline handles it identically.
+ParsedBlocklistInput? _tryFastParseCanonicalEntry(BlocklistEntryKind kind, String value) {
+  switch (kind) {
+    case BlocklistEntryKind.ip:
+      final slashIdx = value.indexOf('/');
+      if (slashIdx <= 0) return null;
+      if (value.length - slashIdx != 3 ||
+          value.codeUnitAt(slashIdx + 1) != 0x33 ||
+          value.codeUnitAt(slashIdx + 2) != 0x32) {
+        return null; // Not canonical IPv4 `/32`
+      }
+      final ipInt = _tryParseIpv4ToInt(value, 0, slashIdx);
+      if (ipInt == null || _isIpv4FakeOrLoopbackOrZero(ipInt)) return null;
+      return ParsedBlocklistInput(kind: BlocklistEntryKind.ip, value: value);
+
+    case BlocklistEntryKind.cidr:
+      final slashIdx = value.indexOf('/');
+      if (slashIdx <= 0 || slashIdx >= value.length - 1) return null;
+      final ipInt = _tryParseIpv4ToInt(value, 0, slashIdx);
+      if (ipInt == null) return null;
+      final prefix = int.tryParse(value.substring(slashIdx + 1));
+      if (prefix == null || prefix < 1 || prefix > 32) return null;
+      final mask = _ipv4MaskForPrefix(prefix);
+      if ((ipInt & mask) != ipInt) return null; // Unmasked host bits -> fall back
+      if (_isIpv4FakeOrLoopbackOrZero(ipInt)) return null;
+      return ParsedBlocklistInput(
+        kind: prefix == 32 ? BlocklistEntryKind.ip : BlocklistEntryKind.cidr,
+        value: value,
+      );
+
+    case BlocklistEntryKind.domain:
+      if (!_isValidNormalizedDomainAscii(value)) return null;
+      return ParsedBlocklistInput(kind: BlocklistEntryKind.domain, value: value);
+
+    case BlocklistEntryKind.domainSuffix:
+      final check = value.startsWith('.') ? value.substring(1) : value;
+      if (!_isValidNormalizedDomainAscii(check)) return null;
+      return ParsedBlocklistInput(kind: BlocklistEntryKind.domainSuffix, value: value);
+  }
+}
+
+class _IndexedEntry {
+  const _IndexedEntry(this.order, this.entry);
+  final int order;
+  final BlocklistEntry entry;
+}
+
+class _IndexedIpv4Cidr {
+  const _IndexedIpv4Cidr(this.order, this.networkInt, this.maskInt, this.entry);
+  final int order;
+  final int networkInt;
+  final int maskInt;
+  final BlocklistEntry entry;
+}
+
+class _IndexedIpv6Cidr {
+  const _IndexedIpv6Cidr(this.order, this.networkBytes, this.fullBytes, this.remMask, this.entry);
+  final int order;
+  final Uint8List networkBytes;
+  final int fullBytes;
+  final int remMask;
+  final BlocklistEntry entry;
+
+  bool contains(Uint8List targetBytes) {
+    for (var i = 0; i < fullBytes; i++) {
+      if (targetBytes[i] != networkBytes[i]) return false;
+    }
+    if (remMask != 0) {
+      if ((targetBytes[fullBytes] & remMask) != networkBytes[fullBytes]) return false;
+    }
+    return true;
+  }
+}
+
+/// Lazily compiled O(1)/integer-masked lookup index for [GlobalBlocklistState].
+/// Preserves exact first-match precedence by entry list order.
+class _CompiledBlocklistIndex {
+  _CompiledBlocklistIndex._({
+    required this.byNormalizedKey,
+    required this.exactIpv4,
+    required this.ipv4Cidrs,
+    required this.exactIpv6,
+    required this.ipv6Cidrs,
+    required this.exactDomains,
+    required this.bareSuffixes,
+    required this.dotSuffixes,
+  });
+
+  factory _CompiledBlocklistIndex.build(List<BlocklistEntry> entries) {
+    final byNormalizedKey = <String, BlocklistEntry>{};
+    final exactIpv4 = <int, _IndexedEntry>{};
+    final ipv4Cidrs = <_IndexedIpv4Cidr>[];
+    final exactIpv6 = <String, _IndexedEntry>{};
+    final ipv6Cidrs = <_IndexedIpv6Cidr>[];
+    final exactDomains = <String, _IndexedEntry>{};
+    final bareSuffixes = <String, _IndexedEntry>{};
+    final dotSuffixes = <String, _IndexedEntry>{};
+
+    for (var i = 0; i < entries.length; i++) {
+      final entry = entries[i];
+      byNormalizedKey.putIfAbsent(entry.normalizedKey, () => entry);
+      if (!entry.enabled) continue;
+
+      switch (entry.kind) {
+        case BlocklistEntryKind.ip:
+        case BlocklistEntryKind.cidr:
+          final v = entry.value;
+          final slashIdx = v.indexOf('/');
+          final v4Ip = slashIdx < 0
+              ? _tryParseIpv4ToInt(v)
+              : _tryParseIpv4ToInt(v, 0, slashIdx);
+          if (v4Ip != null) {
+            final prefix = slashIdx < 0 ? 32 : int.tryParse(v.substring(slashIdx + 1));
+            if (prefix != null && prefix >= 0 && prefix <= 32) {
+              if (prefix == 32) {
+                exactIpv4.putIfAbsent(v4Ip, () => _IndexedEntry(i, entry));
+              } else {
+                final mask = _ipv4MaskForPrefix(prefix);
+                ipv4Cidrs.add(_IndexedIpv4Cidr(i, v4Ip & mask, mask, entry));
+              }
+              break;
+            }
+          }
+          // IPv6 or mapped IPv6 fallback
+          final net = _parseIpOrCidrNetwork(v);
+          if (net == null) break;
+          if (net.network.type == InternetAddressType.IPv4) {
+            final raw = net.network.rawAddress;
+            final ipInt = (raw[0] << 24) | (raw[1] << 16) | (raw[2] << 8) | raw[3];
+            if (net.prefix == 32) {
+              exactIpv4.putIfAbsent(ipInt, () => _IndexedEntry(i, entry));
+            } else {
+              final mask = _ipv4MaskForPrefix(net.prefix);
+              ipv4Cidrs.add(_IndexedIpv4Cidr(i, ipInt & mask, mask, entry));
+            }
+          } else if (net.prefix == 128) {
+            exactIpv6.putIfAbsent(net.network.address.toLowerCase(), () => _IndexedEntry(i, entry));
+          } else {
+            final fullBytes = net.prefix ~/ 8;
+            final remBits = net.prefix % 8;
+            final remMask = remBits > 0 ? ((0xFF << (8 - remBits)) & 0xFF) : 0;
+            ipv6Cidrs.add(_IndexedIpv6Cidr(i, net.network.rawAddress, fullBytes, remMask, entry));
+          }
+
+        case BlocklistEntryKind.domain:
+          exactDomains.putIfAbsent(entry.value, () => _IndexedEntry(i, entry));
+
+        case BlocklistEntryKind.domainSuffix:
+          if (entry.value.startsWith('.')) {
+            final bare = entry.value.substring(1);
+            if (bare.isNotEmpty) {
+              dotSuffixes.putIfAbsent(bare, () => _IndexedEntry(i, entry));
+            }
+          } else {
+            bareSuffixes.putIfAbsent(entry.value, () => _IndexedEntry(i, entry));
+          }
+      }
+    }
+
+    return _CompiledBlocklistIndex._(
+      byNormalizedKey: byNormalizedKey,
+      exactIpv4: exactIpv4,
+      ipv4Cidrs: ipv4Cidrs,
+      exactIpv6: exactIpv6,
+      ipv6Cidrs: ipv6Cidrs,
+      exactDomains: exactDomains,
+      bareSuffixes: bareSuffixes,
+      dotSuffixes: dotSuffixes,
+    );
+  }
+
+  final Map<String, BlocklistEntry> byNormalizedKey;
+  final Map<int, _IndexedEntry> exactIpv4;
+  final List<_IndexedIpv4Cidr> ipv4Cidrs;
+  final Map<String, _IndexedEntry> exactIpv6;
+  final List<_IndexedIpv6Cidr> ipv6Cidrs;
+  final Map<String, _IndexedEntry> exactDomains;
+  final Map<String, _IndexedEntry> bareSuffixes;
+  final Map<String, _IndexedEntry> dotSuffixes;
+
+  bool get hasEnabledIp =>
+      exactIpv4.isNotEmpty || ipv4Cidrs.isNotEmpty || exactIpv6.isNotEmpty || ipv6Cidrs.isNotEmpty;
+
+  bool get hasEnabledDomain =>
+      exactDomains.isNotEmpty || bareSuffixes.isNotEmpty || dotSuffixes.isNotEmpty;
+
+  BlocklistEntry? matchIpv4Int(int ipInt) {
+    final exact = exactIpv4[ipInt];
+    var bestOrder = exact?.order ?? 0x7fffffff;
+    BlocklistEntry? best = exact?.entry;
+
+    for (var i = 0; i < ipv4Cidrs.length; i++) {
+      final c = ipv4Cidrs[i];
+      if (c.order >= bestOrder) break; // ipv4Cidrs is ordered ascending by entry index!
+      if ((ipInt & c.maskInt) == c.networkInt) {
+        bestOrder = c.order;
+        best = c.entry;
+        break;
+      }
+    }
+    return best;
+  }
+
+  BlocklistEntry? matchIpv6(InternetAddress addr) {
+    final exact = exactIpv6[addr.address.toLowerCase()];
+    var bestOrder = exact?.order ?? 0x7fffffff;
+    BlocklistEntry? best = exact?.entry;
+
+    if (ipv6Cidrs.isNotEmpty) {
+      final raw = addr.rawAddress;
+      for (var i = 0; i < ipv6Cidrs.length; i++) {
+        final c = ipv6Cidrs[i];
+        if (c.order >= bestOrder) break;
+        if (c.contains(raw)) {
+          bestOrder = c.order;
+          best = c.entry;
+          break;
+        }
+      }
+    }
+    return best;
+  }
+
+  BlocklistEntry? matchDomain(String dom) {
+    var bestOrder = 0x7fffffff;
+    BlocklistEntry? best;
+
+    void consider(_IndexedEntry? cand) {
+      if (cand != null && cand.order < bestOrder) {
+        bestOrder = cand.order;
+        best = cand.entry;
+      }
+    }
+
+    consider(exactDomains[dom]);
+    consider(bareSuffixes[dom]);
+
+    if (bareSuffixes.isNotEmpty || dotSuffixes.isNotEmpty) {
+      var dotIdx = dom.indexOf('.');
+      while (dotIdx >= 0 && dotIdx + 1 < dom.length) {
+        final sub = dom.substring(dotIdx + 1);
+        consider(bareSuffixes[sub]);
+        consider(dotSuffixes[sub]);
+        dotIdx = dom.indexOf('.', dotIdx + 1);
+      }
+    }
+    return best;
+  }
 }
 
 /// Matches [domain] against sing-box `domain_suffix` semantics:

@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -1142,6 +1143,107 @@ class VectorWorldRoutePainter extends CustomPainter {
   }
 }
 
+class _MapLabelStyleKey {
+  const _MapLabelStyleKey({
+    required this.label,
+    required this.textDir,
+    required this.fontSize,
+    required this.fontWeightIndex,
+    required this.letterSpacing,
+    required this.colorValue,
+    required this.haloValue,
+    required this.blurRadius,
+  });
+
+  final String label;
+  final TextDirection textDir;
+  final double fontSize;
+  final int fontWeightIndex;
+  final double letterSpacing;
+  final int colorValue;
+  final int haloValue;
+  final double blurRadius;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _MapLabelStyleKey &&
+      other.label == label &&
+      other.textDir == textDir &&
+      other.fontSize == fontSize &&
+      other.fontWeightIndex == fontWeightIndex &&
+      other.letterSpacing == letterSpacing &&
+      other.colorValue == colorValue &&
+      other.haloValue == haloValue &&
+      other.blurRadius == blurRadius;
+
+  @override
+  int get hashCode => Object.hash(
+        label,
+        textDir,
+        fontSize,
+        fontWeightIndex,
+        letterSpacing,
+        colorValue,
+        haloValue,
+        blurRadius,
+      );
+}
+
+class _MapLabelPainterCache {
+  static const int _maxEntries = 768;
+  static final LinkedHashMap<_MapLabelStyleKey, TextPainter> _entries =
+      LinkedHashMap<_MapLabelStyleKey, TextPainter>();
+
+  static TextPainter getOrLayout({
+    required String label,
+    required TextDirection textDir,
+    required double fontSize,
+    required FontWeight fontWeight,
+    required Color color,
+    required Color haloColor,
+    required double blurRadius,
+    double letterSpacing = 0.0,
+  }) {
+    final key = _MapLabelStyleKey(
+      label: label,
+      textDir: textDir,
+      fontSize: fontSize,
+      fontWeightIndex: fontWeight.value,
+      letterSpacing: letterSpacing,
+      colorValue: color.toARGB32(),
+      haloValue: haloColor.toARGB32(),
+      blurRadius: blurRadius,
+    );
+    final existing = _entries.remove(key);
+    if (existing != null) {
+      _entries[key] = existing;
+      return existing;
+    }
+
+    final tp = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: TextStyle(
+          fontSize: fontSize,
+          fontWeight: fontWeight,
+          letterSpacing: letterSpacing == 0.0 ? null : letterSpacing,
+          color: color,
+          shadows: [Shadow(color: haloColor, blurRadius: blurRadius)],
+        ),
+      ),
+      textDirection: textDir,
+    )..layout();
+
+    _entries[key] = tp;
+    while (_entries.length > _maxEntries) {
+      final oldestKey = _entries.keys.first;
+      final oldest = _entries.remove(oldestKey);
+      oldest?.dispose();
+    }
+    return tp;
+  }
+}
+
 class VectorMapLabelsPainter extends CustomPainter {
   VectorMapLabelsPainter({
     required this.mapData,
@@ -1209,28 +1311,23 @@ class VectorMapLabelsPainter extends CustomPainter {
       final isMajor = c.rank <= 2;
       final fontSize = isMajor ? 11.5 : 10.5;
 
-      final tp = TextPainter(
-        text: TextSpan(
-          text: label,
-          style: TextStyle(
-            fontSize: fontSize,
-            fontWeight: isHighlighted ? FontWeight.w700 : FontWeight.w600,
-            letterSpacing: 0.4,
-            color: countryColor,
-            shadows: [Shadow(color: haloColor, blurRadius: 4)],
-          ),
-        ),
-        textDirection: textDir,
-      )..layout();
+      final tp = _MapLabelPainterCache.getOrLayout(
+        label: label,
+        textDir: textDir,
+        fontSize: fontSize,
+        fontWeight: isHighlighted ? FontWeight.w700 : FontWeight.w600,
+        letterSpacing: 0.4,
+        color: countryColor,
+        haloColor: haloColor,
+        blurRadius: 4.0,
+      );
 
       final rect = Rect.fromCenter(center: Offset(sx, sy), width: tp.width + 14, height: tp.height + 8);
       if (placed.any((r) => r.overlaps(rect))) {
-        tp.dispose();
         continue;
       }
       placed.add(rect);
       tp.paint(canvas, Offset(sx - tp.width * 0.5, sy - tp.height * 0.5));
-      tp.dispose();
     }
 
     // 2. City dots & names (progressive LOD as user zooms in)
@@ -1259,29 +1356,24 @@ class VectorMapLabelsPainter extends CustomPainter {
         final label = city.localizedName(langCode);
         if (label.isEmpty) continue;
 
-        final tp = TextPainter(
-          text: TextSpan(
-            text: label,
-            style: TextStyle(
-              fontSize: city.tier == 1 ? 10.5 : 9.8,
-              fontWeight: city.tier == 1 ? FontWeight.w600 : FontWeight.w500,
-              color: cityColor,
-              shadows: [Shadow(color: haloColor, blurRadius: 3.5)],
-            ),
-          ),
-          textDirection: textDir,
-        )..layout();
+        final tp = _MapLabelPainterCache.getOrLayout(
+          label: label,
+          textDir: textDir,
+          fontSize: city.tier == 1 ? 10.5 : 9.8,
+          fontWeight: city.tier == 1 ? FontWeight.w600 : FontWeight.w500,
+          color: cityColor,
+          haloColor: haloColor,
+          blurRadius: 3.5,
+        );
 
         final box = Rect.fromLTWH(sx - 4, sy - tp.height * 0.5 - 2, tp.width + 14, tp.height + 4);
         if (placed.any((r) => r.overlaps(box))) {
-          tp.dispose();
           continue;
         }
         placed.add(box);
 
         canvas.drawCircle(Offset(sx, sy), city.tier == 1 ? 2.4 : 1.8, dotPaint);
         tp.paint(canvas, Offset(sx + 5, sy - tp.height * 0.5));
-        tp.dispose();
       }
     }
   }

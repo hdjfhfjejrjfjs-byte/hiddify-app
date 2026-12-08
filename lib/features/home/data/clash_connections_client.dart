@@ -1,10 +1,32 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+/// Threshold (bytes) above which Clash `/connections` JSON decoding + model parsing is offloaded
+/// to a background worker isolate via [Isolate.run] so large payloads never drop UI frames.
+const int kClashJsonIsolateThresholdBytes = 65536;
+
+/// Pure top-level decoder safe to invoke inside [Isolate.run].
+RawClashConnectionsResponse? _decodeClashConnectionsBody(String body) {
+  final decoded = jsonDecode(body);
+  if (decoded is! Map) return null;
+  final map = decoded is Map<String, dynamic> ? decoded : Map<String, dynamic>.from(decoded);
+  return RawClashConnectionsResponse.fromJson(map);
+}
+
+/// Decodes a raw Clash `/connections` response body, offloading payloads >= [kClashJsonIsolateThresholdBytes]
+/// to a background isolate on native platforms to keep the UI isolate jank-free.
+Future<RawClashConnectionsResponse?> parseClashConnectionsBodyAsync(String body) async {
+  if (!kIsWeb && body.length >= kClashJsonIsolateThresholdBytes) {
+    return Isolate.run(() => _decodeClashConnectionsBody(body));
+  }
+  return _decodeClashConnectionsBody(body);
+}
 
 /// Result of a single Clash API `GET /connections` poll.
 sealed class ClashFetchResult {
@@ -112,15 +134,14 @@ class ClashConnectionsClient {
       }
 
       final body = await res.transform(utf8.decoder).join().timeout(_kRequestTimeout);
-      final decoded = jsonDecode(body);
-      if (decoded is! Map) {
+      final parsed = await parseClashConnectionsBodyAsync(body);
+      if (parsed == null) {
         return const ClashFetchFailure(
           LiveConnectionsError.unreachable,
           detail: 'Unexpected payload type',
         );
       }
-      final map = decoded is Map<String, dynamic> ? decoded : Map<String, dynamic>.from(decoded);
-      return ClashFetchSuccess(RawClashConnectionsResponse.fromJson(map));
+      return ClashFetchSuccess(parsed);
     } on TimeoutException catch (e) {
       return ClashFetchFailure(LiveConnectionsError.unreachable, detail: e.toString());
     } on SocketException catch (e) {
