@@ -92,6 +92,12 @@ windows/sign.cer
 
 # Standardized OS & build hygiene
 ._*
+.env
+.env.*
+/.omc/
+*.orig
+*.rej
+*.tmp
 /rust/target/
 /rust/dist/
 /macos/Frameworks/hiddify-firewall-ctl
