@@ -34,6 +34,7 @@ class DestinationGeo {
     this.city = '',
     this.latitude,
     this.longitude,
+    this.asn = '',
     this.org = '',
     this.isEstimated = false,
     this.isLocal = false,
@@ -46,6 +47,7 @@ class DestinationGeo {
   final String city;
   final double? latitude;
   final double? longitude;
+  final String asn;
   final String org;
   final bool isEstimated;
   final bool isLocal;
@@ -59,7 +61,34 @@ class DestinationGeo {
       longitude!.abs() <= 180.0 &&
       (latitude!.abs() > 0.01 || longitude!.abs() > 0.01);
 
-  bool get isResolved => !isLocal && (countryCode.isNotEmpty || hasCoordinates);
+  bool get isResolved => !isLocal && (countryCode.isNotEmpty || hasCoordinates || asn.isNotEmpty || org.isNotEmpty);
+
+  Map<String, dynamic> toJson() => {
+        if (countryCode.isNotEmpty) 'cc': countryCode,
+        if (city.isNotEmpty) 'city': city,
+        if (hasCoordinates) 'lat': latitude,
+        if (hasCoordinates) 'lon': longitude,
+        if (asn.isNotEmpty) 'asn': asn,
+        if (org.isNotEmpty) 'org': org,
+      };
+
+  static DestinationGeo? fromJson(Map<String, dynamic> json) {
+    final cc = _asString(json['cc']).toUpperCase();
+    final city = _asString(json['city']);
+    final lat = (json['lat'] is num) ? (json['lat'] as num).toDouble() : double.tryParse(_asString(json['lat']));
+    final lon = (json['lon'] is num) ? (json['lon'] as num).toDouble() : double.tryParse(_asString(json['lon']));
+    final asn = _asString(json['asn']).toUpperCase();
+    final org = _asString(json['org']);
+    final geo = DestinationGeo(
+      countryCode: cc,
+      city: city,
+      latitude: (lat != null && lat.isFinite) ? lat : null,
+      longitude: (lon != null && lon.isFinite) ? lon : null,
+      asn: asn,
+      org: org,
+    );
+    return geo.isResolved ? geo : null;
+  }
 
   @override
   bool operator ==(Object other) =>
@@ -68,12 +97,13 @@ class DestinationGeo {
       other.city == city &&
       other.latitude == latitude &&
       other.longitude == longitude &&
+      other.asn == asn &&
       other.org == org &&
       other.isEstimated == isEstimated &&
       other.isLocal == isLocal;
 
   @override
-  int get hashCode => Object.hash(countryCode, city, latitude, longitude, org, isEstimated, isLocal);
+  int get hashCode => Object.hash(countryCode, city, latitude, longitude, asn, org, isEstimated, isLocal);
 }
 
 /// Raw connection item decoded from Clash API `GET /connections`.
@@ -258,7 +288,9 @@ class LiveConnectionEntry {
     this.rulePayload = '',
     required this.countryCode,
     required this.city,
+    this.asn = '',
     this.org = '',
+    this.cachedDomain = '',
     required this.isLocal,
     this.isFakeIp = false,
     required this.uploadBytes,
@@ -289,7 +321,9 @@ class LiveConnectionEntry {
   final String rulePayload;
   final String countryCode;
   final String city;
+  final String asn;
   final String org;
+  final String cachedDomain;
   final bool isLocal;
   final bool isFakeIp;
   final int uploadBytes;
@@ -307,7 +341,16 @@ class LiveConnectionEntry {
 
   String get displayTarget {
     if (host.isNotEmpty) return host;
+    if (cachedDomain.isNotEmpty) return cachedDomain;
     return destinationEndpoint;
+  }
+
+  /// Human-readable company / ASN label (`"Cloudflare, Inc. (AS13335)"`, `"Tencent"`, or `"AS45090"`).
+  String get companyLabel {
+    if (org.isNotEmpty && asn.isNotEmpty) {
+      return org.toUpperCase().contains(asn.toUpperCase()) ? org : '$org ($asn)';
+    }
+    return org.isNotEmpty ? org : asn;
   }
 
   /// Human-readable process identity (`Safari (PID 4821)`, `Safari`, `PID 4821`, or `UID 0`).

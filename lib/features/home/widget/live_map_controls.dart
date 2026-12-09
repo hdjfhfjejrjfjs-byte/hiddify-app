@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gap/gap.dart';
@@ -8,6 +10,7 @@ import 'package:hiddify/core/localization/locale_preferences.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/features/blocklist/model/blocklist_models.dart';
@@ -793,6 +796,85 @@ class _LegendDot extends StatelessWidget {
   }
 }
 
+/// Computes bounded `[min, initial, max]` height and width dimensions (in logical pixels) for
+/// [LiveConnectionsSheet].
+///
+/// Guarantees `0 <= minHeight <= initialHeight <= maxHeight <= availableHeight` and
+/// `0 <= minWidth <= initialWidth <= maxWidth <= availableWidth` across desktop, tablet, and mobile
+/// viewports.
+@visibleForTesting
+({
+  double initialHeight,
+  double minHeight,
+  double maxHeight,
+  double initialWidth,
+  double minWidth,
+  double maxWidth,
+}) liveConnectionsSheetDimensions({
+  required double availableWidth,
+  required double availableHeight,
+  double? persistedHeightFraction,
+  double? persistedWidth,
+}) {
+  const minHeightFraction = 0.36;
+  const maxHeightFraction = 0.95;
+  const defaultHeightFraction = 0.76;
+  const targetMinHeightPx = 270.0;
+  const safeMinHeightPx = 180.0;
+
+  const defaultWidthPx = 520.0;
+  const desktopMinWidthPx = 340.0;
+  const mobileMinWidthRatio = 0.75;
+  const safeMinWidthPx = 240.0;
+
+  final double minHeight;
+  final double maxHeight;
+  final double initialHeight;
+  if (availableHeight <= 0) {
+    minHeight = 0.0;
+    maxHeight = 0.0;
+    initialHeight = 0.0;
+  } else {
+    final rawMinFrac = math.min(minHeightFraction, targetMinHeightPx / availableHeight);
+    final minFrac = math.min(1.0, math.max(rawMinFrac, math.min(1.0, safeMinHeightPx / availableHeight)));
+    final maxFrac = math.min(1.0, math.max(maxHeightFraction, minFrac));
+    final chosenFrac = (persistedHeightFraction ?? defaultHeightFraction).clamp(minFrac, maxFrac);
+    minHeight = minFrac * availableHeight;
+    maxHeight = maxFrac * availableHeight;
+    initialHeight = chosenFrac * availableHeight;
+  }
+
+  final double minWidth;
+  final double maxWidth;
+  final double initialWidth;
+  if (availableWidth <= 0) {
+    minWidth = 0.0;
+    maxWidth = 0.0;
+    initialWidth = 0.0;
+  } else {
+    maxWidth = availableWidth;
+    if (availableWidth <= safeMinWidthPx) {
+      minWidth = availableWidth;
+    } else {
+      final targetMin = math.min(desktopMinWidthPx, availableWidth * mobileMinWidthRatio);
+      minWidth = math.min(availableWidth, math.max(safeMinWidthPx, targetMin));
+    }
+    final defaultWidth = math.min(defaultWidthPx, maxWidth).clamp(minWidth, maxWidth);
+    initialWidth = (persistedWidth ?? defaultWidth).clamp(minWidth, maxWidth);
+  }
+
+  return (
+    initialHeight: initialHeight,
+    minHeight: minHeight,
+    maxHeight: maxHeight,
+    initialWidth: initialWidth,
+    minWidth: minWidth,
+    maxWidth: maxWidth,
+  );
+}
+
+enum _LiveSheetResizeEdge { left, right, topLeft, topRight }
+
 /// Opens the Live Connections Inspector modal bottom sheet, optionally pre-filtered to [initialHub].
 Future<void> showLiveConnectionsSheet(
   BuildContext context, {
@@ -801,9 +883,12 @@ Future<void> showLiveConnectionsSheet(
 }) {
   return showModalBottomSheet<void>(
     context: context,
-    showDragHandle: true,
+    enableDrag: false,
     isScrollControlled: true,
-    constraints: const BoxConstraints(maxWidth: 520),
+    useSafeArea: true,
+    constraints: const BoxConstraints(),
+    shape: const RoundedRectangleBorder(borderRadius: BottomSheetConst.borderRadius),
+    clipBehavior: Clip.antiAlias,
     builder: (_) => LiveConnectionsSheet(
       initialHub: initialHub,
       onFocusHub: onFocusHub,
@@ -842,14 +927,34 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
   final Set<String> _closingIds = {};
   final Set<String> _blockingIds = {};
   final Set<String> _blockingDomainIds = {};
+  final Set<String> _blockingCompanyIds = {};
+  final Set<String> _unblockingAllIds = {};
   String? _bannerMessage;
   bool _bannerIsError = false;
   String? _bannerUndoCidr;
   String? _bannerUndoSubnet;
   String? _bannerUndoDomain;
   String? _bannerUndoSuffix;
+  ({String asn, String org})? _bannerUndoCompany;
+  List<ActiveBlockMatch>? _bannerRestoreMatches;
   bool _bannerShowManageRule = false;
   bool _bannerUndoBusy = false;
+
+  static const double _dismissOverscrollPixels = 64.0;
+  static const double _nearMinFlingVelocity = 900.0;
+  static const double _hardFlingVelocity = 1800.0;
+
+  bool _isDraggingTop = false;
+  _LiveSheetResizeEdge? _activeResizeEdge;
+  double _dragStartGlobalX = 0.0;
+  double _dragStartGlobalY = 0.0;
+  double _dragStartWidth = 520.0;
+  double _dragStartHeight = 480.0;
+  double _dragOverscrollPixels = 0.0;
+  double? _liveHeightFraction;
+  double? _liveWidth;
+  double? _localFallbackHeightFraction;
+  double? _localFallbackWidth;
 
   @override
   void initState() {
@@ -928,6 +1033,8 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
     _bannerUndoSubnet = null;
     _bannerUndoDomain = null;
     _bannerUndoSuffix = null;
+    _bannerUndoCompany = null;
+    _bannerRestoreMatches = null;
     _bannerShowManageRule = false;
   }
 
@@ -938,6 +1045,8 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
     String? undoSubnet,
     String? undoDomain,
     String? undoSuffix,
+    ({String asn, String org})? undoCompany,
+    List<ActiveBlockMatch>? restoreMatches,
     bool showManageRule = false,
   }) {
     _bannerAutoDismissTimer?.cancel();
@@ -948,6 +1057,8 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
     _bannerUndoSubnet = undoSubnet;
     _bannerUndoDomain = undoDomain;
     _bannerUndoSuffix = undoSuffix;
+    _bannerUndoCompany = undoCompany;
+    _bannerRestoreMatches = restoreMatches;
     _bannerShowManageRule = showManageRule;
     if (!isError) {
       _bannerAutoDismissTimer = Timer(const Duration(milliseconds: 4500), () {
@@ -1196,14 +1307,15 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
       _blockingDomainIds.add(conn.id);
       _clearBanner();
     });
+    final targetHost = conn.host.isNotEmpty ? conn.host : conn.cachedDomain;
     try {
-      final result = await ref.read(quickIpBlocklistControllerProvider).blockDomain(conn.host);
+      final result = await ref.read(quickIpBlocklistControllerProvider).blockDomain(targetHost);
       if (!mounted) return;
       if (!result.isSuccess || result.domain == null) {
         setState(() {
           _showBanner(
             result.status == QuickBlockDomainStatus.protectedServer
-                ? liveStrings.blockProtectedHint(target: result.conflictDetail ?? conn.host)
+                ? liveStrings.blockProtectedHint(target: result.conflictDetail ?? targetHost)
                 : liveStrings.blockDomainFailed,
             isError: true,
           );
@@ -1284,6 +1396,265 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
     }
   }
 
+  Future<void> _blockConnectionCompany(LiveConnectionEntry conn, Translations t) async {
+    if (_blockingCompanyIds.contains(conn.id)) return;
+    final liveStrings = t.pages.home.map.live;
+    setState(() {
+      _blockingCompanyIds.add(conn.id);
+      _clearBanner();
+    });
+    try {
+      final result = await ref.read(quickIpBlocklistControllerProvider).blockCompany(
+            asn: conn.asn,
+            org: conn.org,
+            sampleIp: conn.destinationIp,
+          );
+      if (!mounted) return;
+      if (!result.isSuccess) {
+        setState(() {
+          _showBanner(liveStrings.blockIpFailed, isError: true);
+        });
+        return;
+      }
+
+      final companyDisplay = conn.companyLabel.isNotEmpty ? conn.companyLabel : (result.label ?? '');
+      final isHistoricalBlocked = conn.id.startsWith('blk-');
+      final activeConnections = ref.read(liveConnectionsNotifierProvider).connections;
+      final blockState = ref.read(quickBlockedIpsProvider);
+      final idsToClose = <String>{
+        if (!isHistoricalBlocked && !blockState.exemptIps.contains(conn.destinationIp)) conn.id,
+      };
+      for (final item in activeConnections) {
+        if (item.id == conn.id || item.id.startsWith('blk-')) continue;
+        if (blockState.exemptIps.contains(item.destinationIp)) continue;
+        if (blockState.isCompanyBlocked(asn: item.asn, org: item.org) ||
+            blockState.isIpCovered(item.destinationIp)) {
+          idsToClose.add(item.id);
+        }
+      }
+      final liveNotifier = ref.read(liveConnectionsNotifierProvider.notifier);
+      if (idsToClose.isNotEmpty) {
+        await Future.wait(
+          idsToClose.map((id) => liveNotifier.closeConnection(id).catchError((_) => false)),
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        if (_expandedConnId == conn.id) {
+          _expandedConnId = null;
+        }
+        final msg = result.exemptedTargets.isNotEmpty
+            ? liveStrings.blockCompanyAddedWithExempt(
+                company: companyDisplay,
+                exempt: result.exemptedTargets.join(', '),
+              )
+            : liveStrings.blockCompanyAdded(company: companyDisplay);
+        _showBanner(
+          msg,
+          undoCompany: result.status == QuickBlockCompanyStatus.blocked
+              ? (asn: conn.asn, org: conn.org)
+              : null,
+          showManageRule: true,
+        );
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _blockingCompanyIds.remove(conn.id));
+      }
+    }
+  }
+
+  Future<void> _unblockCompany({
+    required String asn,
+    required String org,
+    String sampleIp = '',
+    String? connId,
+    required Translations t,
+  }) async {
+    if (connId != null && _blockingCompanyIds.contains(connId)) return;
+    if (connId == null && _bannerUndoBusy) return;
+    final liveStrings = t.pages.home.map.live;
+    setState(() {
+      if (connId != null) {
+        _blockingCompanyIds.add(connId);
+      } else {
+        _bannerUndoBusy = true;
+      }
+    });
+    try {
+      final result = await ref.read(quickIpBlocklistControllerProvider).unblockCompany(
+            asn: asn,
+            org: org,
+            sampleIp: sampleIp,
+          );
+      if (!mounted) return;
+      if (!result.isSuccess) {
+        setState(() {
+          _showBanner(liveStrings.blockIpFailed, isError: true);
+        });
+        return;
+      }
+      setState(() {
+        _showBanner(
+          liveStrings.blockCompanyRemoved(company: result.label ?? (org.isNotEmpty ? org : asn)),
+          showManageRule: true,
+        );
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          if (connId != null) {
+            _blockingCompanyIds.remove(connId);
+          } else {
+            _bannerUndoBusy = false;
+          }
+        });
+      }
+    }
+  }
+
+  Set<String> _busySetForKind(BlocklistEntryKind kind) => switch (kind) {
+        BlocklistEntryKind.ip || BlocklistEntryKind.cidr => _blockingIds,
+        BlocklistEntryKind.domain || BlocklistEntryKind.domainSuffix => _blockingDomainIds,
+        BlocklistEntryKind.org || BlocklistEntryKind.asn => _blockingCompanyIds,
+      };
+
+  String _unblockedBannerTextForMatch(ActiveBlockMatch match, Translations t) {
+    final liveStrings = t.pages.home.map.live;
+    return switch (match.kind) {
+      BlocklistEntryKind.ip || BlocklistEntryKind.cidr => liveStrings.blockIpRemoved(ip: match.value),
+      BlocklistEntryKind.domain ||
+      BlocklistEntryKind.domainSuffix =>
+        liveStrings.blockDomainRemoved(domain: match.displayTarget),
+      BlocklistEntryKind.org ||
+      BlocklistEntryKind.asn =>
+        liveStrings.blockCompanyRemoved(company: match.displayTarget),
+    };
+  }
+
+  String _failedBannerTextForKind(BlocklistEntryKind kind, Translations t) {
+    final liveStrings = t.pages.home.map.live;
+    return kind.isDomainLike ? liveStrings.blockDomainFailed : liveStrings.blockIpFailed;
+  }
+
+  /// Unblocks a single [ActiveBlockMatch] according to its exact blocking method (`IP`, `CIDR subnet`,
+  /// `Domain`, `Root domain suffix`, `Company`, or `ASN`) and offers 1-tap Undo in the feedback banner.
+  Future<void> _unblockActiveMatch(
+    ActiveBlockMatch match, {
+    required String connId,
+    required Translations t,
+  }) async {
+    final busySet = _busySetForKind(match.kind);
+    if (busySet.contains(connId)) return;
+    setState(() {
+      busySet.add(connId);
+      _clearBanner();
+    });
+    try {
+      final controller = ref.read(quickIpBlocklistControllerProvider);
+      final ok = await controller.unblockMatch(match);
+      if (!mounted) return;
+      if (!ok) {
+        setState(() {
+          _showBanner(_failedBannerTextForKind(match.kind, t), isError: true);
+        });
+        return;
+      }
+      setState(() {
+        _showBanner(
+          _unblockedBannerTextForMatch(match, t),
+          restoreMatches: [match],
+          showManageRule: true,
+        );
+      });
+    } finally {
+      if (mounted) {
+        setState(() => busySet.remove(connId));
+      }
+    }
+  }
+
+  /// Unblocks all active Global Blocklist rules currently matching [connId] in one tap.
+  Future<void> _unblockAllActiveMatches(
+    List<ActiveBlockMatch> matches, {
+    required String connId,
+    required Translations t,
+  }) async {
+    if (matches.isEmpty || _unblockingAllIds.contains(connId)) return;
+    final liveStrings = t.pages.home.map.live;
+    setState(() {
+      _unblockingAllIds.add(connId);
+      _clearBanner();
+    });
+    try {
+      final removed = await ref.read(quickIpBlocklistControllerProvider).unblockAllMatches(matches);
+      if (!mounted) return;
+      if (removed <= 0) {
+        setState(() {
+          _showBanner(liveStrings.blockIpFailed, isError: true);
+        });
+        return;
+      }
+      setState(() {
+        _showBanner(
+          removed == 1
+              ? _unblockedBannerTextForMatch(matches.first, t)
+              : liveStrings.unblockAllRemoved(count: removed),
+          restoreMatches: List.unmodifiable(matches),
+          showManageRule: true,
+        );
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _unblockingAllIds.remove(connId));
+      }
+    }
+  }
+
+  /// Restores rules that were just unblocked when the user taps Undo in the action banner.
+  Future<void> _restoreUnblockedMatches(List<ActiveBlockMatch> matches, {required Translations t}) async {
+    if (_bannerUndoBusy || matches.isEmpty) return;
+    final liveStrings = t.pages.home.map.live;
+    setState(() => _bannerUndoBusy = true);
+    try {
+      final controller = ref.read(quickIpBlocklistControllerProvider);
+      var restored = 0;
+      for (final m in matches) {
+        final ok = switch (m.kind) {
+          BlocklistEntryKind.ip => (await controller.blockIp(m.displayTarget)).isSuccess,
+          BlocklistEntryKind.cidr => (await controller.blockCidr(m.value)).isSuccess,
+          BlocklistEntryKind.domain => (await controller.blockDomain(m.value)).isSuccess,
+          BlocklistEntryKind.domainSuffix => (await controller.blockDomainSuffix(m.value)).isSuccess,
+          BlocklistEntryKind.org => (await controller.blockCompany(org: m.value, asn: m.note)).isSuccess,
+          BlocklistEntryKind.asn => (await controller.blockCompany(asn: m.value)).isSuccess,
+        };
+        if (ok) restored++;
+      }
+      if (!mounted) return;
+      if (restored <= 0) {
+        setState(() {
+          _showBanner(liveStrings.blockIpFailed, isError: true);
+        });
+        return;
+      }
+      final first = matches.first;
+      final restoredMsg = switch (first.kind) {
+        BlocklistEntryKind.ip || BlocklistEntryKind.cidr => liveStrings.blockIpAdded(ip: first.value),
+        BlocklistEntryKind.domain ||
+        BlocklistEntryKind.domainSuffix =>
+          liveStrings.blockDomainAdded(domain: first.displayTarget),
+        BlocklistEntryKind.org ||
+        BlocklistEntryKind.asn =>
+          liveStrings.blockCompanyAdded(company: first.displayTarget),
+      };
+      setState(() {
+        _showBanner(restoredMsg, showManageRule: true);
+      });
+    } finally {
+      if (mounted) setState(() => _bannerUndoBusy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = ref.watch(translationsProvider).requireValue;
@@ -1334,7 +1705,9 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
           if (c.uid != null) 'uid ${c.uid}',
           c.rule,
           c.outboundTag,
+          c.asn,
           c.org,
+          c.cachedDomain,
           c.sourceIp,
         ].join(' ').toLowerCase();
         if (!haystack.contains(query)) return false;
@@ -1369,18 +1742,217 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
         };
 
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final hasSharedPrefs = ref.watch(sharedPreferencesProvider).hasValue;
+    final persistedHeightFraction = hasSharedPrefs
+        ? ref.watch(Preferences.liveConnectionsSheetHeight)
+        : _localFallbackHeightFraction;
+    final persistedWidth = hasSharedPrefs
+        ? ref.watch(Preferences.liveConnectionsSheetWidth)
+        : _localFallbackWidth;
 
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: bottomInset),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.72),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-            // Header row: Title + count + inline play/pause + refresh + interval chip
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 12, 8),
+    void commitHeightFraction(double? fraction) {
+      if (hasSharedPrefs) {
+        ref.read(Preferences.liveConnectionsSheetHeight.notifier).update(fraction);
+      } else {
+        setState(() => _localFallbackHeightFraction = fraction);
+      }
+    }
+
+    void commitWidth(double? width) {
+      if (hasSharedPrefs) {
+        ref.read(Preferences.liveConnectionsSheetWidth.notifier).update(width);
+      } else {
+        setState(() => _localFallbackWidth = width);
+      }
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final mediaSize = MediaQuery.sizeOf(context);
+        final availableWidth = constraints.hasBoundedWidth && constraints.maxWidth > 0
+            ? constraints.maxWidth
+            : mediaSize.width;
+        final rawMaxHeight = constraints.hasBoundedHeight && constraints.maxHeight > 0
+            ? constraints.maxHeight
+            : mediaSize.height;
+        final availableHeight = math.max(0.0, rawMaxHeight - bottomInset);
+
+        final dims = liveConnectionsSheetDimensions(
+          availableWidth: availableWidth,
+          availableHeight: availableHeight,
+          persistedHeightFraction: _liveHeightFraction ?? persistedHeightFraction,
+          persistedWidth: _liveWidth ?? persistedWidth,
+        );
+        final isActivelyResizing = _isDraggingTop || _activeResizeEdge != null;
+        final canResizeWidth = (dims.maxWidth - dims.minWidth) > 8.0;
+
+        void beginVerticalResize(DragStartDetails details) {
+          setState(() {
+            _isDraggingTop = true;
+            _dragStartGlobalY = details.globalPosition.dy;
+            _dragStartHeight = dims.initialHeight;
+            _dragOverscrollPixels = 0.0;
+          });
+        }
+
+        void updateVerticalResize(DragUpdateDetails details) {
+          if (availableHeight <= 0) return;
+          final dy = details.globalPosition.dy - _dragStartGlobalY;
+          final rawHeight = _dragStartHeight - dy;
+          _dragOverscrollPixels = rawHeight < dims.minHeight ? (dims.minHeight - rawHeight) : 0.0;
+          final clampedHeight = rawHeight.clamp(dims.minHeight, dims.maxHeight);
+          setState(() {
+            _liveHeightFraction = clampedHeight / availableHeight;
+          });
+        }
+
+        void endVerticalResize(DragEndDetails details) {
+          final velocityDy = details.velocity.pixelsPerSecond.dy;
+          final currentHeight = dims.initialHeight;
+          final shouldDismiss =
+              _dragOverscrollPixels >= _dismissOverscrollPixels ||
+              (velocityDy > _nearMinFlingVelocity && currentHeight <= dims.minHeight + availableHeight * 0.06) ||
+              velocityDy > _hardFlingVelocity;
+          final finalFraction = _liveHeightFraction;
+          setState(() {
+            _isDraggingTop = false;
+            _dragOverscrollPixels = 0.0;
+            _liveHeightFraction = null;
+          });
+          if (shouldDismiss) {
+            Navigator.of(context).maybePop();
+            return;
+          }
+          if (finalFraction != null && availableHeight > 0) {
+            final minFrac = dims.minHeight / availableHeight;
+            final maxFrac = dims.maxHeight / availableHeight;
+            commitHeightFraction(finalFraction.clamp(minFrac, maxFrac));
+          }
+        }
+
+        void cancelVerticalResize() {
+          setState(() {
+            _isDraggingTop = false;
+            _dragOverscrollPixels = 0.0;
+            _liveHeightFraction = null;
+          });
+        }
+
+        void beginHorizontalResize(DragStartDetails details, _LiveSheetResizeEdge edge) {
+          setState(() {
+            _activeResizeEdge = edge;
+            _dragStartGlobalX = details.globalPosition.dx;
+            _dragStartWidth = dims.initialWidth;
+          });
+        }
+
+        void updateHorizontalResize(DragUpdateDetails details, double sign) {
+          if (availableWidth <= 0) return;
+          final dx = details.globalPosition.dx - _dragStartGlobalX;
+          final rawWidth = _dragStartWidth + sign * 2.0 * dx;
+          setState(() {
+            _liveWidth = rawWidth.clamp(dims.minWidth, dims.maxWidth);
+          });
+        }
+
+        void endHorizontalResize() {
+          final finalWidth = _liveWidth;
+          setState(() {
+            _activeResizeEdge = null;
+            _liveWidth = null;
+          });
+          if (finalWidth != null) {
+            commitWidth(finalWidth.clamp(dims.minWidth, dims.maxWidth));
+          }
+        }
+
+        void cancelHorizontalResize() {
+          setState(() {
+            _activeResizeEdge = null;
+            _liveWidth = null;
+          });
+        }
+
+        void beginCornerResize(DragStartDetails details, _LiveSheetResizeEdge corner) {
+          setState(() {
+            _activeResizeEdge = corner;
+            _dragStartGlobalX = details.globalPosition.dx;
+            _dragStartGlobalY = details.globalPosition.dy;
+            _dragStartWidth = dims.initialWidth;
+            _dragStartHeight = dims.initialHeight;
+            _dragOverscrollPixels = 0.0;
+          });
+        }
+
+        void updateCornerResize(DragUpdateDetails details, double horizontalSign) {
+          final dx = details.globalPosition.dx - _dragStartGlobalX;
+          final dy = details.globalPosition.dy - _dragStartGlobalY;
+          final rawWidth = _dragStartWidth + horizontalSign * 2.0 * dx;
+          final rawHeight = _dragStartHeight - dy;
+          _dragOverscrollPixels = rawHeight < dims.minHeight ? (dims.minHeight - rawHeight) : 0.0;
+          setState(() {
+            if (availableWidth > 0) {
+              _liveWidth = rawWidth.clamp(dims.minWidth, dims.maxWidth);
+            }
+            if (availableHeight > 0) {
+              _liveHeightFraction = rawHeight.clamp(dims.minHeight, dims.maxHeight) / availableHeight;
+            }
+          });
+        }
+
+        void endCornerResize() {
+          final finalWidth = _liveWidth;
+          final finalFraction = _liveHeightFraction;
+          setState(() {
+            _activeResizeEdge = null;
+            _dragOverscrollPixels = 0.0;
+            _liveWidth = null;
+            _liveHeightFraction = null;
+          });
+          if (finalWidth != null) {
+            commitWidth(finalWidth.clamp(dims.minWidth, dims.maxWidth));
+          }
+          if (finalFraction != null && availableHeight > 0) {
+            final minFrac = dims.minHeight / availableHeight;
+            final maxFrac = dims.maxHeight / availableHeight;
+            commitHeightFraction(finalFraction.clamp(minFrac, maxFrac));
+          }
+        }
+
+        void cancelCornerResize() {
+          setState(() {
+            _activeResizeEdge = null;
+            _dragOverscrollPixels = 0.0;
+            _liveWidth = null;
+            _liveHeightFraction = null;
+          });
+        }
+
+        return Padding(
+          padding: EdgeInsets.only(bottom: bottomInset),
+          child: AnimatedContainer(
+            key: const ValueKey('live_connections_sheet_box'),
+            duration: isActivelyResizing ? Duration.zero : kAnimationDuration,
+            curve: Curves.easeOutCubic,
+            width: dims.initialWidth,
+            height: dims.initialHeight,
+            child: Stack(
+              children: [
+                Column(
+                  children: [
+                    _LiveSheetTopResizeHandle(
+                      isDragging: _isDraggingTop ||
+                          _activeResizeEdge == _LiveSheetResizeEdge.topLeft ||
+                          _activeResizeEdge == _LiveSheetResizeEdge.topRight,
+                      onVerticalDragStart: beginVerticalResize,
+                      onVerticalDragUpdate: updateVerticalResize,
+                      onVerticalDragEnd: endVerticalResize,
+                      onVerticalDragCancel: cancelVerticalResize,
+                      onDoubleTap: () => commitHeightFraction(null),
+                    ),
+                    // Header row: Title + count + inline play/pause + refresh + interval chip
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 14, 8),
               child: Row(
                 children: [
                   Expanded(
@@ -1633,7 +2205,9 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                       if (_bannerUndoCidr != null ||
                           _bannerUndoSubnet != null ||
                           _bannerUndoDomain != null ||
-                          _bannerUndoSuffix != null) ...[
+                          _bannerUndoSuffix != null ||
+                          _bannerUndoCompany != null ||
+                          (_bannerRestoreMatches != null && _bannerRestoreMatches!.isNotEmpty)) ...[
                         const Gap(4),
                         TextButton(
                           key: const ValueKey('live_sheet_banner_undo_btn'),
@@ -1646,13 +2220,21 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                           onPressed: _bannerUndoBusy
                               ? null
                               : () => unawaited(
-                                    _bannerUndoSuffix != null
-                                        ? _unblockSuffix(_bannerUndoSuffix!, t: t)
-                                        : _bannerUndoDomain != null
-                                            ? _unblockDomain(_bannerUndoDomain!, t: t)
-                                            : _bannerUndoSubnet != null
-                                                ? _unblockSubnet(_bannerUndoSubnet!, t: t)
-                                                : _unblockIp(_bannerUndoCidr!, t: t),
+                                    (_bannerRestoreMatches != null && _bannerRestoreMatches!.isNotEmpty)
+                                        ? _restoreUnblockedMatches(_bannerRestoreMatches!, t: t)
+                                        : _bannerUndoCompany != null
+                                            ? _unblockCompany(
+                                                asn: _bannerUndoCompany!.asn,
+                                                org: _bannerUndoCompany!.org,
+                                                t: t,
+                                              )
+                                            : _bannerUndoSuffix != null
+                                                ? _unblockSuffix(_bannerUndoSuffix!, t: t)
+                                                : _bannerUndoDomain != null
+                                                    ? _unblockDomain(_bannerUndoDomain!, t: t)
+                                                    : _bannerUndoSubnet != null
+                                                        ? _unblockSubnet(_bannerUndoSubnet!, t: t)
+                                                        : _unblockIp(_bannerUndoCidr!, t: t),
                                   ),
                           child: Text(liveStrings.blockIpUndo),
                         ),
@@ -1747,14 +2329,94 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
 
             // Content body
             Expanded(
-              child: _showConnectionsTab
-                  ? _buildConnectionsList(context, filteredConnections, t, semantic, placeNameFor)
-                  : _buildHubsList(context, filteredHubs, t, semantic, placeNameFor),
+              child: SafeArea(
+                top: false,
+                left: false,
+                right: false,
+                child: _showConnectionsTab
+                    ? _buildConnectionsList(context, filteredConnections, t, semantic, placeNameFor)
+                    : _buildHubsList(context, filteredHubs, t, semantic, placeNameFor),
+              ),
             ),
           ],
         ),
-      ),
-      ),
+        if (canResizeWidth) ...[
+          Positioned(
+            left: 0,
+            top: 30,
+            bottom: 0,
+            width: 12,
+            child: _LiveSheetSideResizeHandle(
+              handleKey: const ValueKey('live_sheet_left_resize_handle'),
+              alignLeft: true,
+              isDragging: _activeResizeEdge == _LiveSheetResizeEdge.left ||
+                  _activeResizeEdge == _LiveSheetResizeEdge.topLeft,
+              onHorizontalDragStart: (d) => beginHorizontalResize(d, _LiveSheetResizeEdge.left),
+              onHorizontalDragUpdate: (d) => updateHorizontalResize(d, -1.0),
+              onHorizontalDragEnd: (_) => endHorizontalResize(),
+              onHorizontalDragCancel: cancelHorizontalResize,
+              onDoubleTap: () => commitWidth(null),
+            ),
+          ),
+          Positioned(
+            right: 0,
+            top: 30,
+            bottom: 0,
+            width: 12,
+            child: _LiveSheetSideResizeHandle(
+              handleKey: const ValueKey('live_sheet_right_resize_handle'),
+              alignLeft: false,
+              isDragging: _activeResizeEdge == _LiveSheetResizeEdge.right ||
+                  _activeResizeEdge == _LiveSheetResizeEdge.topRight,
+              onHorizontalDragStart: (d) => beginHorizontalResize(d, _LiveSheetResizeEdge.right),
+              onHorizontalDragUpdate: (d) => updateHorizontalResize(d, 1.0),
+              onHorizontalDragEnd: (_) => endHorizontalResize(),
+              onHorizontalDragCancel: cancelHorizontalResize,
+              onDoubleTap: () => commitWidth(null),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            top: 0,
+            width: 28,
+            height: 30,
+            child: _LiveSheetCornerResizeHandle(
+              handleKey: const ValueKey('live_sheet_top_left_corner_handle'),
+              cursor: SystemMouseCursors.resizeUpLeftDownRight,
+              onPanStart: (d) => beginCornerResize(d, _LiveSheetResizeEdge.topLeft),
+              onPanUpdate: (d) => updateCornerResize(d, -1.0),
+              onPanEnd: (_) => endCornerResize(),
+              onPanCancel: cancelCornerResize,
+              onDoubleTap: () {
+                commitWidth(null);
+                commitHeightFraction(null);
+              },
+            ),
+          ),
+          Positioned(
+            right: 0,
+            top: 0,
+            width: 28,
+            height: 30,
+            child: _LiveSheetCornerResizeHandle(
+              handleKey: const ValueKey('live_sheet_top_right_corner_handle'),
+              cursor: SystemMouseCursors.resizeUpRightDownLeft,
+              onPanStart: (d) => beginCornerResize(d, _LiveSheetResizeEdge.topRight),
+              onPanUpdate: (d) => updateCornerResize(d, 1.0),
+              onPanEnd: (_) => endCornerResize(),
+              onPanCancel: cancelCornerResize,
+              onDoubleTap: () {
+                commitWidth(null);
+                commitHeightFraction(null);
+              },
+            ),
+          ),
+        ],
+      ],
+    ),
+  ),
+);
+      },
     );
   }
 
@@ -1905,6 +2567,8 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
         final isClosing = _closingIds.contains(conn.id);
         final isBlocking = _blockingIds.contains(conn.id);
         final isBlockingDomain = _blockingDomainIds.contains(conn.id);
+        final isBlockingCompany = _blockingCompanyIds.contains(conn.id);
+        final isUnblockingAll = _unblockingAllIds.contains(conn.id);
         final ipCheck = validateBlockableIp(
           conn.destinationIp,
           isFake: conn.isFakeIp,
@@ -1912,19 +2576,53 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
         );
         final blockCidr = ipCheck.cidr;
         final subnetCidr = blockCidr != null ? toSubnetCidr(conn.destinationIp) : null;
-        final isQuickBlocked = blockCidr != null && blocklistState.isQuickBlocked(blockCidr);
-        final isBlockedByOther = blockCidr != null && !isQuickBlocked && blocklistState.isBlockedByOtherRule(blockCidr);
-        final blockDomain = validateBlockableDomain(conn.host).domain;
+        final effectiveHost = conn.host.isNotEmpty ? conn.host : conn.cachedDomain;
+        final blockDomain = validateBlockableDomain(effectiveHost).domain;
         final rootSuffix = blockDomain != null ? extractRegistrableDomain(blockDomain) : null;
-        final isQuickDomainBlocked = blockDomain != null && blocklistState.isQuickDomainBlocked(blockDomain);
+        final hasCompany = conn.org.isNotEmpty || conn.asn.isNotEmpty;
+
+        // Resolve ALL active Global Blocklist rules currently matching this connection by exact method.
+        final activeMatches = blocklistState.resolveMatches(
+          destinationIp: conn.destinationIp,
+          host: effectiveHost,
+          asn: conn.asn,
+          org: conn.org,
+          rule: conn.rule,
+        );
+        ActiveBlockMatch? firstMatchOf(BlocklistEntryKind kind) {
+          for (final m in activeMatches) {
+            if (m.kind == kind) return m;
+          }
+          return null;
+        }
+
+        final matchedIp = firstMatchOf(BlocklistEntryKind.ip);
+        final matchedSubnet = firstMatchOf(BlocklistEntryKind.cidr);
+        final matchedDomain = firstMatchOf(BlocklistEntryKind.domain);
+        final matchedSuffix = firstMatchOf(BlocklistEntryKind.domainSuffix);
+        final matchedOrg = firstMatchOf(BlocklistEntryKind.org);
+        final matchedAsn = firstMatchOf(BlocklistEntryKind.asn);
+        final matchedCompanyOrAsn = matchedOrg ?? matchedAsn;
+        final matchedDomainOrSuffix = matchedDomain ?? matchedSuffix;
+        final matchedIpOrSubnet = matchedIp ?? matchedSubnet;
+
+        final isBlockedByOther =
+            blockCidr != null && matchedIpOrSubnet == null && blocklistState.isBlockedByOtherRule(blockCidr);
         final isDomainBlockedByOther =
-            blockDomain != null && !isQuickDomainBlocked && blocklistState.isDomainBlockedByOtherRule(blockDomain);
-        final isIpBlocked = isQuickBlocked ||
-            isBlockedByOther ||
-            isQuickDomainBlocked ||
-            isDomainBlockedByOther ||
-            (blockCidr != null && blocklistState.isIpCovered(conn.destinationIp)) ||
-            (blockDomain != null && blocklistState.isDomainBlocked(blockDomain));
+            blockDomain != null && matchedDomainOrSuffix == null && blocklistState.isDomainBlockedByOtherRule(blockDomain);
+        final isAnyBlocked = activeMatches.isNotEmpty || isBlockedByOther || isDomainBlockedByOther;
+        final blockedMethodBadge = activeMatches.isNotEmpty
+            ? switch (activeMatches.first.kind) {
+                BlocklistEntryKind.ip => liveStrings.blockedByIpBadge,
+                BlocklistEntryKind.cidr => liveStrings.blockedBySubnetBadge(cidr: activeMatches.first.value),
+                BlocklistEntryKind.domain => liveStrings.blockedByDomainBadge,
+                BlocklistEntryKind.domainSuffix => liveStrings.blockedBySuffixBadge(
+                    domain: activeMatches.first.displayTarget,
+                  ),
+                BlocklistEntryKind.org => liveStrings.blockedByCompanyBadge(company: activeMatches.first.value),
+                BlocklistEntryKind.asn => liveStrings.blockedByAsnBadge(asn: activeMatches.first.value),
+              }
+            : (isBlockedByOther || isDomainBlockedByOther ? liveStrings.ipBlockedBadge : null);
         final isHistoricalBlocked = conn.id.startsWith('blk-');
         final routeColor = switch (conn.routeKind) {
           LiveRouteKind.proxy => semantic.success,
@@ -1943,7 +2641,7 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
           if (conn.destinationEndpoint.isNotEmpty && conn.destinationEndpoint != conn.displayTarget)
             conn.destinationEndpoint,
           if (geoPlace.isNotEmpty) geoPlace,
-          if (conn.org.isNotEmpty) conn.org,
+          if (conn.companyLabel.isNotEmpty) conn.companyLabel,
         ];
         final sourceParts = <String>[
           if (conn.inboundType.isNotEmpty) conn.inboundType,
@@ -2082,17 +2780,15 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // 1. Destination IP:Port + Geo/ASN + FakeIP / Blocked badge
-                      if (targetMetaParts.isNotEmpty || conn.isFakeIp || isIpBlocked)
+                      // 1. Destination IP:Port + Geo/ASN + FakeIP / Method-specific Blocked badge
+                      if (targetMetaParts.isNotEmpty || conn.isFakeIp || isAnyBlocked)
                         _DetailRow(
                           label: liveStrings.destination,
                           value: targetMetaParts.isNotEmpty
                               ? targetMetaParts.join(' · ')
                               : conn.destinationEndpoint,
                           ltrValue: true,
-                          badge: conn.isFakeIp
-                              ? liveStrings.fakeIp
-                              : (isIpBlocked ? liveStrings.ipBlockedBadge : null),
+                          badge: conn.isFakeIp ? liveStrings.fakeIp : blockedMethodBadge,
                           badgeColor: conn.isFakeIp ? semantic.warning : semantic.danger,
                         ),
 
@@ -2168,17 +2864,41 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                               ),
                               label: Text(isCopied ? liveStrings.copied : liveStrings.copy),
                             ),
-                            if (blockDomain != null)
+                            if (activeMatches.length >= 2)
+                              OutlinedButton.icon(
+                                key: ValueKey('live_conn_unblock_all_${conn.id}'),
+                                style: OutlinedButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  foregroundColor: semantic.success,
+                                  side: BorderSide(color: semantic.success.withValues(alpha: 0.55)),
+                                ),
+                                onPressed: isUnblockingAll
+                                    ? null
+                                    : () => unawaited(_unblockAllActiveMatches(activeMatches, connId: conn.id, t: t)),
+                                icon: isUnblockingAll
+                                    ? SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 1.8,
+                                          color: semantic.success,
+                                        ),
+                                      )
+                                    : const Icon(Icons.done_all_rounded, size: 15),
+                                label: Text(liveStrings.unblockAllMatched(count: activeMatches.length)),
+                              ),
+                            if (blockDomain != null || matchedDomainOrSuffix != null)
                               OutlinedButton.icon(
                                 key: ValueKey('live_conn_block_domain_${conn.id}'),
                                 style: OutlinedButton.styleFrom(
                                   visualDensity: VisualDensity.compact,
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                  foregroundColor: isQuickDomainBlocked
+                                  foregroundColor: matchedDomainOrSuffix != null
                                       ? semantic.success
                                       : (isDomainBlockedByOther ? scheme.onSurfaceVariant : semantic.danger),
                                   side: BorderSide(
-                                    color: (isQuickDomainBlocked
+                                    color: (matchedDomainOrSuffix != null
                                             ? semantic.success
                                             : (isDomainBlockedByOther ? scheme.outlineVariant : semantic.danger))
                                         .withValues(alpha: 0.45),
@@ -2187,8 +2907,8 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                                 onPressed: (isBlockingDomain || isDomainBlockedByOther)
                                     ? null
                                     : () => unawaited(
-                                          isQuickDomainBlocked
-                                              ? _unblockDomain(blockDomain, connId: conn.id, t: t)
+                                          matchedDomainOrSuffix != null
+                                              ? _unblockActiveMatch(matchedDomainOrSuffix, connId: conn.id, t: t)
                                               : _blockConnectionDomain(conn, t),
                                         ),
                                 icon: isBlockingDomain
@@ -2197,34 +2917,38 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                                         height: 14,
                                         child: CircularProgressIndicator(
                                           strokeWidth: 1.8,
-                                          color: isQuickDomainBlocked ? semantic.success : semantic.danger,
+                                          color: matchedDomainOrSuffix != null ? semantic.success : semantic.danger,
                                         ),
                                       )
                                     : Icon(
-                                        isQuickDomainBlocked
+                                        matchedDomainOrSuffix != null
                                             ? Icons.remove_circle_outline_rounded
                                             : Icons.language_rounded,
                                         size: 15,
                                       ),
                                 label: Text(
-                                  isQuickDomainBlocked
-                                      ? liveStrings.unblockDomain
-                                      : (isDomainBlockedByOther
-                                          ? liveStrings.domainBlockedBadge
-                                          : liveStrings.blockDomain),
+                                  matchedDomain != null
+                                      ? (blockDomain != null
+                                          ? liveStrings.unblockDomain
+                                          : liveStrings.unblockDomainTarget(domain: matchedDomain.value))
+                                      : matchedSuffix != null
+                                          ? liveStrings.unblockRootSuffix(domain: matchedSuffix.displayTarget)
+                                          : (isDomainBlockedByOther
+                                              ? liveStrings.domainBlockedBadge
+                                              : liveStrings.blockDomain),
                                 ),
                               ),
-                            if (blockCidr != null)
+                            if (blockCidr != null || matchedIpOrSubnet != null)
                               OutlinedButton.icon(
                                 key: ValueKey('live_conn_block_ip_${conn.id}'),
                                 style: OutlinedButton.styleFrom(
                                   visualDensity: VisualDensity.compact,
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                  foregroundColor: isQuickBlocked
+                                  foregroundColor: matchedIpOrSubnet != null
                                       ? semantic.success
                                       : (isBlockedByOther ? scheme.onSurfaceVariant : semantic.danger),
                                   side: BorderSide(
-                                    color: (isQuickBlocked
+                                    color: (matchedIpOrSubnet != null
                                             ? semantic.success
                                             : (isBlockedByOther ? scheme.outlineVariant : semantic.danger))
                                         .withValues(alpha: 0.45),
@@ -2233,8 +2957,8 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                                 onPressed: (isBlocking || isBlockedByOther)
                                     ? null
                                     : () => unawaited(
-                                          isQuickBlocked
-                                              ? _unblockIp(blockCidr, connId: conn.id, t: t)
+                                          matchedIpOrSubnet != null
+                                              ? _unblockActiveMatch(matchedIpOrSubnet, connId: conn.id, t: t)
                                               : _blockConnectionIp(conn, t),
                                         ),
                                 icon: isBlocking
@@ -2243,19 +2967,21 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                                         height: 14,
                                         child: CircularProgressIndicator(
                                           strokeWidth: 1.8,
-                                          color: isQuickBlocked ? semantic.success : semantic.danger,
+                                          color: matchedIpOrSubnet != null ? semantic.success : semantic.danger,
                                         ),
                                       )
                                     : Icon(
-                                        isQuickBlocked
+                                        matchedIpOrSubnet != null
                                             ? Icons.remove_circle_outline_rounded
                                             : Icons.block_rounded,
                                         size: 15,
                                       ),
                                 label: Text(
-                                  isQuickBlocked
+                                  matchedIp != null
                                       ? liveStrings.unblockIp
-                                      : (isBlockedByOther ? liveStrings.ipBlockedBadge : liveStrings.blockIp),
+                                      : matchedSubnet != null
+                                          ? liveStrings.unblockSubnet(cidr: matchedSubnet.value)
+                                          : (isBlockedByOther ? liveStrings.ipBlockedBadge : liveStrings.blockIp),
                                 ),
                               )
                             else if (ipCheck.rejection == QuickBlockIpStatus.fakeIp)
@@ -2272,21 +2998,97 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                                   label: Text(liveStrings.blockIp),
                                 ),
                               ),
-                            if (rootSuffix != null || subnetCidr != null)
+                            if (hasCompany || matchedCompanyOrAsn != null)
+                              OutlinedButton.icon(
+                                key: ValueKey('live_conn_block_company_${conn.id}'),
+                                style: OutlinedButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  foregroundColor: matchedCompanyOrAsn != null ? semantic.success : semantic.warning,
+                                  side: BorderSide(
+                                    color: (matchedCompanyOrAsn != null ? semantic.success : semantic.warning)
+                                        .withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                onPressed: isBlockingCompany
+                                    ? null
+                                    : () => unawaited(
+                                          matchedCompanyOrAsn != null
+                                              ? _unblockActiveMatch(matchedCompanyOrAsn, connId: conn.id, t: t)
+                                              : _blockConnectionCompany(conn, t),
+                                        ),
+                                icon: isBlockingCompany
+                                    ? SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 1.8,
+                                          color: matchedCompanyOrAsn != null ? semantic.success : semantic.warning,
+                                        ),
+                                      )
+                                    : Icon(
+                                        matchedCompanyOrAsn != null
+                                            ? Icons.remove_circle_outline_rounded
+                                            : Icons.apartment_rounded,
+                                        size: 15,
+                                      ),
+                                label: Text(
+                                  matchedOrg != null
+                                      ? (hasCompany
+                                          ? liveStrings.unblockCompany
+                                          : liveStrings.unblockCompanyMenu(company: matchedOrg.value))
+                                      : matchedAsn != null
+                                          ? liveStrings.unblockAsn(asn: matchedAsn.value)
+                                          : liveStrings.blockCompany,
+                                ),
+                              ),
+                            if (rootSuffix != null ||
+                                matchedSuffix != null ||
+                                subnetCidr != null ||
+                                matchedSubnet != null ||
+                                hasCompany ||
+                                matchedCompanyOrAsn != null)
                               PopupMenuButton<String>(
                                 key: ValueKey('live_conn_block_more_${conn.id}'),
                                 tooltip: liveStrings.blockMoreMenu,
                                 onSelected: (choice) {
-                                  if (choice == 'suffix' && rootSuffix != null) {
+                                  if (choice == 'unblock_suffix' && matchedSuffix != null) {
+                                    unawaited(_unblockActiveMatch(matchedSuffix, connId: conn.id, t: t));
+                                  } else if (choice == 'suffix' && rootSuffix != null) {
                                     unawaited(_blockConnectionRootSuffix(conn, rootSuffix, t));
+                                  } else if (choice == 'unblock_subnet' && matchedSubnet != null) {
+                                    unawaited(_unblockActiveMatch(matchedSubnet, connId: conn.id, t: t));
                                   } else if (choice == 'subnet' && subnetCidr != null) {
                                     unawaited(_blockConnectionSubnet(conn, subnetCidr, t));
+                                  } else if (choice == 'unblock_company' && matchedCompanyOrAsn != null) {
+                                    unawaited(_unblockActiveMatch(matchedCompanyOrAsn, connId: conn.id, t: t));
+                                  } else if (choice == 'company' && hasCompany) {
+                                    unawaited(_blockConnectionCompany(conn, t));
+                                  } else if (choice == 'unblock_all' && activeMatches.length >= 2) {
+                                    unawaited(_unblockAllActiveMatches(activeMatches, connId: conn.id, t: t));
                                   } else if (choice == 'manage') {
                                     _openRoutingRulesSettings();
                                   }
                                 },
                                 itemBuilder: (_) => [
-                                  if (rootSuffix != null)
+                                  if (matchedSuffix != null)
+                                    PopupMenuItem(
+                                      value: 'unblock_suffix',
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.remove_circle_outline_rounded, size: 16, color: semantic.success),
+                                          const Gap(8),
+                                          Flexible(
+                                            child: Text(
+                                              liveStrings.unblockRootSuffix(domain: matchedSuffix.displayTarget),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  else if (rootSuffix != null)
                                     PopupMenuItem(
                                       value: 'suffix',
                                       child: Row(
@@ -2303,7 +3105,24 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                                         ],
                                       ),
                                     ),
-                                  if (subnetCidr != null)
+                                  if (matchedSubnet != null)
+                                    PopupMenuItem(
+                                      value: 'unblock_subnet',
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.remove_circle_outline_rounded, size: 16, color: semantic.success),
+                                          const Gap(8),
+                                          Flexible(
+                                            child: Text(
+                                              liveStrings.unblockSubnet(cidr: matchedSubnet.value),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  else if (subnetCidr != null)
                                     PopupMenuItem(
                                       value: 'subnet',
                                       child: Row(
@@ -2314,6 +3133,59 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                                           Flexible(
                                             child: Text(
                                               liveStrings.blockSubnet(cidr: subnetCidr),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  if (matchedCompanyOrAsn != null)
+                                    PopupMenuItem(
+                                      value: 'unblock_company',
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.remove_circle_outline_rounded, size: 16, color: semantic.success),
+                                          const Gap(8),
+                                          Flexible(
+                                            child: Text(
+                                              matchedOrg != null
+                                                  ? liveStrings.unblockCompanyMenu(company: matchedOrg.value)
+                                                  : liveStrings.unblockAsn(asn: matchedAsn!.value),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  else if (hasCompany)
+                                    PopupMenuItem(
+                                      value: 'company',
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.apartment_rounded, size: 16, color: semantic.warning),
+                                          const Gap(8),
+                                          Flexible(
+                                            child: Text(
+                                              liveStrings.blockCompanyMenu(company: conn.companyLabel),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  if (activeMatches.length >= 2)
+                                    PopupMenuItem(
+                                      value: 'unblock_all',
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.done_all_rounded, size: 16, color: semantic.success),
+                                          const Gap(8),
+                                          Flexible(
+                                            child: Text(
+                                              liveStrings.unblockAllMatched(count: activeMatches.length),
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                           ),
@@ -2456,20 +3328,20 @@ class _DetailRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 3,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Flexible(
-                      child: Text(
-                        value,
-                        textDirection: ltrValue ? TextDirection.ltr : null,
-                        softWrap: true,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: valueStyle,
-                      ),
+                    Text(
+                      value,
+                      textDirection: ltrValue ? TextDirection.ltr : null,
+                      softWrap: true,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: valueStyle,
                     ),
-                    if (badge != null && badge!.isNotEmpty) ...[
-                      const Gap(6),
+                    if (badge != null && badge!.isNotEmpty)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                         decoration: BoxDecoration(
@@ -2478,6 +3350,8 @@ class _DetailRow extends StatelessWidget {
                         ),
                         child: Text(
                           badge!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: badgeColor ?? scheme.primary,
                             fontWeight: FontWeight.w700,
@@ -2485,7 +3359,6 @@ class _DetailRow extends StatelessWidget {
                           ),
                         ),
                       ),
-                    ],
                   ],
                 ),
                 if (secondaryValue != null && secondaryValue!.isNotEmpty)
@@ -2511,6 +3384,186 @@ class _DetailRow extends StatelessWidget {
   }
 }
 
+class _LiveSheetTopResizeHandle extends StatefulWidget {
+  const _LiveSheetTopResizeHandle({
+    required this.isDragging,
+    required this.onVerticalDragStart,
+    required this.onVerticalDragUpdate,
+    required this.onVerticalDragEnd,
+    required this.onVerticalDragCancel,
+    required this.onDoubleTap,
+  });
+
+  final bool isDragging;
+  final GestureDragStartCallback onVerticalDragStart;
+  final GestureDragUpdateCallback onVerticalDragUpdate;
+  final GestureDragEndCallback onVerticalDragEnd;
+  final GestureDragCancelCallback onVerticalDragCancel;
+  final VoidCallback onDoubleTap;
+
+  @override
+  State<_LiveSheetTopResizeHandle> createState() => _LiveSheetTopResizeHandleState();
+}
+
+class _LiveSheetTopResizeHandleState extends State<_LiveSheetTopResizeHandle> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final bottomSheetTheme = theme.bottomSheetTheme;
+    final handleSize = bottomSheetTheme.dragHandleSize ?? const Size(32, 4);
+    final active = _hovered || widget.isDragging;
+    final baseColor = bottomSheetTheme.dragHandleColor ?? theme.colorScheme.onSurfaceVariant;
+    final pillColor = baseColor.withValues(alpha: active ? 0.82 : 0.4);
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeUpDown,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        key: const ValueKey('live_sheet_top_drag_handle'),
+        behavior: HitTestBehavior.opaque,
+        dragStartBehavior: DragStartBehavior.down,
+        onVerticalDragStart: widget.onVerticalDragStart,
+        onVerticalDragUpdate: widget.onVerticalDragUpdate,
+        onVerticalDragEnd: widget.onVerticalDragEnd,
+        onVerticalDragCancel: widget.onVerticalDragCancel,
+        onDoubleTap: widget.onDoubleTap,
+        child: SizedBox(
+          width: double.infinity,
+          height: 30,
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOutCubic,
+              width: widget.isDragging ? handleSize.width + 12 : handleSize.width,
+              height: handleSize.height,
+              decoration: BoxDecoration(
+                color: pillColor,
+                borderRadius: BorderRadius.circular(handleSize.height / 2),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiveSheetSideResizeHandle extends StatefulWidget {
+  const _LiveSheetSideResizeHandle({
+    required this.handleKey,
+    required this.alignLeft,
+    required this.isDragging,
+    required this.onHorizontalDragStart,
+    required this.onHorizontalDragUpdate,
+    required this.onHorizontalDragEnd,
+    required this.onHorizontalDragCancel,
+    required this.onDoubleTap,
+  });
+
+  final Key handleKey;
+  final bool alignLeft;
+  final bool isDragging;
+  final GestureDragStartCallback onHorizontalDragStart;
+  final GestureDragUpdateCallback onHorizontalDragUpdate;
+  final GestureDragEndCallback onHorizontalDragEnd;
+  final GestureDragCancelCallback onHorizontalDragCancel;
+  final VoidCallback onDoubleTap;
+
+  @override
+  State<_LiveSheetSideResizeHandle> createState() => _LiveSheetSideResizeHandleState();
+}
+
+class _LiveSheetSideResizeHandleState extends State<_LiveSheetSideResizeHandle> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final bottomSheetTheme = theme.bottomSheetTheme;
+    final active = _hovered || widget.isDragging;
+    final baseColor = bottomSheetTheme.dragHandleColor ?? theme.colorScheme.onSurfaceVariant;
+    final pillColor = active
+        ? theme.colorScheme.primary.withValues(alpha: 0.85)
+        : baseColor.withValues(alpha: 0.30);
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeLeftRight,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        key: widget.handleKey,
+        behavior: HitTestBehavior.opaque,
+        dragStartBehavior: DragStartBehavior.down,
+        onHorizontalDragStart: widget.onHorizontalDragStart,
+        onHorizontalDragUpdate: widget.onHorizontalDragUpdate,
+        onHorizontalDragEnd: widget.onHorizontalDragEnd,
+        onHorizontalDragCancel: widget.onHorizontalDragCancel,
+        onDoubleTap: widget.onDoubleTap,
+        child: Align(
+          alignment: widget.alignLeft ? Alignment.centerLeft : Alignment.centerRight,
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: widget.alignLeft ? 3 : 0,
+              right: widget.alignLeft ? 0 : 3,
+            ),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOutCubic,
+              width: active ? 4.5 : 3.5,
+              height: widget.isDragging ? 52 : (active ? 44 : 34),
+              decoration: BoxDecoration(
+                color: pillColor,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiveSheetCornerResizeHandle extends StatelessWidget {
+  const _LiveSheetCornerResizeHandle({
+    required this.handleKey,
+    required this.cursor,
+    required this.onPanStart,
+    required this.onPanUpdate,
+    required this.onPanEnd,
+    required this.onPanCancel,
+    required this.onDoubleTap,
+  });
+
+  final Key handleKey;
+  final MouseCursor cursor;
+  final GestureDragStartCallback onPanStart;
+  final GestureDragUpdateCallback onPanUpdate;
+  final GestureDragEndCallback onPanEnd;
+  final GestureDragCancelCallback onPanCancel;
+  final VoidCallback onDoubleTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: cursor,
+      child: GestureDetector(
+        key: handleKey,
+        behavior: HitTestBehavior.opaque,
+        dragStartBehavior: DragStartBehavior.down,
+        onPanStart: onPanStart,
+        onPanUpdate: onPanUpdate,
+        onPanEnd: onPanEnd,
+        onPanCancel: onPanCancel,
+        onDoubleTap: onDoubleTap,
+        child: const SizedBox.expand(),
+      ),
+    );
+  }
+}
+
 class _EmptyLiveState extends StatelessWidget {
   const _EmptyLiveState({required this.title, required this.subtitle});
 
@@ -2522,7 +3575,7 @@ class _EmptyLiveState extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,

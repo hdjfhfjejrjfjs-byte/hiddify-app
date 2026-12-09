@@ -3,9 +3,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:hiddify/core/directories/directories_provider.dart';
 import 'package:hiddify/core/rust/hiddify_rust.dart';
+import 'package:hiddify/features/blocklist/data/blocklist_cache_service.dart';
 import 'package:hiddify/features/blocklist/model/blocklist_models.dart';
 import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
 import 'package:hiddify/features/home/data/destination_geo_resolver.dart';
+import 'package:hiddify/features/home/notifier/origin_geo_notifier.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/hiddifycore/generated/v2/config/route_rule.pb.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -75,7 +77,91 @@ class QuickBlockDomainResult {
       status == QuickBlockDomainStatus.unblocked;
 }
 
-/// Snapshot of blocked IPs, CIDRs, domains, and domain suffixes from the Global Blocklist
+/// Outcome of a quick-block / quick-unblock company or ASN request.
+enum QuickBlockCompanyStatus {
+  blocked,
+  alreadyBlocked,
+  unblocked,
+  invalidCompany,
+  failed,
+}
+
+@immutable
+class QuickBlockCompanyResult {
+  const QuickBlockCompanyResult({
+    required this.status,
+    this.label,
+    this.exemptedTargets = const <String>[],
+  });
+
+  final QuickBlockCompanyStatus status;
+  final String? label;
+  final List<String> exemptedTargets;
+
+  bool get isSuccess =>
+      status == QuickBlockCompanyStatus.blocked ||
+      status == QuickBlockCompanyStatus.alreadyBlocked ||
+      status == QuickBlockCompanyStatus.unblocked;
+}
+
+/// Specific active block rule currently matching a connection or recent blocked event,
+/// carrying the exact [BlocklistEntryKind] and canonical [value] needed to unblock or re-add it.
+@immutable
+class ActiveBlockMatch {
+  const ActiveBlockMatch({
+    required this.kind,
+    required this.value,
+    this.entryId = '',
+    this.note = '',
+    this.isCustomRouteRule = false,
+  });
+
+  final BlocklistEntryKind kind;
+  final String value;
+  final String entryId;
+  final String note;
+  final bool isCustomRouteRule;
+
+  String get normalizedKey =>
+      kind == BlocklistEntryKind.org ? 'org:${normalizeCompanyKey(value)}' : '${kind.wireValue}:$value';
+
+  /// Compact user-facing target string (`203.0.113.5`, `198.51.100.0/24`, `*.example.com`, `Tencent`, `AS45090`).
+  String get displayTarget => switch (kind) {
+        BlocklistEntryKind.ip => value.endsWith('/32')
+            ? value.substring(0, value.length - 3)
+            : (value.endsWith('/128') ? value.substring(0, value.length - 4) : value),
+        BlocklistEntryKind.domainSuffix => value.startsWith('.') ? '*$value' : '*.$value',
+        _ => value,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      other is ActiveBlockMatch &&
+      other.kind == kind &&
+      other.value == value &&
+      other.entryId == entryId &&
+      other.isCustomRouteRule == isCustomRouteRule;
+
+  @override
+  int get hashCode => Object.hash(kind, value, entryId, isCustomRouteRule);
+}
+
+int _cidrPrefixLength(String cidr) {
+  final slash = cidr.lastIndexOf('/');
+  if (slash <= 0 || slash == cidr.length - 1) return 0;
+  return int.tryParse(cidr.substring(slash + 1)) ?? 0;
+}
+
+String _extractBlocklistRulePayload(String rawRule) {
+  final s = rawRule.trim();
+  if (s.isEmpty) return '';
+  if (s.startsWith('blocklist(') && s.endsWith(')') && s.length > 11) {
+    return s.substring(10, s.length - 1).trim();
+  }
+  return '';
+}
+
+/// Snapshot of blocked IPs, CIDRs, domains, domain suffixes, ASNs, and companies from the Global Blocklist
 /// and any additional user-authored `Outbound.block` routing rules.
 @immutable
 class QuickBlocklistState {
@@ -86,27 +172,48 @@ class QuickBlocklistState {
     this.otherBlockedDomains = const <String>{},
     this.quickBlockedSubnets = const <String>{},
     this.quickBlockedSuffixes = const <String>{},
+    this.quickBlockedAsns = const <String>{},
+    this.quickBlockedOrgs = const <String>{},
+    this.expandedBlockedPrefixes = const <String>{},
+    this.enabledEntries = const <BlocklistEntry>[],
+    this.exemptIps = const <String>{},
   });
 
   static const empty = QuickBlocklistState();
 
-  /// Normalized `/32` or `/128` CIDRs currently enabled in the Global Blocklist.
+  /// Normalized `/32` or `/128` CIDRs currently enabled as explicit `ip` rules in the Global Blocklist.
   final Set<String> quickBlockedCidrs;
 
   /// Normalized `/32` or `/128` CIDRs currently active in any user-authored `Outbound.block` rule.
   final Set<String> otherBlockedCidrs;
 
-  /// Normalized lowercase domains currently enabled in the Global Blocklist.
+  /// Normalized lowercase domains currently enabled as explicit `domain` rules in the Global Blocklist.
   final Set<String> quickBlockedDomains;
 
   /// Normalized lowercase domains currently active in any user-authored `Outbound.block` rule.
   final Set<String> otherBlockedDomains;
 
-  /// Broad CIDR subnets (e.g. `/24`, `/48`) currently enabled in the Global Blocklist.
+  /// Explicit `cidr` subnets (e.g. `/24`, `/16`, `/48`) currently enabled in the Global Blocklist.
   final Set<String> quickBlockedSubnets;
 
   /// Domain suffixes (e.g. `example.com`, `.example.com`) currently enabled in the Global Blocklist.
   final Set<String> quickBlockedSuffixes;
+
+  /// Canonical ASNs (`AS15169`) currently enabled (or associated with an `org` rule) in the Global Blocklist.
+  final Set<String> quickBlockedAsns;
+
+  /// Company names (`Tencent`, `Cloudflare, Inc.`) currently enabled in the Global Blocklist.
+  final Set<String> quickBlockedOrgs;
+
+  /// Expanded IP/CIDR prefixes hydrated from `domain`, `org`, and `asn` caches (for socket-coverage checks
+  /// without misattributing a domain/company block as a manual IP/CIDR block).
+  final Set<String> expandedBlockedPrefixes;
+
+  /// Full list of currently enabled Global Blocklist entries for exact method attribution & 1-click unblocking.
+  final List<BlocklistEntry> enabledEntries;
+
+  /// Protected proxy & DNS server IPs exempted from broad blocks.
+  final Set<String> exemptIps;
 
   bool isQuickBlocked(String cidr) => quickBlockedCidrs.contains(cidr) || quickBlockedSubnets.contains(cidr);
 
@@ -114,16 +221,198 @@ class QuickBlocklistState {
 
   bool isBlocked(String cidr) => isQuickBlocked(cidr) || isBlockedByOtherRule(cidr);
 
-  /// Returns `true` if [rawIp] matches any single IP or covering CIDR subnet in the blocklist.
+  /// Returns `true` if `(asn, org)` matches an enabled ASN or company entry in the Global Blocklist.
+  bool isCompanyBlocked({String asn = '', String org = ''}) {
+    final normAsn = normalizeAsnTag(asn);
+    if (normAsn.isNotEmpty && quickBlockedAsns.contains(normAsn)) return true;
+    if (org.trim().isNotEmpty) {
+      for (final blockedOrg in quickBlockedOrgs) {
+        if (companyNameMatches(ruleOrg: blockedOrg, candidateOrg: org)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Returns `true` if [rawIp] matches any single IP, explicit CIDR subnet, or expanded company/domain prefix
+  /// in the blocklist (and is not a protected exempt IP).
   bool isIpCovered(String rawIp) {
-    final norm = normalizeSingleIpCidrEntry(rawIp);
-    if (norm != null && isBlocked(norm)) return true;
     final parsed = InternetAddress.tryParse(_stripBracketsAndZone(rawIp));
+    if (parsed != null && exemptIps.contains(parsed.address)) return false;
+    final norm = normalizeSingleIpCidrEntry(rawIp);
+    if (norm != null && (isBlocked(norm) || expandedBlockedPrefixes.contains(norm))) return true;
     if (parsed == null) return false;
     for (final subnet in quickBlockedSubnets) {
       if (cidrContainsIp(subnet, parsed)) return true;
     }
+    for (final prefix in expandedBlockedPrefixes) {
+      if (cidrContainsIp(prefix, parsed)) return true;
+    }
     return false;
+  }
+
+  /// Resolves every active Global Blocklist rule currently matching `(destinationIp, host, asn, org, rule)`
+  /// so the UI can present method-specific unblock actions (`IP`, `Subnet`, `Domain`, `Root domain`,
+  /// `Company`, `ASN`) regardless of how the target was blocked.
+  List<ActiveBlockMatch> resolveMatches({
+    String destinationIp = '',
+    String host = '',
+    String asn = '',
+    String org = '',
+    String rule = '',
+    String rawRulePayload = '',
+  }) {
+    final parsedIp = destinationIp.trim().isEmpty
+        ? null
+        : InternetAddress.tryParse(_stripBracketsAndZone(destinationIp));
+    final isExempt = parsedIp != null && exemptIps.contains(parsedIp.address);
+    final normSingleIp = isExempt ? null : normalizeSingleIpCidrEntry(destinationIp);
+    final normDomain = normalizeDomainEntry(host);
+    final normAsn = normalizeAsnTag(asn);
+    final cleanOrg = org.trim();
+    final payloadHint = rawRulePayload.trim().isNotEmpty
+        ? rawRulePayload.trim()
+        : _extractBlocklistRulePayload(rule);
+
+    final matches = <ActiveBlockMatch>[];
+    final seenKeys = <String>{};
+    void addMatch(ActiveBlockMatch m) {
+      if (seenKeys.add(m.normalizedKey)) {
+        matches.add(m);
+      }
+    }
+
+    if (enabledEntries.isNotEmpty) {
+      final ipMatches = <ActiveBlockMatch>[];
+      final cidrMatches = <ActiveBlockMatch>[];
+      final domainMatches = <ActiveBlockMatch>[];
+      final suffixMatches = <ActiveBlockMatch>[];
+      final orgMatches = <ActiveBlockMatch>[];
+      final asnMatches = <ActiveBlockMatch>[];
+
+      for (final entry in enabledEntries) {
+        if (!entry.enabled) continue;
+        switch (entry.kind) {
+          case BlocklistEntryKind.ip:
+            if ((!isExempt && normSingleIp != null && entry.value == normSingleIp) ||
+                (payloadHint.isNotEmpty && (entry.value == payloadHint || entry.displayValue == payloadHint))) {
+              ipMatches.add(ActiveBlockMatch(kind: entry.kind, value: entry.value, entryId: entry.id, note: entry.note));
+            }
+          case BlocklistEntryKind.cidr:
+            if ((!isExempt && parsedIp != null && cidrContainsIp(entry.value, parsedIp)) ||
+                (payloadHint.isNotEmpty && entry.value == payloadHint)) {
+              cidrMatches.add(
+                ActiveBlockMatch(kind: entry.kind, value: entry.value, entryId: entry.id, note: entry.note),
+              );
+            }
+          case BlocklistEntryKind.domain:
+            final matchesHost = normDomain != null && entry.value == normDomain;
+            final matchesPayload = payloadHint.isNotEmpty && entry.value == payloadHint.toLowerCase();
+            final matchesCachedIp = !isExempt &&
+                parsedIp != null &&
+                entry.cachedPrefixes.any((p) => cidrContainsIp(p, parsedIp));
+            if (matchesHost || matchesPayload || matchesCachedIp) {
+              domainMatches.add(
+                ActiveBlockMatch(kind: entry.kind, value: entry.value, entryId: entry.id, note: entry.note),
+              );
+            }
+          case BlocklistEntryKind.domainSuffix:
+            final matchesHost = normDomain != null && blocklistDomainSuffixMatches(normDomain, entry.value);
+            final matchesPayload = payloadHint.isNotEmpty &&
+                (entry.value == payloadHint.toLowerCase() || '*.${entry.value}' == payloadHint.toLowerCase());
+            if (matchesHost || matchesPayload) {
+              suffixMatches.add(
+                ActiveBlockMatch(kind: entry.kind, value: entry.value, entryId: entry.id, note: entry.note),
+              );
+            }
+          case BlocklistEntryKind.org:
+            final matchesOrg = cleanOrg.isNotEmpty && companyNameMatches(ruleOrg: entry.value, candidateOrg: cleanOrg);
+            final matchesHintAsn = normAsn.isNotEmpty && normalizeAsnTag(entry.note) == normAsn;
+            final matchesPayload = payloadHint.isNotEmpty &&
+                normalizeCompanyKey(entry.value) == normalizeCompanyKey(payloadHint);
+            final matchesCachedIp = !isExempt &&
+                parsedIp != null &&
+                entry.cachedPrefixes.any((p) => cidrContainsIp(p, parsedIp));
+            if (matchesOrg || matchesHintAsn || matchesPayload || matchesCachedIp) {
+              orgMatches.add(
+                ActiveBlockMatch(kind: entry.kind, value: entry.value, entryId: entry.id, note: entry.note),
+              );
+            }
+          case BlocklistEntryKind.asn:
+            final matchesAsn = normAsn.isNotEmpty && entry.value == normAsn;
+            final matchesPayload = payloadHint.isNotEmpty && normalizeAsnTag(payloadHint) == entry.value;
+            final matchesCachedIp = !isExempt &&
+                parsedIp != null &&
+                entry.cachedPrefixes.any((p) => cidrContainsIp(p, parsedIp));
+            if (matchesAsn || matchesPayload || matchesCachedIp) {
+              asnMatches.add(
+                ActiveBlockMatch(kind: entry.kind, value: entry.value, entryId: entry.id, note: entry.note),
+              );
+            }
+        }
+      }
+
+      cidrMatches.sort((a, b) => _cidrPrefixLength(b.value).compareTo(_cidrPrefixLength(a.value)));
+      suffixMatches.sort((a, b) => b.value.length.compareTo(a.value.length));
+
+      for (final m in ipMatches) {
+        addMatch(m);
+      }
+      for (final m in cidrMatches) {
+        addMatch(m);
+      }
+      for (final m in domainMatches) {
+        addMatch(m);
+      }
+      for (final m in suffixMatches) {
+        addMatch(m);
+      }
+      for (final m in orgMatches) {
+        addMatch(m);
+      }
+      for (final m in asnMatches) {
+        addMatch(m);
+      }
+      return matches;
+    }
+
+    // Fallback path when QuickBlocklistState is constructed directly from Set literals in unit/widget tests.
+    if (normSingleIp != null && quickBlockedCidrs.contains(normSingleIp)) {
+      addMatch(ActiveBlockMatch(kind: BlocklistEntryKind.ip, value: normSingleIp));
+    }
+    if (!isExempt && parsedIp != null) {
+      final cidrs = [
+        for (final c in quickBlockedSubnets)
+          if (cidrContainsIp(c, parsedIp)) c,
+      ]..sort((a, b) => _cidrPrefixLength(b).compareTo(_cidrPrefixLength(a)));
+      for (final c in cidrs) {
+        addMatch(ActiveBlockMatch(kind: BlocklistEntryKind.cidr, value: c));
+      }
+    }
+    if (normDomain != null && quickBlockedDomains.contains(normDomain)) {
+      addMatch(ActiveBlockMatch(kind: BlocklistEntryKind.domain, value: normDomain));
+    }
+    if (normDomain != null) {
+      final sufs = [
+        for (final s in quickBlockedSuffixes)
+          if (blocklistDomainSuffixMatches(normDomain, s)) s,
+      ]..sort((a, b) => b.length.compareTo(a.length));
+      for (final s in sufs) {
+        addMatch(ActiveBlockMatch(kind: BlocklistEntryKind.domainSuffix, value: s));
+      }
+    }
+    if (cleanOrg.isNotEmpty) {
+      for (final blockedOrg in quickBlockedOrgs) {
+        if (companyNameMatches(ruleOrg: blockedOrg, candidateOrg: cleanOrg)) {
+          addMatch(ActiveBlockMatch(kind: BlocklistEntryKind.org, value: blockedOrg));
+        }
+      }
+    }
+    if (normAsn.isNotEmpty && quickBlockedAsns.contains(normAsn)) {
+      addMatch(ActiveBlockMatch(kind: BlocklistEntryKind.asn, value: normAsn));
+    }
+    return matches;
   }
 
   bool isQuickDomainBlocked(String domain) => quickBlockedDomains.contains(domain);
@@ -148,7 +437,12 @@ class QuickBlocklistState {
       setEquals(other.quickBlockedDomains, quickBlockedDomains) &&
       setEquals(other.otherBlockedDomains, otherBlockedDomains) &&
       setEquals(other.quickBlockedSubnets, quickBlockedSubnets) &&
-      setEquals(other.quickBlockedSuffixes, quickBlockedSuffixes);
+      setEquals(other.quickBlockedSuffixes, quickBlockedSuffixes) &&
+      setEquals(other.quickBlockedAsns, quickBlockedAsns) &&
+      setEquals(other.quickBlockedOrgs, quickBlockedOrgs) &&
+      setEquals(other.expandedBlockedPrefixes, expandedBlockedPrefixes) &&
+      listEquals(other.enabledEntries, enabledEntries) &&
+      setEquals(other.exemptIps, exemptIps);
 
   @override
   int get hashCode => Object.hash(
@@ -158,6 +452,11 @@ class QuickBlocklistState {
         Object.hashAllUnordered(otherBlockedDomains),
         Object.hashAllUnordered(quickBlockedSubnets),
         Object.hashAllUnordered(quickBlockedSuffixes),
+        Object.hashAllUnordered(quickBlockedAsns),
+        Object.hashAllUnordered(quickBlockedOrgs),
+        Object.hashAllUnordered(expandedBlockedPrefixes),
+        Object.hashAll(enabledEntries),
+        Object.hashAllUnordered(exemptIps),
       );
 }
 
@@ -521,6 +820,42 @@ abstract class QuickIpBlocklistController {
 
   Future<QuickBlockDomainResult> unblockDomainSuffix(String rawSuffix) async =>
       const QuickBlockDomainResult(status: QuickBlockDomainStatus.failed);
+
+  Future<QuickBlockCompanyResult> blockCompany({
+    String asn = '',
+    String org = '',
+    String sampleIp = '',
+  }) async =>
+      const QuickBlockCompanyResult(status: QuickBlockCompanyStatus.failed);
+
+  Future<QuickBlockCompanyResult> unblockCompany({
+    String asn = '',
+    String org = '',
+    String sampleIp = '',
+  }) async =>
+      const QuickBlockCompanyResult(status: QuickBlockCompanyStatus.failed);
+
+  /// Unblocks a single [ActiveBlockMatch] according to its exact [BlocklistEntryKind].
+  Future<bool> unblockMatch(ActiveBlockMatch match) async {
+    if (match.isCustomRouteRule) return false;
+    return switch (match.kind) {
+      BlocklistEntryKind.ip => (await unblockIp(match.value)).isSuccess,
+      BlocklistEntryKind.cidr => (await unblockCidr(match.value)).isSuccess,
+      BlocklistEntryKind.domain => (await unblockDomain(match.value)).isSuccess,
+      BlocklistEntryKind.domainSuffix => (await unblockDomainSuffix(match.value)).isSuccess,
+      BlocklistEntryKind.org => (await unblockCompany(org: match.value)).isSuccess,
+      BlocklistEntryKind.asn => (await unblockCompany(asn: match.value)).isSuccess,
+    };
+  }
+
+  /// Unblocks all Global Blocklist rules in [matches], returning the number of removed rules.
+  Future<int> unblockAllMatches(Iterable<ActiveBlockMatch> matches) async {
+    var removed = 0;
+    for (final m in matches) {
+      if (await unblockMatch(m)) removed++;
+    }
+    return removed;
+  }
 }
 
 class _GlobalBlocklistQuickController implements QuickIpBlocklistController {
@@ -731,19 +1066,133 @@ class _GlobalBlocklistQuickController implements QuickIpBlocklistController {
       return QuickBlockDomainResult(status: QuickBlockDomainStatus.failed, domain: p.value);
     }
   }
+
+  @override
+  Future<QuickBlockCompanyResult> blockCompany({
+    String asn = '',
+    String org = '',
+    String sampleIp = '',
+  }) async {
+    final normAsn = normalizeAsnTag(asn);
+    final cleanOrg = org.trim();
+    if (normAsn.isEmpty && cleanOrg.isEmpty) {
+      return const QuickBlockCompanyResult(status: QuickBlockCompanyStatus.invalidCompany);
+    }
+    final display = cleanOrg.isNotEmpty && normAsn.isNotEmpty
+        ? '$cleanOrg ($normAsn)'
+        : (cleanOrg.isNotEmpty ? cleanOrg : normAsn);
+    try {
+      final res = await _ref.read(blocklistNotifierProvider.notifier).addCompanyEntry(
+            asn: normAsn,
+            org: cleanOrg,
+            sampleIp: sampleIp,
+          );
+      if (res.added) {
+        return QuickBlockCompanyResult(
+          status: QuickBlockCompanyStatus.blocked,
+          label: res.entry?.value ?? display,
+          exemptedTargets: res.exemptedProtectedTargets,
+        );
+      }
+      if (res.alreadyExists) {
+        return QuickBlockCompanyResult(
+          status: QuickBlockCompanyStatus.alreadyBlocked,
+          label: res.entry?.value ?? display,
+          exemptedTargets: res.exemptedProtectedTargets,
+        );
+      }
+      return QuickBlockCompanyResult(
+        status: res.issue == BlocklistValidationIssue.invalidFormat
+            ? QuickBlockCompanyStatus.invalidCompany
+            : QuickBlockCompanyStatus.failed,
+        label: display,
+      );
+    } catch (_) {
+      return QuickBlockCompanyResult(status: QuickBlockCompanyStatus.failed, label: display);
+    }
+  }
+
+  @override
+  Future<QuickBlockCompanyResult> unblockCompany({
+    String asn = '',
+    String org = '',
+    String sampleIp = '',
+  }) async {
+    final normAsn = normalizeAsnTag(asn);
+    final cleanOrg = org.trim();
+    final cleanIp = sampleIp.trim();
+    if (normAsn.isEmpty && cleanOrg.isEmpty && cleanIp.isEmpty) {
+      return const QuickBlockCompanyResult(status: QuickBlockCompanyStatus.invalidCompany);
+    }
+    final display = cleanOrg.isNotEmpty ? cleanOrg : (normAsn.isNotEmpty ? normAsn : cleanIp);
+    try {
+      final removed = await _ref
+          .read(blocklistNotifierProvider.notifier)
+          .removeMatchingCompany(asn: normAsn, org: cleanOrg, ip: cleanIp);
+      return QuickBlockCompanyResult(
+        status: removed ? QuickBlockCompanyStatus.unblocked : QuickBlockCompanyStatus.failed,
+        label: display,
+      );
+    } catch (_) {
+      return QuickBlockCompanyResult(status: QuickBlockCompanyStatus.failed, label: display);
+    }
+  }
+
+  @override
+  Future<bool> unblockMatch(ActiveBlockMatch match) async {
+    if (match.isCustomRouteRule) return false;
+    final notifier = _ref.read(blocklistNotifierProvider.notifier);
+    try {
+      if (match.entryId.isNotEmpty) {
+        final ok = await notifier.removeEntry(match.entryId);
+        if (ok) return true;
+      }
+      return await notifier.removeByNormalized(match.kind, match.value);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<int> unblockAllMatches(Iterable<ActiveBlockMatch> matches) async {
+    final list = matches.where((m) => !m.isCustomRouteRule).toList(growable: false);
+    if (list.isEmpty) return 0;
+    final notifier = _ref.read(blocklistNotifierProvider.notifier);
+    final ids = <String>{
+      for (final m in list)
+        if (m.entryId.isNotEmpty) m.entryId,
+    };
+    var removed = 0;
+    if (ids.isNotEmpty) {
+      removed += await notifier.removeEntriesByIds(ids);
+    }
+    for (final m in list) {
+      if (m.entryId.isEmpty) {
+        if (await notifier.removeByNormalized(m.kind, m.value)) {
+          removed++;
+        }
+      }
+    }
+    return removed;
+  }
 }
 
-/// Reactive view of currently blocked IPs, CIDRs, domains, and suffixes from the Global Blocklist
-/// plus any user-authored `Outbound.block` routing rules.
+/// Reactive view of currently blocked IPs, CIDRs, domains, suffixes, ASNs, and companies from the
+/// Global Blocklist plus any user-authored `Outbound.block` routing rules.
 final quickBlockedIpsProvider = Provider<QuickBlocklistState>((ref) {
   final global = ref.watch(blocklistNotifierProvider);
   final quickCidrs = <String>{};
   final quickSubnets = <String>{};
   final quickDomains = <String>{};
   final quickSuffixes = <String>{};
+  final quickAsns = <String>{};
+  final quickOrgs = <String>{};
+  final expandedPrefixes = <String>{};
+  final enabledEntries = <BlocklistEntry>[];
 
   for (final entry in global.entries) {
     if (!entry.enabled) continue;
+    enabledEntries.add(entry);
     switch (entry.kind) {
       case BlocklistEntryKind.ip:
         quickCidrs.add(entry.value);
@@ -753,6 +1202,15 @@ final quickBlockedIpsProvider = Provider<QuickBlocklistState>((ref) {
         quickDomains.add(entry.value);
       case BlocklistEntryKind.domainSuffix:
         quickSuffixes.add(entry.value);
+      case BlocklistEntryKind.asn:
+        quickAsns.add(entry.value);
+      case BlocklistEntryKind.org:
+        quickOrgs.add(entry.value);
+        final hintAsn = normalizeAsnTag(entry.note);
+        if (hintAsn.isNotEmpty) quickAsns.add(hintAsn);
+    }
+    for (final p in entry.cachedPrefixes) {
+      expandedPrefixes.add(p);
     }
   }
 
@@ -775,6 +1233,11 @@ final quickBlockedIpsProvider = Provider<QuickBlocklistState>((ref) {
     otherBlockedDomains: Set.unmodifiable(otherDomains),
     quickBlockedSubnets: Set.unmodifiable(quickSubnets),
     quickBlockedSuffixes: Set.unmodifiable(quickSuffixes),
+    quickBlockedAsns: Set.unmodifiable(quickAsns),
+    quickBlockedOrgs: Set.unmodifiable(quickOrgs),
+    expandedBlockedPrefixes: Set.unmodifiable(expandedPrefixes),
+    enabledEntries: List.unmodifiable(enabledEntries),
+    exemptIps: Set.unmodifiable(global.exemptIps.toSet()),
   );
 });
 

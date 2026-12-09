@@ -31,6 +31,7 @@ class OriginGeoInfo {
     required this.countryCode,
     this.region = '',
     this.city = '',
+    this.asn = '',
     this.org = '',
     this.latitude,
     this.longitude,
@@ -41,6 +42,7 @@ class OriginGeoInfo {
   final String countryCode;
   final String region;
   final String city;
+  final String asn;
   final String org;
   final double? latitude;
   final double? longitude;
@@ -66,6 +68,7 @@ class OriginGeoInfo {
     'countryCode': countryCode,
     if (region.isNotEmpty) 'region': region,
     if (city.isNotEmpty) 'city': city,
+    if (asn.isNotEmpty) 'asn': asn,
     if (org.isNotEmpty) 'org': org,
     if (hasCoordinates) 'latitude': latitude,
     if (hasCoordinates) 'longitude': longitude,
@@ -86,6 +89,7 @@ class OriginGeoInfo {
       countryCode: countryCode,
       region: _normStr(json['region']),
       city: _normStr(json['city']),
+      asn: normalizeAsnTag(json['asn']),
       org: _normStr(json['org']),
       latitude: lat,
       longitude: lon,
@@ -100,12 +104,13 @@ class OriginGeoInfo {
       other.countryCode == countryCode &&
       other.region == region &&
       other.city == city &&
+      other.asn == asn &&
       other.org == org &&
       other.latitude == latitude &&
       other.longitude == longitude;
 
   @override
-  int get hashCode => Object.hash(ip, countryCode, region, city, org, latitude, longitude);
+  int get hashCode => Object.hash(ip, countryCode, region, city, asn, org, latitude, longitude);
 }
 
 String _normStr(Object? raw) {
@@ -154,8 +159,26 @@ double? _normDouble(Object? raw) {
   );
 }
 
+/// Normalizes heterogeneous ASN values (`13335`, `"13335"`, `"as13335"`, `"AS13335 Cloudflare"`)
+/// into canonical `"AS13335"`, or `""` when absent/invalid.
+String normalizeAsnTag(Object? raw) {
+  if (raw == null) return '';
+  if (raw is int) return raw > 0 ? 'AS$raw' : '';
+  if (raw is num) {
+    final v = raw.toInt();
+    return v > 0 ? 'AS$v' : '';
+  }
+  final s = raw.toString().trim();
+  if (s.isEmpty || s == 'null') return '';
+  final m = RegExp(r'^(?:AS|as)?\s*(\d{1,10})(?:\b|$)').firstMatch(s);
+  if (m == null) return '';
+  final n = int.tryParse(m.group(1)!);
+  if (n == null || n <= 0) return '';
+  return 'AS$n';
+}
+
 /// Parses heterogeneous GeoIP JSON responses (ipwho.is, api.ip.sb, ipinfo.io, ipapi.co, ifconfig.co)
-/// into [OriginGeoInfo], preserving exact latitude/longitude when reported.
+/// into [OriginGeoInfo], preserving exact latitude/longitude and canonical ASN when reported.
 OriginGeoInfo? parseOriginGeoPayload(String format, Map<String, dynamic> obj, {DateTime? now}) {
   if (format == 'ipwhois' && obj['success'] == false) return null;
   final ip = _normStr(obj['ip']);
@@ -175,22 +198,40 @@ OriginGeoInfo? parseOriginGeoPayload(String format, Map<String, dynamic> obj, {D
   if (rawCode == 'UK') rawCode = 'GB';
   if (rawCode.length != 2) return null;
 
+  String asn = '';
   String org = '';
   if (format == 'ipwhois' && obj['connection'] is Map) {
     final conn = obj['connection'] as Map;
+    asn = normalizeAsnTag(conn['asn'] ?? obj['asn']);
     org = _normStr(conn['org']).isNotEmpty ? _normStr(conn['org']) : _normStr(conn['isp']);
   } else if (format == 'ipsb') {
+    asn = normalizeAsnTag(obj['asn']);
     org = _normStr(obj['asn_organization']).isNotEmpty
         ? _normStr(obj['asn_organization'])
         : _normStr(obj['organization']);
   } else if (format == 'ifconfig') {
+    asn = normalizeAsnTag(obj['asn']);
     org = _normStr(obj['asn_org']).isNotEmpty ? _normStr(obj['asn_org']) : _normStr(obj['org']);
   } else if (format == 'ipinfo') {
     final rawOrg = _normStr(obj['org']);
-    final m = RegExp(r'^AS\d+\s+(.*)$').firstMatch(rawOrg);
-    org = m != null ? m.group(1)!.trim() : rawOrg;
+    final m = RegExp(r'^(AS\d+)\s+(.*)$', caseSensitive: false).firstMatch(rawOrg);
+    if (m != null) {
+      asn = normalizeAsnTag(m.group(1));
+      org = m.group(2)!.trim();
+    } else {
+      asn = normalizeAsnTag(obj['asn'] ?? rawOrg);
+      org = rawOrg;
+    }
   } else {
-    org = _normStr(obj['org']).isNotEmpty ? _normStr(obj['org']) : _normStr(obj['asn_organization']);
+    asn = normalizeAsnTag(obj['asn']);
+    final rawOrg = _normStr(obj['org']).isNotEmpty ? _normStr(obj['org']) : _normStr(obj['asn_organization']);
+    final m = RegExp(r'^(AS\d+)\s+(.*)$', caseSensitive: false).firstMatch(rawOrg);
+    if (m != null) {
+      if (asn.isEmpty) asn = normalizeAsnTag(m.group(1));
+      org = m.group(2)!.trim();
+    } else {
+      org = rawOrg;
+    }
   }
 
   final region = _normStr(obj['region']).isNotEmpty ? _normStr(obj['region']) : _normStr(obj['region_name']);
@@ -202,6 +243,7 @@ OriginGeoInfo? parseOriginGeoPayload(String format, Map<String, dynamic> obj, {D
     countryCode: rawCode,
     region: region,
     city: city,
+    asn: asn,
     org: org,
     latitude: lat,
     longitude: lon,

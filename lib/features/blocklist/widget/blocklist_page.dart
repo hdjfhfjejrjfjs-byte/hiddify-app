@@ -5,9 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
+import 'package:hiddify/features/blocklist/data/blocklist_cache_service.dart';
 import 'package:hiddify/features/blocklist/model/blocklist_models.dart';
 import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
+import 'package:hiddify/features/home/notifier/quick_ip_blocklist_controller.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Dedicated Global Blocklist management page.
@@ -133,6 +135,7 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
     final semantic = AppSemanticColors.of(context);
 
     final state = ref.watch(blocklistNotifierProvider);
+    final cache = ref.watch(blocklistCacheServiceProvider);
     final fwMode = ref.watch(FirewallPreferences.mode);
 
     final q = _searchQuery.trim().toLowerCase();
@@ -262,7 +265,7 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
                             text.subtitle,
                             style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                           ),
-                          if (state.enabledIpCount > 0) ...[
+                           if (state.enabledIpCount > 0 || state.enabledCompanyCount > 0) ...[
                             const Gap(6),
                             Row(
                               children: [
@@ -274,7 +277,7 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
                                 const Gap(6),
                                 Expanded(
                                   child: Text(
-                                    text.firewallSyncHint(count: state.enabledIpCount),
+                                    text.firewallSyncHint(count: state.enabledIpCidrs.length),
                                     style: theme.textTheme.labelSmall?.copyWith(
                                       color: fwMode.isEnabled ? semantic.success : scheme.onSurfaceVariant,
                                     ),
@@ -283,6 +286,47 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
                               ],
                             ),
                           ],
+                          const Gap(8),
+                          Row(
+                            children: [
+                              Icon(Icons.memory_rounded, size: 15, color: scheme.primary),
+                              const Gap(6),
+                              Expanded(
+                                child: Text(
+                                  state.isRefreshingCache
+                                      ? text.refreshingCache
+                                      : text.cacheSummary(
+                                          domains: cache.cachedDomainCount,
+                                          asns: cache.cachedAsnCount,
+                                          exempt: state.exemptIps.length,
+                                        ),
+                                  style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                                ),
+                              ),
+                              TextButton.icon(
+                                key: const ValueKey('blocklist_refresh_cache_btn'),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                ),
+                                onPressed: state.isRefreshingCache
+                                    ? null
+                                    : () => unawaited(
+                                          ref
+                                              .read(blocklistNotifierProvider.notifier)
+                                              .refreshCachesInBackground(force: true),
+                                        ),
+                                icon: state.isRefreshingCache
+                                    ? const SizedBox(
+                                        width: 13,
+                                        height: 13,
+                                        child: CircularProgressIndicator(strokeWidth: 1.8),
+                                      )
+                                    : const Icon(Icons.sync_rounded, size: 15),
+                                label: Text(text.refreshCache),
+                              ),
+                            ],
+                          ),
                           const Gap(12),
                           Text(
                             text.rejectModeTitle,
@@ -398,6 +442,18 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
                           selected: _kindFilter == BlocklistEntryKind.domainSuffix,
                           onTap: () => setState(() => _kindFilter = BlocklistEntryKind.domainSuffix),
                         ),
+                        const Gap(6),
+                        _FilterChip(
+                          label: text.filterOrg,
+                          selected: _kindFilter == BlocklistEntryKind.org,
+                          onTap: () => setState(() => _kindFilter = BlocklistEntryKind.org),
+                        ),
+                        const Gap(6),
+                        _FilterChip(
+                          label: text.filterAsn,
+                          selected: _kindFilter == BlocklistEntryKind.asn,
+                          onTap: () => setState(() => _kindFilter = BlocklistEntryKind.asn),
+                        ),
                       ],
                     ),
                   ),
@@ -506,6 +562,8 @@ class _BlocklistEntryTile extends ConsumerWidget {
       BlocklistEntryKind.cidr => (text.filterCidr, semantic.warning),
       BlocklistEntryKind.domain => (text.filterDomain, semantic.info),
       BlocklistEntryKind.domainSuffix => (text.filterSuffix, scheme.primary),
+      BlocklistEntryKind.asn => (text.filterAsn, semantic.warning),
+      BlocklistEntryKind.org => (text.filterOrg, scheme.tertiary),
     };
 
     return DecoratedBox(
@@ -553,12 +611,24 @@ class _BlocklistEntryTile extends ConsumerWidget {
                       decoration: entry.enabled ? null : TextDecoration.lineThrough,
                     ),
                   ),
-                  if (entry.note.isNotEmpty || entry.hits > 0 || entry.lastHitMs > 0) ...[
+                  if (entry.note.isNotEmpty ||
+                      entry.hits > 0 ||
+                      entry.lastHitMs > 0 ||
+                      entry.cachedPrefixes.isNotEmpty) ...[
                     const Gap(2),
                     Wrap(
                       spacing: 8,
                       runSpacing: 2,
                       children: [
+                        if (entry.cachedPrefixes.isNotEmpty)
+                          Text(
+                            text.cachedPrefixesBadge(count: entry.cachedPrefixes.length),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.primary,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
                         if (entry.hits > 0)
                           Text(
                             text.hitsCount(hits: entry.hits),
@@ -690,6 +760,16 @@ class _AddBlocklistEntryDialogState extends ConsumerState<_AddBlocklistEntryDial
                   selected: _forcedKind == BlocklistEntryKind.domainSuffix,
                   onSelected: (_) => setState(() => _forcedKind = BlocklistEntryKind.domainSuffix),
                 ),
+                ChoiceChip(
+                  label: Text(text.filterOrg),
+                  selected: _forcedKind == BlocklistEntryKind.org,
+                  onSelected: (_) => setState(() => _forcedKind = BlocklistEntryKind.org),
+                ),
+                ChoiceChip(
+                  label: Text(text.filterAsn),
+                  selected: _forcedKind == BlocklistEntryKind.asn,
+                  onSelected: (_) => setState(() => _forcedKind = BlocklistEntryKind.asn),
+                ),
               ],
             ),
             const Gap(10),
@@ -726,6 +806,15 @@ class _AddBlocklistEntryDialogState extends ConsumerState<_AddBlocklistEntryDial
                       );
                   if (!context.mounted) return;
                   if (res.added) {
+                    if (res.exemptedProtectedTargets.isNotEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            text.exemptNotice(targets: res.exemptedProtectedTargets.join(', ')),
+                          ),
+                        ),
+                      );
+                    }
                     Navigator.of(context).pop();
                   } else if (res.alreadyExists) {
                     setState(() {
@@ -838,7 +927,48 @@ class _RecentBlockedEventsCard extends ConsumerWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final semantic = AppSemanticColors.of(context);
+    final blocklistState = ref.watch(quickBlockedIpsProvider);
     final previewEvents = events.take(15).toList(growable: false);
+
+    String kindShortLabel(BlocklistEntryKind kind) => switch (kind) {
+          BlocklistEntryKind.ip => text.filterIp,
+          BlocklistEntryKind.cidr => text.filterCidr,
+          BlocklistEntryKind.domain => text.filterDomain,
+          BlocklistEntryKind.domainSuffix => text.filterSuffix,
+          BlocklistEntryKind.org => text.filterOrg,
+          BlocklistEntryKind.asn => text.filterAsn,
+        };
+
+    Future<void> unblockFromEvent(List<ActiveBlockMatch> matches) async {
+      if (matches.isEmpty) return;
+      final controller = ref.read(quickIpBlocklistControllerProvider);
+      final removed = await controller.unblockAllMatches(matches);
+      if (removed <= 0 || !context.mounted) return;
+      final first = matches.first;
+      final label = '${kindShortLabel(first.kind)}: ${first.displayTarget}';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(text.unblockedEntryToast(target: label)),
+            action: SnackBarAction(
+              label: t.pages.home.map.live.blockIpUndo,
+              onPressed: () {
+                final notifier = ref.read(blocklistNotifierProvider.notifier);
+                for (final m in matches) {
+                  unawaited(
+                    notifier.addEntry(
+                      rawInput: m.value,
+                      forcedKind: m.kind,
+                      note: m.note,
+                    ),
+                  );
+                }
+              },
+            ),
+          ),
+        );
+    }
 
     return DecoratedBox(
       key: const ValueKey('blocklist_recent_events_card'),
@@ -896,44 +1026,95 @@ class _RecentBlockedEventsCard extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final ev in previewEvents)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Row(
-                        children: [
-                          if (ev.timestampMs > 0) ...[
-                            Text(
-                              _formatBlocklistTimestamp(ev.timestampMs),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontFamily: 'monospace',
-                                color: scheme.onSurfaceVariant,
-                                fontFeatures: const [FontFeature.tabularFigures()],
+                    Builder(
+                      builder: (context) {
+                        final evMatches = blocklistState.resolveMatches(
+                          destinationIp: ev.destinationIp,
+                          host: ev.target,
+                          rawRulePayload: ev.rulePayload,
+                        );
+                        final primaryMatch = evMatches.isNotEmpty ? evMatches.first : null;
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Row(
+                            children: [
+                              if (ev.timestampMs > 0) ...[
+                                Text(
+                                  _formatBlocklistTimestamp(ev.timestampMs),
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontFamily: 'monospace',
+                                    color: scheme.onSurfaceVariant,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                                const Gap(8),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  ev.destinationPort.isNotEmpty ? '${ev.target}:${ev.destinationPort}' : ev.target,
+                                  textDirection: TextDirection.ltr,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontFamily: 'monospace',
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
                               ),
-                            ),
-                            const Gap(8),
-                          ],
-                          Expanded(
-                            child: Text(
-                              ev.destinationPort.isNotEmpty ? '${ev.target}:${ev.destinationPort}' : ev.target,
-                              textDirection: TextDirection.ltr,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                fontFamily: 'monospace',
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
+                              if (primaryMatch != null) ...[
+                                const Gap(6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: semantic.danger.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                  child: Text(
+                                    '${kindShortLabel(primaryMatch.kind)} · ${primaryMatch.displayTarget}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: semantic.danger,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              if (ev.processName.isNotEmpty) ...[
+                                const Gap(8),
+                                Text(
+                                  ev.processName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                                ),
+                              ],
+                              if (evMatches.isNotEmpty) ...[
+                                const Gap(6),
+                                TextButton(
+                                  key: ValueKey('recent_blocked_unblock_${ev.id}'),
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    foregroundColor: semantic.success,
+                                  ),
+                                  onPressed: () => unawaited(unblockFromEvent(evMatches)),
+                                  child: Text(
+                                    text.unblockAction,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: semantic.success,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                          if (ev.processName.isNotEmpty) ...[
-                            const Gap(8),
-                            Text(
-                              ev.processName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
-                            ),
-                          ],
-                        ],
-                      ),
+                        );
+                      },
                     ),
                 ],
               ),

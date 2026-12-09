@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/widget/ambient_motion.dart';
+import 'package:hiddify/features/blocklist/data/blocklist_cache_service.dart';
+import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/data/clash_connections_client.dart';
@@ -434,6 +436,17 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
       _lastPollAt = now;
     }
 
+    final cache = ref.read(blocklistCacheServiceProvider);
+    if (allowGeoSchedule) {
+      for (final conn in response.connections) {
+        if (conn.host.isNotEmpty &&
+            conn.destinationIp.isNotEmpty &&
+            !isFakeIp(conn.destinationIp, dnsMode: conn.dnsMode)) {
+          cache.recordDomainIps(conn.host, [conn.destinationIp]);
+        }
+      }
+    }
+
     final aggregated = aggregateLiveConnections(
       response: response,
       prevTraffic: _prevTraffic,
@@ -445,10 +458,38 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
       globalChainActive: chainStatus != ChainStatus.off,
       clashApiPort: clashApiPort,
       mixedPort: mixedPort,
+      reverseIpDomainLookup: cache.lookupDomainForIp,
       now: now,
     );
 
     state = aggregated.snapshot;
+
+    // Runtime multi-ASN company catch-all: if any active unblocked connection resolved to a
+    // blocked company/ASN on a newly seen subnet, learn it immediately and sever the connection.
+    final blocklistState = ref.read(blocklistNotifierProvider);
+    if (blocklistState.enabledCompanyCount > 0) {
+      for (final entry in aggregated.snapshot.connections) {
+        if (entry.routeKind == LiveRouteKind.block) continue;
+        if (entry.asn.isEmpty && entry.org.isEmpty) continue;
+        if (blocklistState.matchEnabledCompany(asn: entry.asn, org: entry.org) != null &&
+            blocklistState.matchEnabledIp(entry.destinationIp) == null) {
+          unawaited(
+            ref
+                .read(blocklistNotifierProvider.notifier)
+                .learnLiveConnectionCompanyMatch(
+                  ip: entry.destinationIp,
+                  asn: entry.asn,
+                  org: entry.org,
+                )
+                .then((learned) {
+                  if (learned && ref.mounted && _phase == _ConnPhase.connected) {
+                    unawaited(closeConnection(entry.id));
+                  }
+                }),
+          );
+        }
+      }
+    }
 
     if (allowGeoSchedule &&
         aggregated.unresolvedPublicIps.isNotEmpty &&

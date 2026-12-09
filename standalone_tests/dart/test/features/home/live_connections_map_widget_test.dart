@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter/material.dart';
@@ -1290,6 +1291,180 @@ void _registerAuditPolishTests() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.text('Live connections'), findsOneWidget);
+    },
+  );
+
+  test('liveConnectionsSheetDimensions maintains valid min <= initial <= max across desktop, mobile, and tiny viewports', () {
+    for (final size in const [
+      Size(1440, 900),
+      Size(1100, 760),
+      Size(820, 900),
+      Size(390, 844),
+      Size(260, 220),
+      Size(140, 110),
+      Size.zero,
+    ]) {
+      final d = liveConnectionsSheetDimensions(
+        availableWidth: size.width,
+        availableHeight: size.height,
+      );
+      expect(d.minHeight, lessThanOrEqualTo(d.initialHeight));
+      expect(d.initialHeight, lessThanOrEqualTo(d.maxHeight));
+      expect(d.maxHeight, lessThanOrEqualTo(size.height));
+      expect(d.minWidth, lessThanOrEqualTo(d.initialWidth));
+      expect(d.initialWidth, lessThanOrEqualTo(d.maxWidth));
+      expect(d.maxWidth, lessThanOrEqualTo(size.width));
+    }
+
+    final desktop = liveConnectionsSheetDimensions(availableWidth: 1100, availableHeight: 760);
+    expect(desktop.initialWidth, closeTo(520.0, 1e-6));
+    expect(desktop.minWidth, closeTo(340.0, 1e-6));
+    expect(desktop.maxWidth, closeTo(1100.0, 1e-6));
+    expect(desktop.initialHeight, closeTo(760.0 * 0.76, 1e-6));
+  });
+
+  testWidgets(
+    'LiveConnectionsSheet resizes height, width (left & right edges), and corner 2D, persists, resets on double-tap, and dismisses',
+    (tester) async {
+      const viewport = Size(1100, 760);
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      SharedPreferences.setMockInitialValues({
+        'live_map_show_connections': true,
+        'live_map_refresh_enabled': false,
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final t = AppLocale.en.buildSync();
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(AsyncData(prefs)),
+          translationsProvider.overrideWithValue(AsyncData(t)),
+          connectionNotifierProvider.overrideWith(_ConnectedStubNotifier.new),
+          mainOutboundsNotifierProvider.overrideWith(_StubMainOutbounds.new),
+          proxiesOverviewNotifierProvider.overrideWith(_StubOverviewNotifier.new),
+          activeProfileProxiesProvider.overrideWith((_) => Future.value(const [])),
+          clashConnectionsFetcherProvider.overrideWithValue(
+            ({required int port, required String secret}) async => ClashFetchSuccess(_sampleClashResponse()),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      late BuildContext hostContext;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme(AppThemeMode.dark, '').darkTheme(null),
+            home: Scaffold(
+              body: Builder(
+                builder: (ctx) {
+                  hostContext = ctx;
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      unawaited(showLiveConnectionsSheet(hostContext));
+      await tester.pumpAndSettle();
+
+      final boxFinder = find.byKey(const ValueKey('live_connections_sheet_box'));
+      final topHandle = find.byKey(const ValueKey('live_sheet_top_drag_handle'));
+      final leftHandle = find.byKey(const ValueKey('live_sheet_left_resize_handle'));
+      final rightHandle = find.byKey(const ValueKey('live_sheet_right_resize_handle'));
+      final topRightCorner = find.byKey(const ValueKey('live_sheet_top_right_corner_handle'));
+
+      expect(boxFinder, findsOneWidget);
+      expect(topHandle, findsOneWidget);
+      expect(leftHandle, findsOneWidget);
+      expect(rightHandle, findsOneWidget);
+      expect(topRightCorner, findsOneWidget);
+
+      // 1. Default dimensions: 520w × (760 * 0.76 = 577.6h)
+      expect(tester.getSize(boxFinder).width, closeTo(520.0, 1.0));
+      expect(tester.getSize(boxFinder).height, closeTo(viewport.height * 0.76, 1.5));
+
+      Future<void> smoothDrag(
+        Finder target,
+        Offset delta, {
+        PointerDeviceKind kind = PointerDeviceKind.mouse,
+      }) async {
+        final gesture = await tester.startGesture(tester.getCenter(target), kind: kind);
+        await tester.pump();
+        const steps = 8;
+        for (var i = 0; i < steps; i++) {
+          await gesture.moveBy(delta / steps.toDouble());
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+
+      // 2. Drag top handle UP by 76px (+0.10 height fraction -> 0.86)
+      await smoothDrag(topHandle, const Offset(0, -76));
+      expect(tester.getSize(boxFinder).height, closeTo(viewport.height * 0.86, 2.0));
+      expect(container.read(Preferences.liveConnectionsSheetHeight), closeTo(0.86, 0.015));
+
+      // 3. Drag right edge handle RIGHT by +120px -> centered width grows by +240px (520 -> 760px)
+      await smoothDrag(rightHandle, const Offset(120, 0));
+      expect(tester.getSize(boxFinder).width, closeTo(760.0, 2.5));
+      expect(container.read(Preferences.liveConnectionsSheetWidth), closeTo(760.0, 2.5));
+
+      // 4. Drag left edge handle RIGHT (inward) by +80px -> centered width shrinks by -160px (760 -> 600px)
+      await smoothDrag(leftHandle, const Offset(80, 0));
+      expect(tester.getSize(boxFinder).width, closeTo(600.0, 2.5));
+      expect(container.read(Preferences.liveConnectionsSheetWidth), closeTo(600.0, 2.5));
+
+      // 5. Drag top-right corner diagonally (+70px right, -38px up) -> width 600->740, height 0.86->0.91
+      await smoothDrag(topRightCorner, const Offset(70, -38));
+      expect(tester.getSize(boxFinder).width, closeTo(740.0, 3.0));
+      expect(tester.getSize(boxFinder).height, closeTo(viewport.height * 0.91, 3.0));
+
+      // 6. Tap dimmed barrier to the LEFT of the centered 740px sheet (x=30, y=500) -> dismisses!
+      //    Reopening restores both saved width (~740) and saved height (~0.91).
+      await tester.tapAt(const Offset(30, 500));
+      await tester.pumpAndSettle();
+      expect(boxFinder, findsNothing);
+
+      unawaited(showLiveConnectionsSheet(hostContext));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(boxFinder).width, closeTo(740.0, 3.0));
+      expect(tester.getSize(boxFinder).height, closeTo(viewport.height * 0.91, 3.0));
+
+      // 7. Double-tap right edge handle -> resets width back to 520px while keeping custom height
+      await tester.tap(rightHandle);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(rightHandle);
+      await tester.pumpAndSettle();
+      expect(container.read(Preferences.liveConnectionsSheetWidth), isNull);
+      expect(tester.getSize(boxFinder).width, closeTo(520.0, 2.0));
+      expect(tester.getSize(boxFinder).height, closeTo(viewport.height * 0.91, 3.0));
+
+      // 8. Double-tap top handle -> resets height back to 0.76
+      await tester.tap(topHandle);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(topHandle);
+      await tester.pumpAndSettle();
+      expect(container.read(Preferences.liveConnectionsSheetHeight), isNull);
+      expect(tester.getSize(boxFinder).height, closeTo(viewport.height * 0.76, 2.0));
+
+      // 9. Save custom height (~0.84) then pull top handle all the way down past min + 64px to dismiss
+      //    without overwriting the saved height.
+      await smoothDrag(topHandle, const Offset(0, -60.8), kind: PointerDeviceKind.touch);
+      final savedBeforeDismiss = container.read(Preferences.liveConnectionsSheetHeight)!;
+      expect(savedBeforeDismiss, closeTo(0.84, 0.02));
+
+      await smoothDrag(topHandle, const Offset(0, 520), kind: PointerDeviceKind.touch);
+      expect(boxFinder, findsNothing);
+      expect(container.read(Preferences.liveConnectionsSheetHeight), closeTo(savedBeforeDismiss, 1e-6));
     },
   );
 }

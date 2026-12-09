@@ -71,6 +71,20 @@ abstract class Preferences {
     validator: (value) => value == null || (value >= 0.15 && value <= 0.96),
   );
 
+  /// User's custom height fraction for `LiveConnectionsSheet` (`null` uses the adaptive default).
+  static final liveConnectionsSheetHeight = PreferencesNotifier.create<double?, double?>(
+    "live_connections_sheet_height",
+    null,
+    validator: (value) => value == null || (value >= 0.20 && value <= 0.96),
+  );
+
+  /// User's custom width in logical pixels for `LiveConnectionsSheet` (`null` uses the adaptive default).
+  static final liveConnectionsSheetWidth = PreferencesNotifier.create<double?, double?>(
+    "live_connections_sheet_width",
+    null,
+    validator: (value) => value == null || (value >= 240.0 && value <= 3200.0),
+  );
+
   /// Whether the proxy list shows the sleeping proxies keep top leaves at rest: open at first, then as the
   /// user left it.
   static final showSleepingProxies = PreferencesNotifier.create<bool, bool>("show_sleeping_proxies", true);

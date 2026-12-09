@@ -213,6 +213,27 @@ String? ipGeoCacheKey(String ip, {String dnsMode = ''}) {
   return null;
 }
 
+/// Converts a GeoIP prefix cache key (`"v4:a.b.c"` or `"v6:hhhh:hhhh:hhhh"`) back into a
+/// canonical CIDR subnet (`"a.b.c.0/24"` or `"hhhh:hhhh:hhhh::/48"`), or `null` if malformed.
+String? geoCacheKeyToSubnetCidr(String key) {
+  if (key.startsWith('v4:')) {
+    final prefix = key.substring(3).trim();
+    if (_tryParseIpv4Int('$prefix.0') != null) {
+      return '$prefix.0/24';
+    }
+    return null;
+  }
+  if (key.startsWith('v6:')) {
+    final prefix = key.substring(3).trim();
+    final candidate = '$prefix::';
+    final parsed = InternetAddress.tryParse(candidate);
+    if (parsed != null && parsed.type == InternetAddressType.IPv6) {
+      return '${parsed.address.toLowerCase()}/48';
+    }
+  }
+  return null;
+}
+
 /// Offline Tier-2 country heuristic from country-code TLDs (excluding generic/repurposed ccTLDs).
 String? inferCountryCodeFromHost(String host) {
   var h = host.trim().toLowerCase();
@@ -282,6 +303,7 @@ class DestinationGeoResolver {
     this.minSpacing = const Duration(milliseconds: 400),
     this.maxPerMinute = 12,
     this.maxQueueSize = 16,
+    this.onResolvedCacheEntry,
     DateTime Function()? clockFn,
   }) : _clock = clockFn ?? DateTime.now;
 
@@ -292,6 +314,7 @@ class DestinationGeoResolver {
   final Duration minSpacing;
   final int maxPerMinute;
   final int maxQueueSize;
+  void Function(String key, DestinationGeo geo)? onResolvedCacheEntry;
   final DateTime Function() _clock;
 
   final LinkedHashMap<String, _GeoCacheEntry> _cache = LinkedHashMap();
@@ -355,7 +378,7 @@ class DestinationGeoResolver {
   }
 
   /// Inserts a resolved result directly into the LRU cache (useful for tests & remote completions).
-  void putCache(String key, DestinationGeo? geo) {
+  void putCache(String key, DestinationGeo? geo, {bool notifyPersistence = true}) {
     final now = _clock();
     final isNeg = geo == null || !geo.isResolved;
     _cache.remove(key);
@@ -366,6 +389,19 @@ class DestinationGeoResolver {
     );
     while (_cache.length > maxEntries) {
       _cache.remove(_cache.keys.first);
+    }
+    if (!isNeg && notifyPersistence) {
+      onResolvedCacheEntry?.call(key, geo);
+    }
+  }
+
+  /// Hydrates warm positive GeoIP / ASN / Org entries from persistent disk cache without triggering
+  /// redundant disk write-backs.
+  void hydrateFromDisk(Map<String, DestinationGeo> persisted) {
+    if (persisted.isEmpty || _disposed) return;
+    for (final entry in persisted.entries) {
+      if (_cache.containsKey(entry.key)) continue;
+      putCache(entry.key, entry.value, notifyPersistence: false);
     }
   }
 
@@ -592,6 +628,7 @@ Future<DestinationGeo?> fetchRemoteDestinationGeo(
               city: parsed.city,
               latitude: parsed.latitude,
               longitude: parsed.longitude,
+              asn: parsed.asn,
               org: parsed.org,
             );
           }
@@ -670,6 +707,7 @@ class TrafficSample {
   required bool globalChainActive,
   required int clashApiPort,
   required int mixedPort,
+  String? Function(String ip)? reverseIpDomainLookup,
   DateTime? now,
   int maxHubs = 16,
   int maxEntries = 80,
@@ -785,6 +823,10 @@ class TrafficSample {
     totalUpBps += upBps;
     totalDownBps += downBps;
 
+    final cachedDomain = (conn.host.isEmpty && !fakeIp && !geo.isLocal && reverseIpDomainLookup != null)
+        ? (reverseIpDomainLookup(conn.destinationIp) ?? '')
+        : '';
+
     final entry = LiveConnectionEntry(
       id: conn.id,
       host: conn.host,
@@ -807,7 +849,9 @@ class TrafficSample {
       rulePayload: conn.rulePayload,
       countryCode: geo.countryCode,
       city: geo.city,
+      asn: geo.asn,
       org: geo.org,
+      cachedDomain: cachedDomain,
       isLocal: geo.isLocal,
       isFakeIp: fakeIp,
       uploadBytes: conn.uploadBytes,
@@ -871,6 +915,9 @@ class TrafficSample {
     );
 
     blockCount++;
+    final blockedCachedDomain = (conn.host.isEmpty && !fakeIp && !geo.isLocal && reverseIpDomainLookup != null)
+        ? (reverseIpDomainLookup(conn.destinationIp) ?? '')
+        : '';
     final entry = LiveConnectionEntry(
       id: conn.id,
       host: conn.host,
@@ -893,7 +940,9 @@ class TrafficSample {
       rulePayload: conn.rulePayload,
       countryCode: geo.countryCode,
       city: geo.city,
+      asn: geo.asn,
       org: geo.org,
+      cachedDomain: blockedCachedDomain,
       isLocal: geo.isLocal,
       isFakeIp: fakeIp,
       uploadBytes: 0,

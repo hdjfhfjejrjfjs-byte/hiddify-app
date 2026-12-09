@@ -1,14 +1,18 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:hiddify/features/blocklist/data/blocklist_cache_service.dart';
 import 'package:hiddify/features/home/data/destination_geo_resolver.dart';
+import 'package:hiddify/features/home/notifier/origin_geo_notifier.dart';
 
 /// Granularity of an entry in the first-class Global Blocklist.
 enum BlocklistEntryKind {
   ip('ip'),
   cidr('cidr'),
   domain('domain'),
-  domainSuffix('domain_suffix');
+  domainSuffix('domain_suffix'),
+  asn('asn'),
+  org('org');
 
   const BlocklistEntryKind(this.wireValue);
 
@@ -16,6 +20,7 @@ enum BlocklistEntryKind {
 
   bool get isIpLike => this == ip || this == cidr;
   bool get isDomainLike => this == domain || this == domainSuffix;
+  bool get isCompanyLike => this == asn || this == org;
 
   static BlocklistEntryKind fromWire(String raw) {
     return switch (raw.trim().toLowerCase()) {
@@ -23,6 +28,8 @@ enum BlocklistEntryKind {
       'cidr' => BlocklistEntryKind.cidr,
       'domain' => BlocklistEntryKind.domain,
       'domain_suffix' || 'domainsuffix' || 'suffix' => BlocklistEntryKind.domainSuffix,
+      'asn' => BlocklistEntryKind.asn,
+      'org' || 'company' || 'organization' => BlocklistEntryKind.org,
       _ => BlocklistEntryKind.domain,
     };
   }
@@ -66,7 +73,8 @@ class ParsedBlocklistInput {
   final BlocklistEntryKind kind;
   final String value;
 
-  String get normalizedKey => '${kind.wireValue}:$value';
+  String get normalizedKey =>
+      kind == BlocklistEntryKind.org ? 'org:${normalizeCompanyKey(value)}' : '${kind.wireValue}:$value';
 }
 
 @immutable
@@ -88,6 +96,7 @@ class BlocklistAddResult {
     this.entry,
     this.issue,
     this.conflictDetail,
+    this.exemptedProtectedTargets = const <String>[],
   });
 
   final bool added;
@@ -95,6 +104,10 @@ class BlocklistAddResult {
   final BlocklistEntry? entry;
   final BlocklistValidationIssue? issue;
   final String? conflictDetail;
+
+  /// Protected proxy or DNS server IPs automatically exempted at top priority so broad
+  /// company/ASN/subnet blocks never sever the user's VPN tunnel.
+  final List<String> exemptedProtectedTargets;
 
   bool get isSuccess => added || alreadyExists;
 }
@@ -126,6 +139,7 @@ class BlocklistEntry {
     this.createdAtMs = 0,
     this.hits = 0,
     this.lastHitMs = 0,
+    this.cachedPrefixes = const <String>[],
   });
 
   final String id;
@@ -137,7 +151,12 @@ class BlocklistEntry {
   final int hits;
   final int lastHitMs;
 
-  String get normalizedKey => '${kind.wireValue}:$value';
+  /// Expanded IP/CIDR prefixes hydrated from `BlocklistCacheService` (BGP prefixes + learned
+  /// subnets for `asn`/`org`, or cached resolved IPs for `domain`).
+  final List<String> cachedPrefixes;
+
+  String get normalizedKey =>
+      kind == BlocklistEntryKind.org ? 'org:${normalizeCompanyKey(value)}' : '${kind.wireValue}:$value';
 
   /// Display-friendly value: removes `/32` or `/128` host suffix for single IP entries.
   String get displayValue {
@@ -157,6 +176,7 @@ class BlocklistEntry {
     int? createdAtMs,
     int? hits,
     int? lastHitMs,
+    List<String>? cachedPrefixes,
   }) {
     return BlocklistEntry(
       id: id ?? this.id,
@@ -167,6 +187,7 @@ class BlocklistEntry {
       createdAtMs: createdAtMs ?? this.createdAtMs,
       hits: hits ?? this.hits,
       lastHitMs: lastHitMs ?? this.lastHitMs,
+      cachedPrefixes: cachedPrefixes ?? this.cachedPrefixes,
     );
   }
 
@@ -185,6 +206,7 @@ class BlocklistEntry {
         'value': value,
         'enabled': enabled,
         'note': note,
+        if (cachedPrefixes.isNotEmpty) 'prefixes': cachedPrefixes,
       };
 
   static BlocklistEntry? fromJson(Map<String, dynamic> json) {
@@ -230,10 +252,21 @@ class BlocklistEntry {
       other.note == note &&
       other.createdAtMs == createdAtMs &&
       other.hits == hits &&
-      other.lastHitMs == lastHitMs;
+      other.lastHitMs == lastHitMs &&
+      listEquals(other.cachedPrefixes, cachedPrefixes);
 
   @override
-  int get hashCode => Object.hash(id, kind, value, enabled, note, createdAtMs, hits, lastHitMs);
+  int get hashCode => Object.hash(
+        id,
+        kind,
+        value,
+        enabled,
+        note,
+        createdAtMs,
+        hits,
+        lastHitMs,
+        Object.hashAll(cachedPrefixes),
+      );
 }
 
 /// Snapshot of a recent connection/DNS attempt rejected by the Global Blocklist.
@@ -327,9 +360,15 @@ class GlobalBlocklistState {
     this.totalHits = 0,
     this.blockedEventsTotal = 0,
     this.recentBlockedEvents = const <BlockedEventRecord>[],
+    this.exemptIps = const <String>[],
+    this.seedDomainIps = const <String, List<String>>{},
+    this.isRefreshingCache = false,
+    this.lastCacheRefreshMs = 0,
   });
 
   static const empty = GlobalBlocklistState();
+
+  static const _kMaxFirewallMirroredCidrs = 512;
 
   final BlocklistRejectMode rejectMode;
   final List<BlocklistEntry> entries;
@@ -337,18 +376,52 @@ class GlobalBlocklistState {
   final int blockedEventsTotal;
   final List<BlockedEventRecord> recentBlockedEvents;
 
+  /// Top-priority exempted proxy & DNS server IPs passed to `sing-box` (`exempt_ips`) and
+  /// excluded from OS firewall `blocked_cidrs` so broad blocks never lock out the tunnel.
+  final List<String> exemptIps;
+
+  /// Warm `domain -> [ip, ...]` seed map passed to `sing-box` (`seed_domain_ips`) for `T = 0ms`
+  /// cold-start `Domain <-> IP` enforcement.
+  final Map<String, List<String>> seedDomainIps;
+
+  final bool isRefreshingCache;
+  final int lastCacheRefreshMs;
+
   int get enabledCount => entries.where((e) => e.enabled).length;
   int get enabledIpCount => entries.where((e) => e.enabled && e.kind.isIpLike).length;
   int get enabledDomainCount => entries.where((e) => e.enabled && e.kind.isDomainLike).length;
+  int get enabledCompanyCount => entries.where((e) => e.enabled && e.kind.isCompanyLike).length;
 
-  /// Canonical sorted list of enabled IP/CIDR entries synchronized to the desktop OS firewall
-  /// whenever KillSwitch (Soft or Strict) is active.
+  /// Canonical sorted list of enabled IP/CIDR entries (plus cached domain/company prefixes that do
+  /// not cover any protected `exemptIps`) synchronized to the desktop OS firewall when KillSwitch is active.
   List<String> get enabledIpCidrs {
+    final parsedExempt = <InternetAddress>[
+      for (final raw in exemptIps)
+        if (_parseIpLiteral(raw) case final addr?) addr,
+    ];
+    bool coversExempt(String cidr) {
+      for (final ex in parsedExempt) {
+        if (cidrContainsIp(cidr, ex)) return true;
+      }
+      return false;
+    }
+
     final set = <String>{};
     for (final entry in entries) {
-      if (entry.enabled && entry.kind.isIpLike) {
+      if (!entry.enabled || !entry.kind.isIpLike) continue;
+      if (!coversExempt(entry.value)) {
         set.add(entry.value);
       }
+    }
+    for (final entry in entries) {
+      if (!entry.enabled || entry.cachedPrefixes.isEmpty) continue;
+      for (final prefix in entry.cachedPrefixes) {
+        if (set.length >= _kMaxFirewallMirroredCidrs) break;
+        if (!coversExempt(prefix)) {
+          set.add(prefix);
+        }
+      }
+      if (set.length >= _kMaxFirewallMirroredCidrs) break;
     }
     return set.toList()..sort();
   }
@@ -358,13 +431,38 @@ class GlobalBlocklistState {
   );
 
   _CompiledBlocklistIndex get _index =>
-      _indexCache[this] ?? (_indexCache[this] = _CompiledBlocklistIndex.build(entries));
+      _indexCache[this] ?? (_indexCache[this] = _CompiledBlocklistIndex.build(entries, exemptIps: exemptIps));
 
   BlocklistEntry? findByNormalized(BlocklistEntryKind kind, String value) {
-    return _index.byNormalizedKey['${kind.wireValue}:$value'];
+    final key = kind == BlocklistEntryKind.org ? 'org:${normalizeCompanyKey(value)}' : '${kind.wireValue}:$value';
+    return _index.byNormalizedKey[key];
   }
 
-  /// Returns the matching enabled entry if [rawIp] is covered by any active IP or CIDR entry.
+  /// Returns the matching enabled `asn` or `org` entry for `(asn, org)`, or `null` if not blocked.
+  BlocklistEntry? matchEnabledCompany({String asn = '', String org = ''}) {
+    if (entries.isEmpty) return null;
+    final normAsn = normalizeAsnTag(asn);
+    final hasOrg = org.trim().isNotEmpty;
+    if (normAsn.isEmpty && !hasOrg) return null;
+
+    for (final entry in entries) {
+      if (!entry.enabled || !entry.kind.isCompanyLike) continue;
+      if (entry.kind == BlocklistEntryKind.asn) {
+        if (normAsn.isNotEmpty && entry.value == normAsn) return entry;
+      } else if (entry.kind == BlocklistEntryKind.org) {
+        if (hasOrg && companyNameMatches(ruleOrg: entry.value, candidateOrg: org)) {
+          return entry;
+        }
+        if (normAsn.isNotEmpty && normalizeAsnTag(entry.note) == normAsn) {
+          return entry;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Returns the matching enabled entry if [rawIp] is covered by any active IP, CIDR, or
+  /// expanded company/ASN/domain prefix (and is not in [exemptIps]).
   BlocklistEntry? matchEnabledIp(String rawIp) {
     if (entries.isEmpty) return null;
     final trimmed = rawIp.trim();
@@ -375,6 +473,7 @@ class GlobalBlocklistState {
     // Fast path for plain IPv4 literals (zero InternetAddress allocation or FFI).
     final v4Int = _tryParseIpv4ToInt(trimmed);
     if (v4Int != null) {
+      if (idx.exemptIpv4.contains(v4Int)) return null;
       return idx.matchIpv4Int(v4Int);
     }
 
@@ -383,8 +482,10 @@ class GlobalBlocklistState {
     if (parsed.type == InternetAddressType.IPv4) {
       final raw = parsed.rawAddress;
       final ipInt = (raw[0] << 24) | (raw[1] << 16) | (raw[2] << 8) | raw[3];
+      if (idx.exemptIpv4.contains(ipInt)) return null;
       return idx.matchIpv4Int(ipInt);
     }
+    if (idx.exemptIpv6.contains(parsed.address.toLowerCase())) return null;
     return idx.matchIpv6(parsed);
   }
 
@@ -400,6 +501,8 @@ class GlobalBlocklistState {
 
   Map<String, dynamic> toCoreJson() => {
         'reject_mode': rejectMode.wireValue,
+        if (exemptIps.isNotEmpty) 'exempt_ips': exemptIps,
+        if (seedDomainIps.isNotEmpty) 'seed_domain_ips': seedDomainIps,
         'entries': [for (final e in entries) e.toCoreJson()],
       };
 
@@ -439,6 +542,10 @@ class GlobalBlocklistState {
     int? totalHits,
     int? blockedEventsTotal,
     List<BlockedEventRecord>? recentBlockedEvents,
+    List<String>? exemptIps,
+    Map<String, List<String>>? seedDomainIps,
+    bool? isRefreshingCache,
+    int? lastCacheRefreshMs,
   }) {
     return GlobalBlocklistState(
       rejectMode: rejectMode ?? this.rejectMode,
@@ -446,7 +553,21 @@ class GlobalBlocklistState {
       totalHits: totalHits ?? this.totalHits,
       blockedEventsTotal: blockedEventsTotal ?? this.blockedEventsTotal,
       recentBlockedEvents: recentBlockedEvents ?? this.recentBlockedEvents,
+      exemptIps: exemptIps ?? this.exemptIps,
+      seedDomainIps: seedDomainIps ?? this.seedDomainIps,
+      isRefreshingCache: isRefreshingCache ?? this.isRefreshingCache,
+      lastCacheRefreshMs: lastCacheRefreshMs ?? this.lastCacheRefreshMs,
     );
+  }
+
+  static bool _seedMapEquals(Map<String, List<String>> a, Map<String, List<String>> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (final e in a.entries) {
+      final other = b[e.key];
+      if (other == null || !listEquals(e.value, other)) return false;
+    }
+    return true;
   }
 
   @override
@@ -456,7 +577,11 @@ class GlobalBlocklistState {
       listEquals(other.entries, entries) &&
       other.totalHits == totalHits &&
       other.blockedEventsTotal == blockedEventsTotal &&
-      listEquals(other.recentBlockedEvents, recentBlockedEvents);
+      listEquals(other.recentBlockedEvents, recentBlockedEvents) &&
+      listEquals(other.exemptIps, exemptIps) &&
+      _seedMapEquals(other.seedDomainIps, seedDomainIps) &&
+      other.isRefreshingCache == isRefreshingCache &&
+      other.lastCacheRefreshMs == lastCacheRefreshMs;
 
   @override
   int get hashCode => Object.hash(
@@ -465,6 +590,10 @@ class GlobalBlocklistState {
         totalHits,
         blockedEventsTotal,
         Object.hashAll(recentBlockedEvents),
+        Object.hashAll(exemptIps),
+        seedDomainIps.length,
+        isRefreshingCache,
+        lastCacheRefreshMs,
       );
 }
 
@@ -758,6 +887,16 @@ ParsedBlocklistInput? _tryFastParseCanonicalEntry(BlocklistEntryKind kind, Strin
       final check = value.startsWith('.') ? value.substring(1) : value;
       if (!_isValidNormalizedDomainAscii(check)) return null;
       return ParsedBlocklistInput(kind: BlocklistEntryKind.domainSuffix, value: value);
+
+    case BlocklistEntryKind.asn:
+      final asn = normalizeAsnTag(value);
+      if (asn.isEmpty) return null;
+      return ParsedBlocklistInput(kind: BlocklistEntryKind.asn, value: asn);
+
+    case BlocklistEntryKind.org:
+      final clean = value.trim();
+      if (clean.isEmpty || normalizeCompanyKey(clean).isEmpty) return null;
+      return ParsedBlocklistInput(kind: BlocklistEntryKind.org, value: clean);
   }
 }
 
@@ -806,9 +945,14 @@ class _CompiledBlocklistIndex {
     required this.exactDomains,
     required this.bareSuffixes,
     required this.dotSuffixes,
+    required this.exemptIpv4,
+    required this.exemptIpv6,
   });
 
-  factory _CompiledBlocklistIndex.build(List<BlocklistEntry> entries) {
+  factory _CompiledBlocklistIndex.build(
+    List<BlocklistEntry> entries, {
+    List<String> exemptIps = const <String>[],
+  }) {
     final byNormalizedKey = <String, BlocklistEntry>{};
     final exactIpv4 = <int, _IndexedEntry>{};
     final ipv4Cidrs = <_IndexedIpv4Cidr>[];
@@ -817,6 +961,55 @@ class _CompiledBlocklistIndex {
     final exactDomains = <String, _IndexedEntry>{};
     final bareSuffixes = <String, _IndexedEntry>{};
     final dotSuffixes = <String, _IndexedEntry>{};
+    final exemptIpv4 = <int>{};
+    final exemptIpv6 = <String>{};
+
+    for (final rawEx in exemptIps) {
+      final addr = _parseIpLiteral(rawEx);
+      if (addr == null) continue;
+      if (addr.type == InternetAddressType.IPv4) {
+        final r = addr.rawAddress;
+        exemptIpv4.add((r[0] << 24) | (r[1] << 16) | (r[2] << 8) | r[3]);
+      } else {
+        exemptIpv6.add(addr.address.toLowerCase());
+      }
+    }
+
+    void indexIpOrCidrString(String v, int order, BlocklistEntry entry) {
+      final slashIdx = v.indexOf('/');
+      final v4Ip = slashIdx < 0 ? _tryParseIpv4ToInt(v) : _tryParseIpv4ToInt(v, 0, slashIdx);
+      if (v4Ip != null) {
+        final prefix = slashIdx < 0 ? 32 : int.tryParse(v.substring(slashIdx + 1));
+        if (prefix != null && prefix >= 0 && prefix <= 32) {
+          if (prefix == 32) {
+            exactIpv4.putIfAbsent(v4Ip, () => _IndexedEntry(order, entry));
+          } else {
+            final mask = _ipv4MaskForPrefix(prefix);
+            ipv4Cidrs.add(_IndexedIpv4Cidr(order, v4Ip & mask, mask, entry));
+          }
+          return;
+        }
+      }
+      final net = _parseIpOrCidrNetwork(v);
+      if (net == null) return;
+      if (net.network.type == InternetAddressType.IPv4) {
+        final raw = net.network.rawAddress;
+        final ipInt = (raw[0] << 24) | (raw[1] << 16) | (raw[2] << 8) | raw[3];
+        if (net.prefix == 32) {
+          exactIpv4.putIfAbsent(ipInt, () => _IndexedEntry(order, entry));
+        } else {
+          final mask = _ipv4MaskForPrefix(net.prefix);
+          ipv4Cidrs.add(_IndexedIpv4Cidr(order, ipInt & mask, mask, entry));
+        }
+      } else if (net.prefix == 128) {
+        exactIpv6.putIfAbsent(net.network.address.toLowerCase(), () => _IndexedEntry(order, entry));
+      } else {
+        final fullBytes = net.prefix ~/ 8;
+        final remBits = net.prefix % 8;
+        final remMask = remBits > 0 ? ((0xFF << (8 - remBits)) & 0xFF) : 0;
+        ipv6Cidrs.add(_IndexedIpv6Cidr(order, net.network.rawAddress, fullBytes, remMask, entry));
+      }
+    }
 
     for (var i = 0; i < entries.length; i++) {
       final entry = entries[i];
@@ -826,43 +1019,7 @@ class _CompiledBlocklistIndex {
       switch (entry.kind) {
         case BlocklistEntryKind.ip:
         case BlocklistEntryKind.cidr:
-          final v = entry.value;
-          final slashIdx = v.indexOf('/');
-          final v4Ip = slashIdx < 0
-              ? _tryParseIpv4ToInt(v)
-              : _tryParseIpv4ToInt(v, 0, slashIdx);
-          if (v4Ip != null) {
-            final prefix = slashIdx < 0 ? 32 : int.tryParse(v.substring(slashIdx + 1));
-            if (prefix != null && prefix >= 0 && prefix <= 32) {
-              if (prefix == 32) {
-                exactIpv4.putIfAbsent(v4Ip, () => _IndexedEntry(i, entry));
-              } else {
-                final mask = _ipv4MaskForPrefix(prefix);
-                ipv4Cidrs.add(_IndexedIpv4Cidr(i, v4Ip & mask, mask, entry));
-              }
-              break;
-            }
-          }
-          // IPv6 or mapped IPv6 fallback
-          final net = _parseIpOrCidrNetwork(v);
-          if (net == null) break;
-          if (net.network.type == InternetAddressType.IPv4) {
-            final raw = net.network.rawAddress;
-            final ipInt = (raw[0] << 24) | (raw[1] << 16) | (raw[2] << 8) | raw[3];
-            if (net.prefix == 32) {
-              exactIpv4.putIfAbsent(ipInt, () => _IndexedEntry(i, entry));
-            } else {
-              final mask = _ipv4MaskForPrefix(net.prefix);
-              ipv4Cidrs.add(_IndexedIpv4Cidr(i, ipInt & mask, mask, entry));
-            }
-          } else if (net.prefix == 128) {
-            exactIpv6.putIfAbsent(net.network.address.toLowerCase(), () => _IndexedEntry(i, entry));
-          } else {
-            final fullBytes = net.prefix ~/ 8;
-            final remBits = net.prefix % 8;
-            final remMask = remBits > 0 ? ((0xFF << (8 - remBits)) & 0xFF) : 0;
-            ipv6Cidrs.add(_IndexedIpv6Cidr(i, net.network.rawAddress, fullBytes, remMask, entry));
-          }
+          indexIpOrCidrString(entry.value, i, entry);
 
         case BlocklistEntryKind.domain:
           exactDomains.putIfAbsent(entry.value, () => _IndexedEntry(i, entry));
@@ -876,6 +1033,14 @@ class _CompiledBlocklistIndex {
           } else {
             bareSuffixes.putIfAbsent(entry.value, () => _IndexedEntry(i, entry));
           }
+
+        case BlocklistEntryKind.asn:
+        case BlocklistEntryKind.org:
+          break;
+      }
+
+      for (final p in entry.cachedPrefixes) {
+        indexIpOrCidrString(p, i, entry);
       }
     }
 
@@ -888,6 +1053,8 @@ class _CompiledBlocklistIndex {
       exactDomains: exactDomains,
       bareSuffixes: bareSuffixes,
       dotSuffixes: dotSuffixes,
+      exemptIpv4: exemptIpv4,
+      exemptIpv6: exemptIpv6,
     );
   }
 
@@ -899,6 +1066,8 @@ class _CompiledBlocklistIndex {
   final Map<String, _IndexedEntry> exactDomains;
   final Map<String, _IndexedEntry> bareSuffixes;
   final Map<String, _IndexedEntry> dotSuffixes;
+  final Set<int> exemptIpv4;
+  final Set<String> exemptIpv6;
 
   bool get hasEnabledIp =>
       exactIpv4.isNotEmpty || ipv4Cidrs.isNotEmpty || exactIpv6.isNotEmpty || ipv6Cidrs.isNotEmpty;
@@ -1048,7 +1217,7 @@ BlocklistParseResult parseBlocklistInput(
     return const BlocklistParseResult.invalid(BlocklistValidationIssue.invalidFormat);
   }
 
-  // Optional explicit kind prefixes for batch import (`ip:`, `cidr:`, `domain:`, `suffix:`)
+  // Optional explicit kind prefixes for batch import (`ip:`, `cidr:`, `domain:`, `suffix:`, `asn:`, `org:`)
   var kind = forcedKind;
   if (kind == null) {
     final lower = s.toLowerCase();
@@ -1067,6 +1236,41 @@ BlocklistParseResult parseBlocklistInput(
     } else if (lower.startsWith('suffix:')) {
       kind = BlocklistEntryKind.domainSuffix;
       s = s.substring(7).trim();
+    } else if (lower.startsWith('asn:')) {
+      kind = BlocklistEntryKind.asn;
+      s = s.substring(4).trim();
+    } else if (lower.startsWith('org:')) {
+      kind = BlocklistEntryKind.org;
+      s = s.substring(4).trim();
+    } else if (lower.startsWith('company:')) {
+      kind = BlocklistEntryKind.org;
+      s = s.substring(8).trim();
+    }
+  }
+
+  if (kind == BlocklistEntryKind.asn) {
+    final normAsn = normalizeAsnTag(s);
+    if (normAsn.isEmpty) {
+      return const BlocklistParseResult.invalid(BlocklistValidationIssue.invalidFormat);
+    }
+    return BlocklistParseResult.valid(ParsedBlocklistInput(kind: BlocklistEntryKind.asn, value: normAsn));
+  }
+
+  if (kind == BlocklistEntryKind.org) {
+    final collapsed = s.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).join(' ');
+    if (collapsed.isEmpty ||
+        _parseIpOrCidrNetwork(collapsed) != null ||
+        normalizeCompanyKey(collapsed).isEmpty) {
+      return const BlocklistParseResult.invalid(BlocklistValidationIssue.invalidFormat);
+    }
+    return BlocklistParseResult.valid(ParsedBlocklistInput(kind: BlocklistEntryKind.org, value: collapsed));
+  }
+
+  // Auto-detect bare `AS15169` / `as45090` when `forcedKind` is null
+  if (kind == null && RegExp(r'^(?:AS|as)\d{1,10}$').hasMatch(s)) {
+    final normAsn = normalizeAsnTag(s);
+    if (normAsn.isNotEmpty) {
+      return BlocklistParseResult.valid(ParsedBlocklistInput(kind: BlocklistEntryKind.asn, value: normAsn));
     }
   }
 
@@ -1153,6 +1357,10 @@ BlocklistParseResult parseBlocklistInput(
   Set<String> protectedDnsIps = const <String>{},
   Set<String> protectedProxyDomains = const <String>{},
 }) {
+  if (parsed.kind.isCompanyLike) {
+    // Company / ASN rules rely on top-priority `exempt_ips` auto-exemption rather than hard failure.
+    return (issue: null, conflictTarget: null);
+  }
   if (parsed.kind.isIpLike) {
     for (final rawIp in protectedProxyIps) {
       final ip = _parseIpLiteral(rawIp);
@@ -1203,13 +1411,15 @@ List<({String raw, String note})> parseBatchBlocklistLines(String text) {
 String exportBatchBlocklistLines(List<BlocklistEntry> entries) {
   final buf = StringBuffer()
     ..writeln('# Hiddify Global Blocklist (${entries.length} entries)')
-    ..writeln('# Formats: ip, cidr, domain, suffix:domain (or .domain for subdomains only)');
+    ..writeln('# Formats: ip, cidr, domain, suffix:domain, AS12345, org:Company Name');
   for (final e in entries) {
     final prefix = switch (e.kind) {
       BlocklistEntryKind.ip => '',
       BlocklistEntryKind.cidr => '',
       BlocklistEntryKind.domain => '',
       BlocklistEntryKind.domainSuffix => e.value.startsWith('.') ? '' : 'suffix:',
+      BlocklistEntryKind.asn => '',
+      BlocklistEntryKind.org => 'org:',
     };
     final lineVal = '$prefix${e.displayValue}';
     final noteSuffix = e.note.trim().isEmpty ? '' : ' # ${e.note.trim()}';
