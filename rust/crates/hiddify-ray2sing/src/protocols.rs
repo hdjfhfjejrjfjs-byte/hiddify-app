@@ -14,8 +14,8 @@ use crate::common::{
 use crate::finalmask::apply_hysteria2_final_mask;
 use crate::util::{
     decode_base64_fault_tolerant, format_go_duration_ns, get_one_of, get_one_of_n,
-    http_header_json, is_ip_only, legacy_listable_json, listable_json, parse_url, to_bool, to_int,
-    to_uint16,
+    http_header_json, is_ip_only, join_host_port, legacy_listable_json, listable_json, parse_url,
+    split_list, to_bool, to_int, to_uint16, GoUrl,
 };
 use crate::warp_masque::psiphon_scanner;
 
@@ -611,6 +611,116 @@ pub fn juicity_singbox(juicity_url: &str) -> Result<Value, String> {
     Ok(Value::Object(obj))
 }
 
+pub fn shadowquic_singbox(sq_url: &str) -> Result<Value, String> {
+    let u = parse_url(sq_url, 443)?;
+    if u.username.is_empty() || u.password.is_empty() {
+        return Err("shadowquic: missing username or password".to_string());
+    }
+    let decoded = &u.params;
+    let sni = get_one_of_n(decoded, "", &["sni", "server_name", "peer"]);
+    let cc = get_one_of_n(
+        decoded,
+        "",
+        &["congestion_control", "congestioncontrol", "cc"],
+    )
+    .to_ascii_lowercase();
+    let udp_over_stream = if let Some(mode) = get_one_of(decoded, &["udp_mode", "udpmode"]) {
+        !mode.eq_ignore_ascii_case("datagram")
+    } else {
+        to_bool(
+            get_one_of_n(decoded, "1", &["udp_over_stream", "udpoverstream", "uos"]),
+            true,
+        )
+    };
+    let zero_rtt = get_one_of(decoded, &["zero_rtt", "zero_rtt_handshake", "zerortt"])
+        .is_some_and(|v| v != "0" && !v.eq_ignore_ascii_case("false"));
+
+    let mut obj = Map::new();
+    obj.insert("type".to_string(), Value::String("shadowquic".to_string()));
+    obj.insert("tag".to_string(), Value::String(u.name));
+    if !u.hostname.is_empty() {
+        obj.insert("server".to_string(), Value::String(u.hostname));
+    }
+    if u.port != 0 {
+        obj.insert("server_port".to_string(), json!(u.port));
+    }
+    obj.insert("username".to_string(), Value::String(u.username));
+    obj.insert("password".to_string(), Value::String(u.password));
+    if !sni.is_empty() {
+        obj.insert("server_name".to_string(), Value::String(sni.to_string()));
+    }
+    let alpn_raw = get_one_of_n(decoded, "", &["alpn"]);
+    if !alpn_raw.is_empty() {
+        let alpn: Vec<String> = alpn_raw
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
+        if !alpn.is_empty() {
+            obj.insert("alpn".to_string(), json!(alpn));
+        }
+    }
+    if !cc.is_empty() {
+        obj.insert("congestion_control".to_string(), Value::String(cc));
+    }
+    if udp_over_stream {
+        obj.insert("udp_over_stream".to_string(), Value::Bool(true));
+    }
+    if zero_rtt {
+        obj.insert("zero_rtt_handshake".to_string(), Value::Bool(true));
+    }
+    Ok(Value::Object(obj))
+}
+
+fn goose_relay_script_ids(value: &str) -> Vec<String> {
+    let mut ids = split_list(value);
+    for id in &mut ids {
+        if let Some((_, after)) = id.split_once("/macros/s/") {
+            let extracted = after.split('/').next().unwrap_or(after);
+            *id = extracted.to_string();
+        }
+    }
+    ids
+}
+
+pub fn gooserelay_singbox(link: &str) -> Result<Value, String> {
+    let u = parse_url(link, 443)?;
+    let parsed = GoUrl::parse(link)?;
+    let mut tunnel_key = get_one_of_n(&u.params, "", &["key", "tunnel_key"]).to_string();
+    if tunnel_key.is_empty() && !parsed.username.is_empty() {
+        tunnel_key = parsed.username;
+    }
+    let tunnel_key = tunnel_key.trim().to_string();
+    let mut google_host = get_one_of_n(&u.params, "", &["google_host"]).to_string();
+    if google_host.is_empty() && !u.hostname.is_empty() {
+        google_host = join_host_port(&u.hostname, &u.port.to_string());
+    }
+    let script_keys = goose_relay_script_ids(get_one_of_n(
+        &u.params,
+        "",
+        &["script", "scripts", "script_keys", "script_key"],
+    ));
+    let sni = split_list(get_one_of_n(&u.params, "", &["sni"]));
+
+    let mut obj = Map::new();
+    obj.insert("type".to_string(), Value::String("gooserelay".to_string()));
+    obj.insert("tag".to_string(), Value::String(u.name));
+    if !script_keys.is_empty() {
+        obj.insert("script_keys".to_string(), json!(script_keys));
+    }
+    if !tunnel_key.is_empty() {
+        obj.insert("tunnel_key".to_string(), Value::String(tunnel_key));
+    }
+    if !google_host.is_empty() {
+        obj.insert("google_host".to_string(), Value::String(google_host));
+    }
+    if !sni.is_empty() {
+        obj.insert("sni".to_string(), json!(sni));
+    }
+    Ok(Value::Object(obj))
+}
+
 pub fn anytls_singbox(anytls_url: &str) -> Result<Value, String> {
     let u = parse_url(anytls_url, 443)?;
     let decoded = &u.params;
@@ -735,7 +845,10 @@ pub fn snell_singbox(snell_url: &str) -> Result<Value, String> {
     } else if user_key.is_empty() && !u.username.is_empty() {
         user_key = u.username;
     }
-    let version = to_int(get_one_of_n(decoded, "4", &["version"]));
+    let mut version = to_int(get_one_of_n(decoded, "4", &["version"]));
+    if version == 5 {
+        version = 4;
+    }
 
     let mut obj = Map::new();
     obj.insert("type".to_string(), Value::String("snell".to_string()));

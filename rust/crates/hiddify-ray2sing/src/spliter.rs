@@ -16,6 +16,8 @@ const KNOWN_PREFIXES: &[&str] = &[
     "hysteria://",
     "[Interface]",
     "shadowsocks://",
+    "shadowquic://",
+    "gooserelay://",
     "psiphon://",
     "xtrojan://",
     "xdirect://",
@@ -54,6 +56,7 @@ const KNOWN_PREFIXES: &[&str] = &[
     "hy2://",
     "awg://",
     "wg://",
+    "sq://",
     "ss://",
 ];
 

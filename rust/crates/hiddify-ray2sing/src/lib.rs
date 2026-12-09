@@ -105,6 +105,10 @@ fn parse_outbound_link(config: &str) -> Result<Option<Value>, String> {
         Some(protocols::tuic_singbox(config)?)
     } else if config.starts_with("juicity://") {
         Some(protocols::juicity_singbox(config)?)
+    } else if config.starts_with("gooserelay://") {
+        Some(protocols::gooserelay_singbox(config)?)
+    } else if config.starts_with("sq://") || config.starts_with("shadowquic://") {
+        Some(protocols::shadowquic_singbox(config)?)
     } else if config.starts_with("hysteria://") {
         Some(protocols::hysteria_singbox(config)?)
     } else if config.starts_with("hysteria2://") || config.starts_with("hy2://") {
@@ -311,4 +315,71 @@ pub fn ray2singbox_value(configs: &str, use_xray_when_possible: bool) -> Result<
 pub fn ray2singbox(configs: &str, use_xray_when_possible: bool) -> Result<String, String> {
     let val = ray2singbox_value(configs, use_xray_when_possible)?;
     serde_json::to_string(&val).map_err(|e| format!("json marshal error: {e}"))
+}
+
+#[cfg(test)]
+mod parity_tests {
+    use super::*;
+
+    #[test]
+    fn test_shadowquic_gooserelay_and_snell_v5_parity() {
+        let sq = "sq://user:p%40ss@203.0.113.10:8443?sni=www.example.com&zero_rtt=true&alpn=h3,h2#my%20server";
+        let v = generate_config_lite(sq, false).expect("sq link");
+        let ob = &v["outbounds"][0];
+        assert_eq!(ob["type"], "shadowquic");
+        assert!(ob["tag"].as_str().unwrap().starts_with("my server"));
+        assert_eq!(ob["server"], "203.0.113.10");
+        assert_eq!(ob["server_port"], 8443);
+        assert_eq!(ob["username"], "user");
+        assert_eq!(ob["password"], "p@ss");
+        assert_eq!(ob["server_name"], "www.example.com");
+        assert_eq!(ob["udp_over_stream"], true);
+        assert_eq!(ob["zero_rtt_handshake"], true);
+        assert_eq!(ob["alpn"], serde_json::json!(["h3", "h2"]));
+
+        let sq2 = "shadowquic://user:pass@sq.example.com?sni=www.example.com&udp_mode=datagram&cc=BBR";
+        let v2 = generate_config_lite(sq2, false).expect("shadowquic datagram link");
+        let ob2 = &v2["outbounds"][0];
+        assert_eq!(ob2["server_port"], 443);
+        assert!(ob2.get("udp_over_stream").is_none());
+        assert!(ob2.get("zero_rtt_handshake").is_none());
+        assert_eq!(ob2["congestion_control"], "bbr");
+        assert!(
+            protocols::shadowquic_singbox("sq://user@sq.example.com:443?sni=www.example.com")
+                .is_err()
+        );
+
+        let snell_v5 = "snell://psk1@203.0.113.10:8443?version=5&obfs=tls&obfs-host=example.com#s5";
+        let sv = generate_config_lite(snell_v5, false).expect("snell v5 link");
+        let sob = &sv["outbounds"][0];
+        assert_eq!(sob["type"], "snell");
+        assert_eq!(sob["version"], 4);
+        assert_eq!(sob["psk"], "psk1");
+        assert_eq!(sob["obfs_mode"], "tls");
+        assert_eq!(sob["obfs_host"], "example.com");
+
+        let key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let goose1 = format!(
+            "gooserelay://{key}@216.239.38.120:443?script=AKfyc1,AKfyc2&sni=www.google.com,mail.google.com#my%20goose"
+        );
+        let gv1 = generate_config_lite(&goose1, false).expect("gooserelay full link");
+        let gob1 = &gv1["outbounds"][0];
+        assert_eq!(gob1["type"], "gooserelay");
+        assert_eq!(gob1["tunnel_key"], key);
+        assert_eq!(gob1["google_host"], "216.239.38.120:443");
+        assert_eq!(gob1["script_keys"], serde_json::json!(["AKfyc1", "AKfyc2"]));
+        assert_eq!(
+            gob1["sni"],
+            serde_json::json!(["www.google.com", "mail.google.com"])
+        );
+
+        let goose_short = format!(
+            "gooserelay://{key}@?script=https://script.google.com/macros/s/AKfyc1/exec#g1"
+        );
+        let gv2 = generate_config_lite(&goose_short, false).expect("gooserelay short link");
+        let gob2 = &gv2["outbounds"][0];
+        assert!(gob2.get("google_host").is_none());
+        assert_eq!(gob2["tunnel_key"], key);
+        assert_eq!(gob2["script_keys"], serde_json::json!(["AKfyc1"]));
+    }
 }
