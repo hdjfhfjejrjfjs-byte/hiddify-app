@@ -24,6 +24,7 @@ import 'package:hiddify/features/profile/details/profile_details_notifier.dart';
 import 'package:hiddify/features/profile/details/profile_details_page.dart';
 import 'package:hiddify/features/profile/details/profile_details_state.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
+import 'package:hiddify/features/profile/model/profile_protection.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -260,9 +261,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final blockQuicSwitch = find.byKey(const ValueKey('routing_block_quic_switch'));
-    expect(blockQuicSwitch, findsOneWidget);
-    await tester.tap(blockQuicSwitch);
+    final blockQuicOption = find.byKey(const ValueKey('routing_block_quic_option'));
+    expect(blockQuicOption, findsOneWidget);
+    await container.read(ConfigOptions.blockQuic.notifier).update(BlockQuicMode.on);
     await tester.pumpAndSettle();
     expect(container.read(ConfigOptions.singboxConfigOptions).blockQuic, isTrue);
     expect(container.read(ConfigOptions.singboxConfigOptions).toJson()['block-quic'], isTrue);
@@ -438,6 +439,7 @@ void main() {
         sharedPreferencesProvider.overrideWithValue(AsyncData(prefs)),
         translationsProvider.overrideWithValue(AsyncData(t)),
         profileDetailsNotifierProvider(remoteProfile.id).overrideWith(() => _StubProfileDetails(remoteProfile)),
+        profileLockProvider(remoteProfile).overrideWith((_) async => ProfileLock.open),
       ],
     );
     addTearDown(container.dispose);

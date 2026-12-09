@@ -16,10 +16,10 @@ abstract class SingboxConfigOption with _$SingboxConfigOption {
   @JsonSerializable(fieldRename: FieldRename.kebab)
   const factory SingboxConfigOption({
     required String region,
-    required BalancerStrategy balancerStrategy,
-    @Default(DefaultProxy.balance) DefaultProxy defaultProxy,
+    @Default(DefaultProxy.lowest) DefaultProxy defaultProxy,
     // required bool blockAds,
     @Default(true) bool useSystemTlsEngine,
+    @Default(CertificateStore.chrome) CertificateStore certificateStore,
     required bool executeConfigAsIs,
     required LogLevel logLevel,
 
@@ -28,6 +28,10 @@ abstract class SingboxConfigOption with _$SingboxConfigOption {
     DateTime? logLevelUntil,
     LogLevel? logLevelAfter,
     required bool resolveDestination,
+
+    /// Rejects the QUIC bound for the proxy (`block-quic`), so apps fall back to TCP at once. Null
+    /// while the user leaves it to the profile: then a subscription's `block-quic` header decides.
+    bool? blockQuic,
     required IPv6Mode ipv6Mode,
     required String remoteDnsAddress,
     required DomainStrategy remoteDnsDomainStrategy,
@@ -44,6 +48,11 @@ abstract class SingboxConfigOption with _$SingboxConfigOption {
     required TunImplementation tunImplementation,
     required int mtu,
     required bool strictRoute,
+
+    /// Linux: whether the TUN may use nftables routing (sing-box `auto_redirect`) where the core can.
+    /// Off, it routes by ip rules only, which honour the routes other VPNs add. Router mode always
+    /// uses it (the core decides).
+    @Default(true) bool autoRedirect,
     required String connectionTestUrl,
 
     /// Subscription `ipinfo-url` override — custom ipapi-compatible geolocation endpoint.
@@ -59,6 +68,11 @@ abstract class SingboxConfigOption with _$SingboxConfigOption {
     /// The countries keep top keeps proxies of (`keep-top-countries`); empty for any.
     @Default(<String>[]) List<String> keepTopCountries,
 
+    /// The protocols and transports of the proxies that run (`keep-top-protocols`,
+    /// `keep-top-transports`); empty for any.
+    @Default(<String>[]) List<String> keepTopProtocols,
+    @Default(<String>[]) List<String> keepTopTransports,
+
     /// The profile's proxies keep top keeps loaded whatever their ping (`keep-top-pinned`).
     @Default(<String>[]) List<String> keepTopPinned,
 
@@ -72,6 +86,13 @@ abstract class SingboxConfigOption with _$SingboxConfigOption {
 
     /// Router mode (`router-mode`): the TUN, for the whole network this Linux device routes.
     @Default(false) bool routerMode,
+
+    /// The kill switch (`kill-switch`): on a computer the VPN service keeps a firewall rule that
+    /// blocks everything outside the tunnel while [killSwitchFirewall] is on too (hiddify-core
+    /// v2/killswitch), letting the local network through while [killSwitchAllowLan] is on.
+    @Default(false) bool killSwitch,
+    @Default(true) bool killSwitchAllowLan,
+    @Default(true) bool killSwitchFirewall,
     // required bool enableTunService,
     required bool setSystemProxy,
     // required bool bypassLan,
@@ -83,7 +104,6 @@ abstract class SingboxConfigOption with _$SingboxConfigOption {
     required bool enableFakeDns,
     // required bool enableDnsRouting,
     required bool independentDnsCache,
-    @Default(false) bool blockQuic,
     required Map<String, dynamic> routeRule,
     @Default(<String, dynamic>{}) Map<String, dynamic> blocklist,
     // required SingboxMuxOption mux,

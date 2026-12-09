@@ -608,42 +608,20 @@ class _PinnedOptions extends ConsumerWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _MenuOption(
-          title: routing.balancerStrategy.title,
-          icon: Icons.balance_rounded,
-          selected: ref.watch(ConfigOptions.balancerStrategy),
-          choices: BalancerStrategy.values,
-          present: (value) => value.present(t),
-          onSelected: ref.read(ConfigOptions.balancerStrategy.notifier).update,
-          onReset: ref.read(ConfigOptions.balancerStrategy.notifier).reset,
-          describe: (value) => value.describe(t),
-        ),
-        divider,
-        _MenuOption(
-          title: routing.defaultProxy.title,
-          icon: Icons.alt_route_rounded,
-          selected: ref.watch(ConfigOptions.defaultProxy),
-          choices: DefaultProxy.values,
-          present: (value) => value.present(t),
-          onSelected: ref.read(ConfigOptions.defaultProxy.notifier).update,
-          onReset: ref.read(ConfigOptions.defaultProxy.notifier).reset,
-          describe: (value) => value.describe(t),
+        // the goal and the test interval are on their own page (#2522)
+        ListTile(
+          title: Text(t.pages.settings.autoSelect.title),
+          subtitle: Text(ref.watch(ConfigOptions.defaultProxy).present(t)),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => context.goNamed('autoSelect'),
         ),
         divider,
         SwitchListTile.adaptive(
           secondary: const Icon(Icons.dns_rounded),
           title: Text(routing.resolveDestination),
+          subtitle: Text(routing.resolveDestinationHint),
           value: ref.watch(ConfigOptions.resolveDestination),
           onChanged: ref.read(ConfigOptions.resolveDestination.notifier).update,
-        ),
-        divider,
-        SwitchListTile.adaptive(
-          key: const ValueKey('routing_block_quic_switch'),
-          secondary: const Icon(Icons.block_rounded),
-          title: Text(routing.blockQuic),
-          subtitle: Text(routing.blockQuicHint),
-          value: ref.watch(ConfigOptions.blockQuic),
-          onChanged: ref.read(ConfigOptions.blockQuic.notifier).update,
         ),
         divider,
         _MenuOption(
@@ -669,6 +647,19 @@ class _PinnedOptions extends ConsumerWidget {
                 );
           },
         ),
+        divider,
+        _MenuOption(
+          key: const ValueKey('routing_block_quic_option'),
+          title: routing.blockQuic,
+          icon: Icons.block_rounded,
+          helpTitle: routing.blockQuic,
+          help: routing.blockQuicHelp,
+          selected: ref.watch(ConfigOptions.blockQuic),
+          choices: BlockQuicMode.values,
+          present: (value) => value.present(t),
+          onSelected: ref.read(ConfigOptions.blockQuic.notifier).update,
+          describe: (value) => value.describe(t),
+        ),
         const Divider(),
       ],
     );
@@ -678,6 +669,7 @@ class _PinnedOptions extends ConsumerWidget {
 /// A choice row using the standard [SettingPickerDialog] shared across Settings.
 class _MenuOption<T> extends HookConsumerWidget {
   const _MenuOption({
+    super.key,
     required this.title,
     required this.icon,
     required this.selected,

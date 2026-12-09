@@ -59,10 +59,7 @@ class TelegramChannelDialog extends HookConsumerWidget {
                   Text(
                     text.msg,
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      height: 1.5,
-                    ),
+                    style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant, height: 1.5),
                   ),
                 ],
               ),

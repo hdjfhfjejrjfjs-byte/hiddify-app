@@ -33,6 +33,7 @@ const KNOWN_PREFIXES: &[&str] = &[
     "direct://",
     "anytls://",
     "juicity://",
+    "shadowquic://",
     "aether://",
     "xvmess://",
     "xvless://",

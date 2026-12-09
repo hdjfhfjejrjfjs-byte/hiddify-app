@@ -103,3 +103,4 @@ windows/sign.cer
 /macos/Frameworks/hiddify-firewall-ctl
 **/hiddify-firewall-ctl
 **/hiddify-firewall-ctl.exe
+.env

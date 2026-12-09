@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/widget/unique_keys_layout.dart';
+import 'package:flutter/material.dart';
 
 Widget _switcher(String key, {AnimatedSwitcherLayoutBuilder? layout}) => Directionality(
   textDirection: TextDirection.ltr,

@@ -3,6 +3,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/features/firewall/widget/firewall_options_page.dart';
@@ -438,6 +439,61 @@ class SettingsPage extends HookConsumerWidget {
       body: isMobile
           ? (section != null ? buildCategoryDetail(effectiveCat) : buildMobileDrillDownList())
           : buildDesktopPane(),
+    );
+  }
+}
+
+/// The Chain entry. Chain wraps the main profile, so its page stays closed until there is one.
+class ChainSection extends ConsumerWidget {
+  const ChainSection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(translationsProvider).requireValue;
+    if (ref.watch(hasAnyProfileProvider).value == false) {
+      return SettingsSection(
+        title: t.pages.settings.chain.title,
+        icon: Icons.webhook_rounded,
+        subtitle: Text(t.pages.settings.chain.needProfile),
+        trailing: const Icon(Icons.add_rounded),
+        onTap: () => ref.read(bottomSheetsNotifierProvider.notifier).showAddProfile(),
+      );
+    }
+    return SettingsSection(
+      title: t.pages.settings.chain.title,
+      icon: Icons.webhook_rounded,
+      subtitle: Text(t.pages.settings.chain.subtitle),
+      namedLocation: context.namedLocation('chainOptions'),
+    );
+  }
+}
+
+class SettingsSection extends HookConsumerWidget {
+  const SettingsSection({
+    super.key,
+    required this.title,
+    required this.icon,
+    this.subtitle,
+    this.namedLocation,
+    this.onTap,
+    this.trailing,
+  }) : assert((namedLocation == null) != (onTap == null), 'give namedLocation or onTap');
+
+  final String title;
+  final Widget? subtitle;
+  final IconData icon;
+  final String? namedLocation;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ListTile(
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: subtitle,
+      trailing: trailing ?? const Icon(Icons.chevron_right_rounded),
+      onTap: onTap ?? () => context.go(namedLocation!),
     );
   }
 }

@@ -173,8 +173,11 @@
           "domainBlocklistRuleName": "域名黑名单",
           "blockMoreMenu": "更多拉黑",
           "blockRootSuffix": "拉黑主域名后缀 (*.${domain})",
-          "unblockRootSuffix": "解除主域名拉黑 (${domain})",
           "blockSubnet": "拉黑整个网段 (${cidr})",
+          "blockProtectedHint": "为防自我断网，已阻止拉黑当前节点或 DNS 服务器 (${target})",
+          "manageBlocklist": "管理黑名单",
+          "filteredCount": "显示 ${shown} / ${total} 条",
+          "unblockRootSuffix": "解除主域名拉黑 (${domain})",
           "unblockSubnet": "解除网段拉黑 (${cidr})",
           "blockCompany": "拉黑所属公司",
           "unblockCompany": "解除公司拉黑",
@@ -192,10 +195,7 @@
           "blockedByAsnBadge": "已按 ASN 拉黑 (${asn})",
           "blockCompanyAdded": "已拉黑所属公司 ${company}（后台自动同步完整网段）",
           "blockCompanyAddedWithExempt": "已拉黑 ${company}（已自动豁免当前代理/DNS：${exempt}）",
-          "blockCompanyRemoved": "已解除拉黑公司 ${company}",
-          "blockProtectedHint": "为防自我断网，已阻止拉黑当前节点或 DNS 服务器 (${target})",
-          "manageBlocklist": "管理黑名单",
-          "filteredCount": "显示 ${shown} / ${total} 条"
+          "blockCompanyRemoved": "已解除拉黑公司 ${company}"
         }
       }
     },
@@ -270,6 +270,8 @@
         "restingHint": "休眠的代理不会被加载。点按即可唤醒：它会被加载并测试。长按可将其固定。",
         "restingTitle": "$n 个代理正在小憩",
         "restingWhy": "只有最快的代理保持唤醒，这样您的设备更流畅，也更省电省流量。点按任意一个即可唤醒。",
+        "retest": "重新测试",
+        "retesting": "测试中… 剩余 $n 个",
         "fasterElsewhere": "其他地区有 $n 个代理更快",
         "anyRegion": "显示所有地区",
         "running": "运行中",
@@ -323,6 +325,23 @@
         "editConfirm": "复制并编辑",
         "savedAsProfile": "已复制到新配置文件“${name}”",
         "failed": "无法读取此代理的配置"
+      },
+      "deepSearch": {
+        "title": "继续搜索？",
+        "message": "${name} 花了一分钟寻找可用的通道（WARP 端点或 Psiphon 路线），但没有找到。深度搜索会不限时间地继续寻找，可能需要数小时，并消耗大量电量和 CPU。",
+        "start": "深度搜索",
+        "notNow": "以后再说",
+        "failed": "无法开始深度搜索。"
+      },
+      "insecure": {
+        "badge": "不安全",
+        "title": "此代理不安全",
+        "plaintext": "此设备与代理服务器之间的流量没有任何加密：它不使用 TLS，自身也没有加密。您的网络、运营商或任何过滤它的人都可以读取和篡改您发送和接收的内容。",
+        "noCipher": "此代理的加密已关闭（方法为 \"none\"），也没有 TLS 代替。您的网络、运营商或任何过滤它的人都可以读取和篡改您发送和接收的内容。",
+        "weakCipher": "此代理只用一种弱方法（如 table、rc4 或 xor）打乱流量，途中任何人都能还原，因此流量可以被读取和篡改。",
+        "tlsInsecure": "此代理以不安全模式使用 TLS，且没有固定证书：它接受任何证书，因此途中任何人都可以冒充服务器，读取或篡改您的流量。",
+        "unknown": "核心将此代理标记为不安全（$reason）。",
+        "advice": "使用 HTTPS 的网站仍受保护，但其他一切，包括 DNS 和您访问的网站，都可能被看到。请优先使用带 TLS、REALITY 或自身加密的代理，或向您的服务商索取安全的配置。"
       }
     },
     "profiles": {
@@ -484,7 +503,14 @@
       "buffer": "缓冲区",
       "diagnostics": "诊断报告",
       "diagnosticsMsg": "崩溃报告、日志和不含服务器与密码的设置，打包为一个 zip",
-      "fullReport": "完整报告"
+      "fullReport": "完整报告",
+      "toPhone": {
+        "title": "在手机上下载",
+        "scan": "用手机相机扫描此二维码以下载 $name。",
+        "sameNetwork": "您的手机和这台电视必须连接到同一个 Wi-Fi 网络。",
+        "noNetwork": "这台电视未连接到局域网。请将其连接到 Wi-Fi，以便在手机上下载文件。",
+        "downloaded": "已下载到您的手机"
+      }
     },
     "about": {
       "title": "关于",
@@ -542,7 +568,6 @@
         "memoryLimit": "内存限制",
         "memoryLimitMsg": "如果您遇到内存不足错误或应用频繁崩溃，请开启此选项",
         "connectionTestUrl": "连接测试 URL",
-        "urlTestInterval": "URL 测试间隔",
         "clashApiPort": "Clash API 端口",
         "useSystemTlsEngine": "可用时使用系统 TLS",
         "useSystemTlsEngineMsg": "没有 TLS 指纹的连接，会在系统 TLS 通过本设备上的检查后，使用 macOS、iOS 或 Windows 的 TLS；否则看起来像 Chrome。",
@@ -679,7 +704,6 @@
               "other": "已添加 $n 个"
             },
             "title": "分享您的更改",
-            "where": "将在 GitHub 上打开一个已填好这些应用名称的公开 issue。提交后即可分享。需要 GitHub 账号。",
             "action": "在 GitHub 上继续"
           },
           "options": {
@@ -729,35 +753,8 @@
           "br": "巴西 (br)",
           "other": "其他"
         },
-        "balancerStrategy": {
-          "title": "Balancer 策略",
-          "roundRobin": "Round robin",
-          "consistentHash": "Consistent hash",
-          "stickySession": "Sticky session",
-          "roundRobinDescription": "每个连接依次使用下一个服务器，网站可能会看到您的 IP 变化",
-          "consistentHashDescription": "每个网站始终使用同一个服务器",
-          "stickySessionDescription": "每个网站使用一个随机服务器，直到您重新连接"
-        },
-        "defaultProxy": {
-          "title": "默认代理",
-          "lowest": "最低延迟",
-          "balance": "均衡",
-          "first": "第一个代理",
-          "lowestDescription": "在您选择代理之前，使用最快的那个",
-          "balanceDescription": "在您选择代理之前，连接会分散到所有代理上",
-          "firstDescription": "在您选择代理之前，使用配置文件中的第一个",
-          "stable": "稳定优先",
-          "spread": "均衡分流",
-          "firstAlive": "顺序容灾",
-          "gaming": "游戏低抖动",
-          "streaming": "流媒体稳定",
-          "stableDescription": "同一站点尽量固定使用同一可用节点，减少会话中断",
-          "spreadDescription": "将连接分散到多个可用节点以均衡负载",
-          "firstAliveDescription": "按顺序优先使用首个可用节点并在故障时自动切换",
-          "gamingDescription": "优先选择低延迟且抖动小的节点，适合实时游戏",
-          "streamingDescription": "优先选择稳定、低抖动的节点以保障流媒体播放"
-        },
         "resolveDestination": "解析目的地",
+        "resolveDestinationHint": "先解析域名，使 IP 规则（地区、局域网）也作用于它们；稍慢一些",
         "ipv6Route": "IPv6",
         "ipv6RouteHelpTitle": "为什么 IPv6 是关闭的？",
         "ipv6RouteTurnOnTitle": "开启 IPv6？",
@@ -770,9 +767,7 @@
           "ipv4OnlyDescription": "应用只使用 IPv4。IPv6 会被立即拒绝。",
           "preferIpv4Description": "IPv4 优先。仅在经验证支持 IPv6 的代理上使用 IPv6。",
           "preferIpv6Description": "IPv6 优先，仅在经验证支持 IPv6 的代理上使用。"
-        },
-        "blockQuic": "拦截 QUIC",
-        "blockQuicHint": "强制将 UDP/443 (HTTP/3) 流量回落为 TCP"
+        }
       },
       "dns": {
         "title": "DNS",
@@ -914,13 +909,6 @@
         "filterCidr": "CIDR 网段",
         "filterDomain": "精确域名",
         "filterSuffix": "域名后缀",
-        "filterAsn": "ASN",
-        "filterOrg": "所属公司",
-        "refreshCache": "更新缓存",
-        "refreshingCache": "正在后台更新缓存...",
-        "cacheSummary": "加速缓存：${domains} 域名↔IP · ${asns} 个 ASN 网段 · 已豁免 ${exempt} 个节点/DNS",
-        "cachedPrefixesBadge": "已缓存 ${count} 网段",
-        "exemptNotice": "已添加规则，并自动豁免当前代理/DNS 节点：${targets}",
         "addTitle": "添加到全局黑名单",
         "addHint": "输入 IP、CIDR、域名、*.example.com、AS45090 或 org:公司名",
         "noteHint": "备注（可选）",
@@ -941,6 +929,13 @@
         "errProtectedProxy": "为防自我断网已拦截：${target} 是当前代理节点地址",
         "errProtectedDns": "为防自我断网已拦截：${target} 是当前配置的 DNS 服务器",
         "alreadyExists": "该条目已在全局黑名单中",
+        "filterAsn": "ASN",
+        "filterOrg": "所属公司",
+        "refreshCache": "更新缓存",
+        "refreshingCache": "正在后台更新缓存...",
+        "cacheSummary": "加速缓存：${domains} 域名↔IP · ${asns} 个 ASN 网段 · 已豁免 ${exempt} 个节点/DNS",
+        "cachedPrefixesBadge": "已缓存 ${count} 网段",
+        "exemptNotice": "已添加规则，并自动豁免当前代理/DNS 节点：${targets}",
         "recentBlocked": "最近拦截 (${count})",
         "unblockAction": "解除拉黑",
         "unblockedEntryToast": "已解除拉黑：${target}"
@@ -987,6 +982,7 @@
         },
         "title": "链",
         "subtitle": "额外安全与解锁器",
+        "needProfile": "请先添加配置文件以使用链式代理",
         "finalIp": "最终 IP",
         "overview": {
           "topologyTitle": "实时流量拓扑路径",
@@ -1355,7 +1351,8 @@
       "tapToTest": "点击测试",
       "error": "失败原因",
       "keepLoaded": "固定代理",
-      "keepLoadedBody": "无论延迟多高，它都会和最快的代理一起保持加载并接受测试。"
+      "keepLoadedBody": "无论延迟多高，它都会和最快的代理一起保持加载并接受测试。",
+      "changeCountry": "更改国家"
     },
     "windowClosing": {
       "askEachTime": "每次询问",

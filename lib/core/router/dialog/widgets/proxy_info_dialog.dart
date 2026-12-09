@@ -13,6 +13,7 @@ import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/core/widget/adaptive_icon.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
+import 'package:hiddify/features/profile/model/profile_protection.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/proxy/active/ip_widget.dart';
@@ -20,7 +21,9 @@ import 'package:hiddify/features/proxy/data/single_proxy_config.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_top.dart';
 import 'package:hiddify/features/proxy/model/proxy_entity.dart';
 import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
+import 'package:hiddify/features/proxy/service_check/service_check_dialog.dart';
 import 'package:hiddify/features/proxy/widget/insecure_proxy.dart';
+import 'package:hiddify/features/proxy/widget/server_upgrade.dart';
 import 'package:hiddify/features/proxy/widget/upload_speed.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/settings/widget/preference_tile.dart';
@@ -143,6 +146,10 @@ class ProxyInfoDialog extends ConsumerWidget with PresLogger {
           }),
         );
     final proxy = liveProxy ?? outboundInfo;
+    // an encrypted profile's proxies are run, never edited, shared or copied
+    final active = ref.watch(activeProfileProvider).value;
+    final locked = active != null && (ref.watch(profileLockProvider(active)).value?.isProtected ?? true);
+    final canShare = !locked && _canShare(proxy);
     return AlertDialog(
       title: _Header(proxy),
       content: ConstrainedBox(
@@ -154,13 +161,23 @@ class ProxyInfoDialog extends ConsumerWidget with PresLogger {
             children: [
               OutboundInfoWidget(outboundInfo: proxy, canTest: liveProxy != null),
               _PsiphonCountry(proxy),
-              if (_canShare(proxy)) _KeepLoaded(proxy),
+              if (canShare) _KeepLoaded(proxy),
             ],
           ),
         ),
       ),
       actions: [
-        if (_canShare(proxy)) ...[
+        if (!const {'direct', 'block', 'dns'}.contains(proxy.type.toLowerCase()))
+          TextButton.icon(
+            onPressed: () => ServiceCheckDialog.show(
+              context,
+              tag: proxy.tag,
+              name: proxy.isGroup ? groupDisplayName(proxy.tagDisplay, t) : proxy.tagDisplay,
+            ),
+            icon: const Icon(Icons.fact_check_outlined, size: 18),
+            label: Text(t.dialogs.proxyInfo.services),
+          ),
+        if (canShare) ...[
           TextButton.icon(
             onPressed: () => _edit(context, ref, proxy),
             icon: const Icon(Icons.edit_rounded, size: 18),
@@ -285,7 +302,11 @@ class _Header extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SelectableText(proxy.tagDisplay, maxLines: 2, style: theme.textTheme.titleMedium),
+              SelectableText(
+                proxy.isGroup ? groupDisplayName(proxy.tagDisplay, t) : proxy.tagDisplay,
+                maxLines: 2,
+                style: theme.textTheme.titleMedium,
+              ),
               const Gap(6),
               Wrap(
                 spacing: 6,
@@ -372,6 +393,7 @@ class OutboundInfoWidget extends ConsumerWidget {
       children: [
         if (proxy.error.isNotEmpty) ...[_FailureReason(title: info.error, reason: proxy.error), const Gap(12)],
         if (proxy.isNotSecure) ...[InsecureProxyNote(proxy), const Gap(12)],
+        if (proxy.needsServerUpgrade) ...[ServerUpgradeNote(proxy.needsUpgrade), const Gap(12)],
         if (rows.isNotEmpty) ...[
           DecoratedBox(
             decoration: BoxDecoration(
@@ -405,6 +427,12 @@ class OutboundInfoWidget extends ConsumerWidget {
 }
 
 /// The error of the proxy's last URL test, or why it is not ready, as the core reports it.
+/// The core's error when a REALITY server did not accept the client and answered as its
+/// camouflage site (hiddify-sing-box common/tls/h_reality_rejected.go): the link is out of date
+/// or the device clock is off, which users read as a certificate or DNS problem (#2729).
+bool _isRealityRejected(String error) =>
+    error.contains('did not accept this client and answered as its camouflage site');
+
 class _FailureReason extends ConsumerWidget {
   const _FailureReason({required this.title, required this.reason});
 
@@ -445,6 +473,15 @@ class _FailureReason extends ConsumerWidget {
                 ),
               ],
             ),
+            if (_isRealityRejected(reason)) ...[
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8, bottom: 8),
+                child: Text(
+                  t.dialogs.proxyInfo.realityRejected,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: s.onErrorContainer),
+                ),
+              ),
+            ],
             // the core's own words, left to right: they are English and full of addresses
             Padding(
               padding: const EdgeInsetsDirectional.only(end: 8),

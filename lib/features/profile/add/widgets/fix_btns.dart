@@ -22,15 +22,17 @@ const profileFileExtensions = ['txt', 'json', 'yaml', 'yml', 'conf', 'ovpn', 'zi
 /// a UTI) and drops the ones the system has none for, such as conf and ovpn, which grays out
 /// WireGuard and OpenVPN files. There the picker shows all files; the import reads the
 /// content, not the name.
-Future<FilePickerResult?> pickProfileFile({TargetPlatform? platform}) {
+Future<PlatformFile?> pickProfileFile({TargetPlatform? platform}) async {
   final filterByExtension = switch (platform ?? defaultTargetPlatform) {
     TargetPlatform.android || TargetPlatform.iOS => false,
     _ => true,
   };
-  return FilePicker.platform.pickFiles(
+  final res = await FilePicker.platform.pickFiles(
     type: filterByExtension ? FileType.custom : FileType.any,
     allowedExtensions: filterByExtension ? profileFileExtensions : null,
+    withData: true,
   );
+  return res?.files.singleOrNull;
 }
 
 class FixBtns extends ConsumerWidget {
@@ -68,17 +70,9 @@ class FixBtns extends ConsumerWidget {
             title: t.common.file,
             icon: Icons.insert_drive_file_rounded,
             onTap: () async {
-              final result = await pickProfileFile();
-              if (result == null) return;
-              final picked = result.files.single;
-              var bytes = picked.bytes;
-              if (bytes == null) {
-                final path = picked.path;
-                if (path == null) return;
-                final file = File(path);
-                if (!await file.exists()) return;
-                bytes = await file.readAsBytes();
-              }
+              final picked = await pickProfileFile();
+              if (picked == null) return;
+              final bytes = picked.bytes ?? await File(picked.path!).readAsBytes();
               final notifier = ref.read(addProfileNotifierProvider.notifier);
               if (picked.extension?.toLowerCase() == 'zip') {
                 notifier.addArchive(bytes, name: picked.name.replaceFirst(RegExp(r'\.zip$', caseSensitive: false), ''));

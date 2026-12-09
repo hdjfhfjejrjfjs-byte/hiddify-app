@@ -165,9 +165,9 @@ class ConnectionHealthSheet extends HookConsumerWidget {
             balanceGroupTag => Icons.call_split_rounded,
             _ => Icons.layers_rounded,
           },
-          title: group ?? h.yourServer,
+          title: group == null ? h.yourServer : groupDisplayName(group, t),
           detail: switch (health.pick) {
-            HealthState.ok when group == balanceGroupTag => ref.watch(ConfigOptions.balancerStrategy).present(t),
+            HealthState.ok when group == balanceGroupTag => ref.watch(ConfigOptions.defaultProxy).balanceGroupMode.present(t),
             HealthState.ok => _serverDetail(health.server!),
             HealthState.failed when group != null => h.notResponding,
             HealthState.failed =>
@@ -201,13 +201,27 @@ class ConnectionHealthSheet extends HookConsumerWidget {
                   .fadeIn(duration: 220.ms)
                   .slideY(begin: .15, end: 0, duration: 220.ms, curve: Curves.easeOutCubic),
             const Gap(8),
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton.icon(
-                onPressed: () => active.urlTest(""),
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: Text(h.retry),
-              ),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                // what sites can learn through the path, once the traffic gets through it
+                if (summaryState == HealthState.ok)
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      context.goNamed('leakTest');
+                    },
+                    icon: const Icon(Icons.policy_outlined, size: 18),
+                    label: Text(t.pages.leakTest.entry),
+                  )
+                else
+                  const SizedBox.shrink(),
+                TextButton.icon(
+                  onPressed: () => active.urlTest(""),
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(h.retry),
+                ),
+              ],
             ),
           ],
         ),

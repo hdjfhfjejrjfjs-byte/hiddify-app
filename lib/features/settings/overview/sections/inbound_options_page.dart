@@ -23,6 +23,7 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
     final t = ref.watch(translationsProvider).requireValue;
     final text = t.pages.settings.inbound;
     final mode = ref.watch(ConfigOptions.serviceMode);
+    final killSwitch = ref.watch(ConfigOptions.killSwitch);
     final vpn = mode == ServiceMode.tun || mode == ServiceMode.router;
     final shared = ref.watch(ConfigOptions.allowConnectionFromLan);
     final localAuth = ref.watch(ConfigOptions.localProxyAuth);
@@ -45,9 +46,11 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
 
     final list = ListView(
       children: [
+        // the kill switch keeps VPN mode and strict routes
           ChoicePreferenceWidget(
             selected: mode,
             preferences: ref.watch(ConfigOptions.serviceMode.notifier),
+            enabled: !killSwitch,
             choices: ServiceMode.choices,
             title: text.serviceMode,
             icon: Icons.tune_rounded,
@@ -56,9 +59,18 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
           SwitchListTile.adaptive(
             title: Text(text.strictRoute),
             secondary: const Icon(Icons.merge_rounded),
-            value: ref.watch(ConfigOptions.strictRoute),
-            onChanged: ref.read(ConfigOptions.strictRoute.notifier).update,
+            value: killSwitch || ref.watch(ConfigOptions.strictRoute),
+            onChanged: killSwitch ? null : ref.read(ConfigOptions.strictRoute.notifier).update,
           ),
+          // router mode needs nftables routing, so the core keeps it on there
+          if (PlatformUtils.isLinux)
+            SwitchListTile.adaptive(
+              title: Text(text.autoRedirect),
+              subtitle: Text(text.autoRedirectHint),
+              secondary: const Icon(Icons.alt_route_rounded),
+              value: mode == ServiceMode.router || ref.watch(ConfigOptions.autoRedirect),
+              onChanged: mode == ServiceMode.router ? null : ref.read(ConfigOptions.autoRedirect.notifier).update,
+            ),
           ChoicePreferenceWidget(
             selected: ref.watch(ConfigOptions.tunImplementation),
             preferences: ref.watch(ConfigOptions.tunImplementation.notifier),

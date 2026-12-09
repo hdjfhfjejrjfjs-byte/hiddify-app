@@ -632,12 +632,16 @@ pub fn shadowquic_singbox(sq_url: &str) -> Result<Value, String> {
             true,
         )
     };
-    let zero_rtt = get_one_of(decoded, &["zero_rtt", "zero_rtt_handshake", "zerortt"])
-        .is_some_and(|v| v != "0" && !v.eq_ignore_ascii_case("false"));
+    let zero_rtt = get_one_of(
+        decoded,
+        &["zero_rtt", "zero_rtt_handshake", "zerortt", "0rtt"],
+    )
+    .is_some_and(|v| v != "0" && !v.eq_ignore_ascii_case("false"));
 
     let mut obj = Map::new();
     obj.insert("type".to_string(), Value::String("shadowquic".to_string()));
     obj.insert("tag".to_string(), Value::String(u.name));
+    insert_dialer_options(&mut obj, decoded);
     if !u.hostname.is_empty() {
         obj.insert("server".to_string(), Value::String(u.hostname));
     }
@@ -651,14 +655,14 @@ pub fn shadowquic_singbox(sq_url: &str) -> Result<Value, String> {
     }
     let alpn_raw = get_one_of_n(decoded, "", &["alpn"]);
     if !alpn_raw.is_empty() {
-        let alpn: Vec<String> = alpn_raw
+        let alpn_vec: Vec<String> = alpn_raw
             .split(',')
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .collect();
-        if !alpn.is_empty() {
-            obj.insert("alpn".to_string(), json!(alpn));
+        if let Some(v) = listable_json(alpn_vec) {
+            obj.insert("alpn".to_string(), v);
         }
     }
     if !cc.is_empty() {
@@ -720,7 +724,6 @@ pub fn gooserelay_singbox(link: &str) -> Result<Value, String> {
     }
     Ok(Value::Object(obj))
 }
-
 pub fn anytls_singbox(anytls_url: &str) -> Result<Value, String> {
     let u = parse_url(anytls_url, 443)?;
     let decoded = &u.params;

@@ -11,6 +11,7 @@ import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/features/chain/overview/chain_quick_toggles.dart';
 import 'package:hiddify/features/firewall/widget/firewall_quick_widgets.dart';
+import 'package:hiddify/features/kill_switch/widget/kill_switch_controls.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/settings/widget/lan_sharing_tile.dart';
@@ -58,6 +59,7 @@ class QuickSettingsModal extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
     final hasAnyProfile = ref.watch(hasAnyProfileProvider).value ?? false;
+    final killSwitch = ref.watch(ConfigOptions.killSwitch);
     final hasSharedPrefs = ref.watch(sharedPreferencesProvider).hasValue;
     final persistedFraction = hasSharedPrefs ? ref.watch(Preferences.quickSettingsSheetHeight) : null;
 
@@ -157,6 +159,10 @@ class QuickSettingsModal extends HookConsumerWidget {
                                 .map(
                                   (e) => ButtonSegment(
                                     value: e,
+                                    enabled: !killSwitch || e == ServiceMode.tun || e == ServiceMode.router,
+                                    tooltip: killSwitch && e != ServiceMode.tun && e != ServiceMode.router
+                                        ? t.pages.killSwitch.modeLocked
+                                        : null,
                                     label: Padding(
                                       padding: const EdgeInsets.symmetric(vertical: 8),
                                       child: Text(e.presentShort(t), textAlign: TextAlign.center),
@@ -184,6 +190,7 @@ class QuickSettingsModal extends HookConsumerWidget {
                         const FirewallQuickSection(),
                         const Divider(),
                         const ChainQuickToggles(),
+                        const KillSwitchQuickRow(),
                         if (hasAnyProfile)
                           Padding(
                             padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 12, 6),

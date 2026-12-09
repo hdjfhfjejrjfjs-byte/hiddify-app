@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:fpdart/fpdart.dart';
@@ -7,19 +8,28 @@ import 'package:hiddify/core/db/db.dart';
 import 'package:hiddify/core/http_client/native_http_client.dart';
 import 'package:hiddify/core/rust/hiddify_rust.dart';
 import 'package:hiddify/features/profile/data/profile_data_mapper.dart';
+import 'package:hiddify/features/profile/data/subscription_identity.dart';
 import 'package:hiddify/features/profile/model/download_problem.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/model/profile_failure.dart';
+import 'package:hiddify/features/profile/model/received_subscription.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:meta/meta.dart';
 
-/// Test-only hook signature for injecting a synthetic `CoreFetch` response in unit tests.
-typedef CoreFetch = Future<FetchUrlResponse> Function(String url, String userAgent, {required Future<void> cancel});
+/// Downloads a URL in the core with the user agent and headers given; [cancel] completing stops it.
+typedef CoreFetch =
+    Future<FetchUrlResponse> Function(String url, SubscriptionIdentity identity, {required Future<void> cancel});
+
+/// The user agent and device headers of a subscription request, as the settings have them now.
+typedef SubscriptionIdentityReader = Future<SubscriptionIdentity> Function();
 
 /// Told that a download attempt failed with [failure] and attempt [next] of [of] begins.
 typedef DownloadRetryCallback = void Function(ProfileDownloadFailure failure, int next, int of);
+
+/// Told what the server sent for a subscription, before it is read: its body and its headers.
+typedef ReceivedCallback = void Function(ReceivedSubscription received);
 
 /// The longest update interval a subscription can ask for, in hours: a year.
 const maxUpdateIntervalHours = 24 * 365;
@@ -39,8 +49,11 @@ class ProfileParser with InfraLogger {
     'keep-top',
     'keep-top-quick',
     'keep-top-countries',
+    'keep-top-protocols',
+    'keep-top-transports',
     'keep-top-pinned',
     'keep-tags',
+    'block-quic',
   ];
   static const allowedProfileHeaders = [
     'profile-title',
@@ -53,24 +66,32 @@ class ProfileParser with InfraLogger {
     'extra-security',
     'fragment',
     'keep-top',
+    'block-quic',
   ];
 
   final NativeHttpClient _httpClient;
   final CoreFetch? _coreFetch;
   final bool _useRustCoreDirect;
+  final SubscriptionIdentityReader? _identity;
 
   /// Production constructor: executes Chrome-TLS direct download, proxy/direct fallback,
   /// 4-way concurrent inner-link expansion, header extraction, and single-pass file write in Rust.
-  ProfileParser.native({required NativeHttpClient httpClient})
+  ProfileParser.native({required NativeHttpClient httpClient, SubscriptionIdentityReader? identity})
     : _httpClient = httpClient,
       _coreFetch = null,
+      _identity = identity,
       _useRustCoreDirect = true;
 
   /// Test-compatible constructor supporting optional [coreFetch] mock injection.
-  ProfileParser({required NativeHttpClient httpClient, CoreFetch? coreFetch})
+  ProfileParser({required NativeHttpClient httpClient, CoreFetch? coreFetch, SubscriptionIdentityReader? identity})
     : _httpClient = httpClient,
       _coreFetch = coreFetch,
+      _identity = identity,
       _useRustCoreDirect = false;
+
+  /// The app's user agent and no headers when no settings were given.
+  Future<SubscriptionIdentity> _readIdentity() async =>
+      await _identity?.call() ?? SubscriptionIdentity(userAgent: _httpClient.userAgent);
 
   static Future<Map<String, dynamic>> _prepareLocalInIsolate(Map<String, dynamic> request) =>
       Isolate.run(() => hiddifyRust.require(hiddifyRust.prepareLocalProfile(request), 'prepareLocalProfile'));
@@ -100,7 +121,6 @@ class ProfileParser with InfraLogger {
       'expandLinksNative',
     ),
   );
-
   TaskEither<ProfileFailure, ProfileEntriesCompanion> addLocal({
     required String id,
     required String content,
@@ -135,6 +155,7 @@ class ProfileParser with InfraLogger {
     required UserOverride? userOverride,
     NativeCancelToken? cancelToken,
     DownloadRetryCallback? onRetry,
+    ReceivedCallback? onReceived,
   }) =>
       _runRemotePipeline(
         url: url,
@@ -143,22 +164,27 @@ class ProfileParser with InfraLogger {
         cancelToken: cancelToken,
         onRetry: onRetry,
       ).flatMap(
-        (resolved) => Either.tryCatch(
-          () => ProfileEntity.remote(
-            id: id,
-            active: true,
-            name: resolved.name,
-            url: url,
-            lastUpdate: DateTime.now(),
-            options: resolved.options,
-            subInfo: resolved.subInfo,
-            webPageUrl: resolved.webPageUrl,
-            supportUrl: resolved.supportUrl,
-            userOverride: userOverride,
-            populatedHeaders: resolved.populatedHeaders,
-          ).toInsertEntry(),
-          ProfileFailure.unexpected,
-        ).toTaskEither(),
+        (resolved) {
+          if (onReceived != null && File(tempFilePath).existsSync()) {
+            _received(tempFilePath, resolved.populatedHeaders, onReceived);
+          }
+          return Either.tryCatch(
+            () => ProfileEntity.remote(
+              id: id,
+              active: true,
+              name: resolved.name,
+              url: url,
+              lastUpdate: DateTime.now(),
+              options: resolved.options,
+              subInfo: resolved.subInfo,
+              webPageUrl: resolved.webPageUrl,
+              supportUrl: resolved.supportUrl,
+              userOverride: userOverride,
+              populatedHeaders: resolved.populatedHeaders,
+            ).toInsertEntry(),
+            ProfileFailure.unexpected,
+          ).toTaskEither();
+        },
       );
 
   TaskEither<ProfileFailure, ProfileEntriesCompanion> updateRemote({
@@ -166,6 +192,7 @@ class ProfileParser with InfraLogger {
     required String tempFilePath,
     NativeCancelToken? cancelToken,
     DownloadRetryCallback? onRetry,
+    ReceivedCallback? onReceived,
   }) =>
       _runRemotePipeline(
         url: rp.url,
@@ -174,21 +201,34 @@ class ProfileParser with InfraLogger {
         cancelToken: cancelToken,
         onRetry: onRetry,
       ).flatMap(
-        (resolved) => Either.tryCatch(
-          () => rp
-              .copyWith(
-                name: resolved.name,
-                lastUpdate: DateTime.now(),
-                options: resolved.options,
-                subInfo: resolved.subInfo,
-                webPageUrl: resolved.webPageUrl,
-                supportUrl: resolved.supportUrl,
-                populatedHeaders: resolved.populatedHeaders,
-              )
-              .toUpdateEntry(),
-          ProfileFailure.unexpected,
-        ).toTaskEither(),
+        (resolved) {
+          if (onReceived != null && File(tempFilePath).existsSync()) {
+            _received(tempFilePath, resolved.populatedHeaders, onReceived);
+          }
+          return Either.tryCatch(
+            () => rp
+                .copyWith(
+                  name: resolved.name,
+                  lastUpdate: DateTime.now(),
+                  options: resolved.options,
+                  subInfo: resolved.subInfo,
+                  webPageUrl: resolved.webPageUrl,
+                  supportUrl: resolved.supportUrl,
+                  populatedHeaders: resolved.populatedHeaders,
+                )
+                .toUpdateEntry(),
+            ProfileFailure.unexpected,
+          ).toTaskEither();
+        },
       );
+
+  /// The downloaded body as text; [onReceived] is told the body and [headers] as they came, before
+  /// the links in the body are expanded in the same file.
+  static String _received(String tempFilePath, Map<String, dynamic> headers, ReceivedCallback? onReceived) {
+    final body = File(tempFilePath).readAsBytesSync();
+    onReceived?.call(ReceivedSubscription(body: body, headers: Map.of(headers)));
+    return utf8.decode(body, allowMalformed: true);
+  }
 
   Either<ProfileFailure, ProfileEntriesCompanion> offlineUpdate({
     required ProfileEntity profile,
@@ -240,21 +280,21 @@ class ProfileParser with InfraLogger {
   }) async {
     if (token.isCancelled) throw _cancelled;
     final link = url.trim();
-    final userAgent = _httpClient.userAgent;
+    final identity = await _readIdentity();
+    final userAgent = identity.userAgent;
     final proxyPort = _httpClient.port;
     final proxySecret = _httpClient.secret;
     final meta = _metadataInput(userOverride: userOverride, remoteUrl: url);
 
     final taskId = hiddifyRust.require(hiddifyRust.createTask(), 'createTask');
     unawaited(token.whenCancel.then((_) => hiddifyRust.cancelTask(taskId)));
-
     try {
       Map<String, dynamic>? priorCoreFailure;
 
       // Support unit-test mock `CoreFetch` closures (`profile_parser_download_test.dart`).
       if (_coreFetch case final coreFetch?) {
         try {
-          final rs = await coreFetch(link, userAgent, cancel: token.whenCancel.then((_) {}));
+          final rs = await coreFetch(link, identity, cancel: token.whenCancel.then((_) {}));
           if (token.isCancelled) throw _cancelled;
           if (DownloadProblem.ofCore(rs) case final problem?) {
             final hasStatus = rs.error == FetchUrlError.FETCH_URL_ERROR_NONE;
@@ -496,6 +536,12 @@ class ProfileParser with InfraLogger {
     return hiddifyRust.keepTopHeader(value);
   }
 
+  /// A `block-quic` header: only `true` or `1` turns it on.
+  @visibleForTesting
+  static bool blockQuicHeader(String? value) => switch (value?.trim().toLowerCase()) {
+    'true' || '1' => true,
+    _ => false,
+  };
   @visibleForTesting
   static Map<String, dynamic>? fragmentTricks(String? value) {
     if (value == null) return null;
@@ -515,6 +561,8 @@ class ProfileParser with InfraLogger {
             if (userOverride.keepTop != null) 'keepTop': userOverride.keepTop,
             if (userOverride.keepTopQuick != null) 'keepTopQuick': userOverride.keepTopQuick,
             if (userOverride.keepTopCountries != null) 'keepTopCountries': userOverride.keepTopCountries,
+            if (userOverride.keepTopProtocols != null) 'keepTopProtocols': userOverride.keepTopProtocols,
+            if (userOverride.keepTopTransports != null) 'keepTopTransports': userOverride.keepTopTransports,
             if (userOverride.keepTopPinned != null) 'keepTopPinned': userOverride.keepTopPinned,
             if (userOverride.keepTags != null) 'keepTags': userOverride.keepTags,
           };

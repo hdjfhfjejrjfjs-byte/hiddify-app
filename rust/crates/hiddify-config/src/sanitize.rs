@@ -17,7 +17,11 @@ fn sensitive_key_re() -> &'static Regex {
 
 pub fn is_sensitive_config_key(key: &str) -> bool {
     let lower = key.to_ascii_lowercase();
-    if lower.ends_with("_port") || lower == "listen" || lower == "listen_port" {
+    if lower.ends_with("_port")
+        || lower == "listen"
+        || lower == "listen_port"
+        || lower == "key_share"
+    {
         return false;
     }
     sensitive_key_re().is_match(&lower)

@@ -173,8 +173,11 @@
           "domainBlocklistRuleName": "網域黑名單",
           "blockMoreMenu": "更多封鎖",
           "blockRootSuffix": "封鎖主網域後綴 (*.${domain})",
-          "unblockRootSuffix": "解除主網域封鎖 (${domain})",
           "blockSubnet": "封鎖整個網段 (${cidr})",
+          "blockProtectedHint": "為防自我斷線，已阻止封鎖目前節點或 DNS 伺服器 (${target})",
+          "manageBlocklist": "管理黑名單",
+          "filteredCount": "顯示 ${shown} / ${total} 筆",
+          "unblockRootSuffix": "解除主網域封鎖 (${domain})",
           "unblockSubnet": "解除網段封鎖 (${cidr})",
           "blockCompany": "封鎖所屬公司",
           "unblockCompany": "解除公司封鎖",
@@ -192,10 +195,7 @@
           "blockedByAsnBadge": "已依 ASN 封鎖 (${asn})",
           "blockCompanyAdded": "已封鎖所屬公司 ${company}（背景自動同步完整網段）",
           "blockCompanyAddedWithExempt": "已封鎖 ${company}（已自動豁免目前代理/DNS：${exempt}）",
-          "blockCompanyRemoved": "已解除封鎖公司 ${company}",
-          "blockProtectedHint": "為防自我斷線，已阻止封鎖目前節點或 DNS 伺服器 (${target})",
-          "manageBlocklist": "管理黑名單",
-          "filteredCount": "顯示 ${shown} / ${total} 筆"
+          "blockCompanyRemoved": "已解除封鎖公司 ${company}"
         }
       }
     },
@@ -270,6 +270,8 @@
         "restingHint": "休眠的代理不會被載入。點一下即可喚醒：它會被載入並測試。長按可將其固定。",
         "restingTitle": "$n 個代理正在小憩",
         "restingWhy": "只有最快的代理保持喚醒，這樣您的裝置更流暢，也更省電省流量。點一下任一個即可喚醒。",
+        "retest": "重新測試",
+        "retesting": "測試中… 剩餘 $n 個",
         "fasterElsewhere": "其他地區有 $n 個代理更快",
         "anyRegion": "顯示所有地區",
         "running": "執行中",
@@ -323,6 +325,23 @@
         "editConfirm": "複製並編輯",
         "savedAsProfile": "已複製到新設定檔「${name}」",
         "failed": "無法讀取此代理的設定"
+      },
+      "deepSearch": {
+        "title": "繼續搜尋？",
+        "message": "${name} 花了一分鐘尋找可用的通道（WARP 端點或 Psiphon 路線），但沒有找到。深度搜尋會不限時間地繼續尋找，可能需要數小時，並消耗大量電量和 CPU。",
+        "start": "深度搜尋",
+        "notNow": "稍後再說",
+        "failed": "無法開始深度搜尋。"
+      },
+      "insecure": {
+        "badge": "不安全",
+        "title": "此代理不安全",
+        "plaintext": "此裝置與代理伺服器之間的流量沒有任何加密：它不使用 TLS，本身也沒有加密。您的網路、ISP 或任何過濾它的人都可以讀取和竄改您傳送和接收的內容。",
+        "noCipher": "此代理的加密已關閉（方法為 \"none\"），也沒有 TLS 取代。您的網路、ISP 或任何過濾它的人都可以讀取和竄改您傳送和接收的內容。",
+        "weakCipher": "此代理只用一種弱方法（如 table、rc4 或 xor）打亂流量，途中任何人都能還原，因此流量可以被讀取和竄改。",
+        "tlsInsecure": "此代理以不安全模式使用 TLS，且沒有固定憑證：它接受任何憑證，因此途中任何人都可以冒充伺服器，讀取或竄改您的流量。",
+        "unknown": "核心將此代理標記為不安全（$reason）。",
+        "advice": "使用 HTTPS 的網站仍受保護，但其他一切，包括 DNS 和您造訪的網站，都可能被看到。請優先使用帶 TLS、REALITY 或本身加密的代理，或向您的服務商索取安全的設定。"
       }
     },
     "profiles": {
@@ -484,7 +503,14 @@
       "buffer": "緩衝區",
       "diagnostics": "診斷報告",
       "diagnosticsMsg": "當機報告、日誌和您的設定（不含伺服器和密碼），打包為一個 zip",
-      "fullReport": "完整報告"
+      "fullReport": "完整報告",
+      "toPhone": {
+        "title": "在手機上下載",
+        "scan": "用手機相機掃描此 QR 碼以下載 $name。",
+        "sameNetwork": "您的手機和這台電視必須連線到同一個 Wi-Fi 網路。",
+        "noNetwork": "這台電視未連線到區域網路。請將它連線到 Wi-Fi，以便在手機上下載檔案。",
+        "downloaded": "已下載到您的手機"
+      }
     },
     "about": {
       "title": "關於",
@@ -542,7 +568,6 @@
         "memoryLimit": "記憶體限制",
         "memoryLimitMsg": "如果您遇到記憶體不足錯誤或應用程式頻繁崩潰，請開啟此選項",
         "connectionTestUrl": "連線測試 URL",
-        "urlTestInterval": "URL 測試間隔",
         "clashApiPort": "Clash API 連接埠",
         "useSystemTlsEngine": "可用時使用系統 TLS",
         "useSystemTlsEngineMsg": "沒有 TLS 指紋的連線，會在系統 TLS 通過此裝置上的檢查後，使用 macOS、iOS 或 Windows 的 TLS；否則看起來會像 Chrome。",
@@ -679,7 +704,6 @@
               "other": "已新增 $n 個"
             },
             "title": "分享您的變更",
-            "where": "將在 GitHub 開啟一個已填好這些應用程式名稱的公開 issue。送出後即可分享。需要 GitHub 帳號。",
             "action": "在 GitHub 繼續"
           },
           "options": {
@@ -729,34 +753,6 @@
           "br": "巴西 (br)",
           "other": "其他"
         },
-        "balancerStrategy": {
-          "title": "Balancer 策略",
-          "roundRobin": "Round robin",
-          "consistentHash": "Consistent hash",
-          "stickySession": "Sticky session",
-          "roundRobinDescription": "每個連線依序使用下一個伺服器，網站可能會看到您的 IP 變動",
-          "consistentHashDescription": "每個網站一律使用同一個伺服器",
-          "stickySessionDescription": "每個網站使用一個隨機伺服器，直到您重新連線"
-        },
-        "defaultProxy": {
-          "title": "預設代理",
-          "lowest": "最低延遲",
-          "balance": "平均分配",
-          "first": "第一個代理",
-          "lowestDescription": "在您選擇代理之前，使用最快的一個",
-          "balanceDescription": "在您選擇代理之前，連線會分散到所有代理",
-          "firstDescription": "在您選擇代理之前，使用設定檔中的第一個",
-          "stable": "穩定優先",
-          "spread": "均衡分流",
-          "firstAlive": "順序容災",
-          "gaming": "遊戲低抖動",
-          "streaming": "串流穩定",
-          "stableDescription": "同一站點盡量固定使用同一可用節點，減少工作階段中斷",
-          "spreadDescription": "將連線分散到多個可用節點以均衡負載",
-          "firstAliveDescription": "依序優先使用首個可用節點並在故障時自動切換",
-          "gamingDescription": "優先選擇低延遲且抖動小的節點，適合即時遊戲",
-          "streamingDescription": "優先選擇穩定、低抖動的節點以保障影音串流"
-        },
         "resolveDestination": "解析目的地",
         "ipv6Route": "IPv6",
         "ipv6RouteHelpTitle": "為什麼 IPv6 是關閉的？",
@@ -770,9 +766,7 @@
           "ipv4OnlyDescription": "應用程式只使用 IPv4。IPv6 會立即被拒絕。",
           "preferIpv4Description": "IPv4 優先。僅在確認支援 IPv6 的代理上使用 IPv6。",
           "preferIpv6Description": "IPv6 優先，僅在確認支援 IPv6 的代理上使用。"
-        },
-        "blockQuic": "攔截 QUIC",
-        "blockQuicHint": "強制將 UDP/443 (HTTP/3) 流量回落為 TCP"
+        }
       },
       "dns": {
         "title": "DNS",
@@ -914,13 +908,6 @@
         "filterCidr": "CIDR 網段",
         "filterDomain": "精確網域",
         "filterSuffix": "網域後綴",
-        "filterAsn": "ASN",
-        "filterOrg": "所屬公司",
-        "refreshCache": "更新快取",
-        "refreshingCache": "正在背景更新快取...",
-        "cacheSummary": "加速快取：${domains} 網域↔IP · ${asns} 個 ASN 網段 · 已豁免 ${exempt} 個節點/DNS",
-        "cachedPrefixesBadge": "已快取 ${count} 網段",
-        "exemptNotice": "已新增規則，並自動豁免目前代理/DNS 節點：${targets}",
         "addTitle": "新增到全域黑名單",
         "addHint": "輸入 IP、CIDR、網域、*.example.com、AS45090 或 org:公司名",
         "noteHint": "備註（選填）",
@@ -941,6 +928,13 @@
         "errProtectedProxy": "為防自我斷線已攔截：${target} 是目前代理節點位址",
         "errProtectedDns": "為防自我斷線已攔截：${target} 是目前設定的 DNS 伺服器",
         "alreadyExists": "該項目已在全域黑名單中",
+        "filterAsn": "ASN",
+        "filterOrg": "所屬公司",
+        "refreshCache": "更新快取",
+        "refreshingCache": "正在背景更新快取...",
+        "cacheSummary": "加速快取：${domains} 網域↔IP · ${asns} 個 ASN 網段 · 已豁免 ${exempt} 個節點/DNS",
+        "cachedPrefixesBadge": "已快取 ${count} 網段",
+        "exemptNotice": "已新增規則，並自動豁免目前代理/DNS 節點：${targets}",
         "recentBlocked": "最近攔截 (${count})",
         "unblockAction": "解除封鎖",
         "unblockedEntryToast": "已解除封鎖：${target}"
@@ -987,6 +981,7 @@
         },
         "title": "鏈",
         "subtitle": "額外安全與解鎖器",
+        "needProfile": "請先新增設定檔以使用鏈式代理",
         "finalIp": "最終 IP",
         "overview": {
           "topologyTitle": "即時流量拓撲路徑",
@@ -1355,7 +1350,8 @@
       "tapToTest": "點擊測試",
       "error": "失敗原因",
       "keepLoaded": "固定代理",
-      "keepLoadedBody": "無論延遲多高，它都會和最快的代理一起保持載入並接受測試。"
+      "keepLoadedBody": "無論延遲多高，它都會和最快的代理一起保持載入並接受測試。",
+      "changeCountry": "變更國家"
     },
     "windowClosing": {
       "askEachTime": "每次詢問",

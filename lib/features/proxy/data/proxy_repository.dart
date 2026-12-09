@@ -1,20 +1,13 @@
-import 'dart:async';
-import 'dart:isolate';
-
 import 'package:fpdart/fpdart.dart';
-import 'package:hiddify/core/http_client/native_http_client.dart';
-import 'package:hiddify/core/rust/hiddify_rust.dart';
 import 'package:hiddify/core/utils/exception_handler.dart';
-import 'package:hiddify/features/proxy/model/ip_info_entity.dart';
 import 'package:hiddify/features/proxy/model/proxy_failure.dart';
-import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart' hide IpInfo;
+import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hiddify/hiddifycore/hiddify_core_service.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
 
 abstract interface class ProxyRepository {
   Stream<Either<ProxyFailure, OutboundGroup?>> watchProxies();
   Stream<Either<ProxyFailure, OutboundGroupList>> watchActiveProxies();
-  TaskEither<ProxyFailure, IpInfo> getCurrentIpInfo(NativeCancelToken cancelToken, {String? customIpInfoUrl});
   TaskEither<ProxyFailure, Unit> selectProxy(String groupTag, String outboundTag);
   TaskEither<ProxyFailure, Unit> urlTest(String groupTag);
 
@@ -27,13 +20,16 @@ abstract interface class ProxyRepository {
   /// Asks the search of [tag] (WARP endpoint, Psiphon route), which found nothing in its time, to
   /// search on with no time limit.
   TaskEither<ProxyFailure, Unit> startDeepSearch(String tag);
+
+  /// Checks which services work through [tag], on request only; the report comes again as each
+  /// service answers.
+  Stream<ServiceCheckReport> checkServices(String tag);
 }
 
 class ProxyRepositoryImpl with ExceptionHandler, InfraLogger implements ProxyRepository {
-  ProxyRepositoryImpl({required this.singbox, required this.client});
+  ProxyRepositoryImpl({required this.singbox});
 
   final HiddifyCoreService singbox;
-  final NativeHttpClient client;
 
   @override
   Stream<Either<ProxyFailure, OutboundGroup?>> watchProxies() {
@@ -107,36 +103,6 @@ class ProxyRepositoryImpl with ExceptionHandler, InfraLogger implements ProxyRep
     );
   }
 
-  static Future<Map<String, dynamic>> _lookupIpInfoInIsolate(Map<String, dynamic> request) =>
-      Isolate.run(() => hiddifyRust.require(hiddifyRust.lookupIpInfo(request), 'lookupIpInfo'));
-
   @override
-  TaskEither<ProxyFailure, IpInfo> getCurrentIpInfo(NativeCancelToken cancelToken, {String? customIpInfoUrl}) {
-    return TaskEither.tryCatch(() async {
-      final taskId = hiddifyRust.require(hiddifyRust.createTask(), 'createTask');
-      if (cancelToken.isCancelled) {
-        hiddifyRust.cancelTask(taskId);
-      } else {
-        unawaited(cancelToken.whenCancel.then((_) => hiddifyRust.cancelTask(taskId)));
-      }
-      final request = <String, dynamic>{
-        if (customIpInfoUrl != null && customIpInfoUrl.trim().isNotEmpty) 'customUrl': customIpInfoUrl.trim(),
-        'userAgent': client.userAgent,
-        'proxyPort': client.port,
-        'proxySecret': client.secret,
-        'proxyOnly': true,
-        'timeoutMs': 15000,
-        'cancelTaskId': taskId,
-      };
-      try {
-        final outcome = await _lookupIpInfoInIsolate(request);
-        if (outcome['ok'] == true && outcome['info'] is Map<String, dynamic>) {
-          return IpInfo.fromRustMap(outcome['info'] as Map<String, dynamic>);
-        }
-        throw UnableToRetrieveIp(outcome['error'], StackTrace.current);
-      } finally {
-        hiddifyRust.removeTask(taskId);
-      }
-    }, ProxyUnexpectedFailure.new);
-  }
+  Stream<ServiceCheckReport> checkServices(String tag) => singbox.checkServices(tag);
 }

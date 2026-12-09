@@ -7,6 +7,7 @@ import 'package:hiddify/features/profile/data/profile_data_source.dart';
 import 'package:hiddify/features/profile/data/profile_parser.dart';
 import 'package:hiddify/features/profile/data/profile_path_resolver.dart';
 import 'package:hiddify/features/profile/data/profile_repository.dart';
+import 'package:hiddify/features/profile/data/subscription_identity.dart';
 import 'package:hiddify/features/settings/data/config_option_data_providers.dart';
 import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -21,6 +22,7 @@ Future<ProfileRepository> profileRepository(Ref ref) async {
     singbox: ref.watch(hiddifyCoreServiceProvider),
     configOptionRepository: ref.watch(configOptionRepositoryProvider),
     profileParser: ref.watch(profileParserProvider),
+    hwid: () => ref.read(SubscriptionPreferences.hwid),
   );
   await repo.init().getOrElse((l) => throw l).run();
   return repo;
@@ -38,5 +40,8 @@ ProfilePathResolver profilePathResolver(Ref ref) {
 
 @Riverpod(keepAlive: true)
 ProfileParser profileParser(Ref ref) {
-  return ProfileParser.native(httpClient: ref.watch(httpClientProvider));
+  return ProfileParser.native(
+    httpClient: ref.watch(httpClientProvider),
+    identity: () async => ref.read(subscriptionIdentityProvider),
+  );
 }

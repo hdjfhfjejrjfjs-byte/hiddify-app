@@ -32,11 +32,9 @@ import 'package:logging/logging.dart' as logging;
 import 'package:rxdart/rxdart.dart';
 
 class HiddifyCoreService with InfraLogger {
-  HiddifyCoreService(this.ref, {@visibleForTesting CoreInterface? coreOverride})
-    : core = coreOverride ?? getCoreInterface();
+  HiddifyCoreService(this.ref, {CoreInterface? core, @visibleForTesting CoreInterface? coreOverride})
+    : core = coreOverride ?? core ?? getCoreInterface();
   final Ref ref;
-
-  // CoreHiddifyCoreService() {}
   final CoreInterface core;
 
   CoreStatus currentState = const CoreStatus.stopped();
@@ -56,6 +54,16 @@ class HiddifyCoreService with InfraLogger {
   // Suppresses redundant managedClients restarts while start() runs startManaged() and
   // re-arms bg logs + coreRestartSignal itself right after.
   bool _startingManaged = false;
+
+  // The end of the last setup or close of the app's own core.
+  Future<void> _frontInOrder = Future.value();
+
+  /// Runs [action] once the setups and closes before it have ended.
+  Future<T> _inFrontOrder<T>(Future<T> Function() action) {
+    final result = _frontInOrder.then((_) => action());
+    _frontInOrder = result.then<void>((_) {}, onError: (_) {});
+    return result;
+  }
 
   Future<void> init() async {
     await setup()
@@ -103,7 +111,10 @@ class HiddifyCoreService with InfraLogger {
     () => hiddifyRust.require(hiddifyRust.fetchUrl(url: url, userAgent: userAgent, timeoutMs: timeoutMs), 'fetchUrl'),
   );
 
-  TaskEither<String, Unit> validateConfigByPath(String path, String tempPath, bool debug) {
+  /// Validates and normalizes the profile at [tempPath] into [path].
+  ///
+  /// [hwid] opens an encodify text locked for this device.
+  TaskEither<String, Unit> validateConfigByPath(String path, String tempPath, bool debug, {String hwid = ''}) {
     return TaskEither(() async {
       final sourcePath = tempPath.isNotEmpty ? tempPath : path;
       final rawContent = await File(sourcePath).readAsString();
@@ -111,24 +122,64 @@ class HiddifyCoreService with InfraLogger {
           ? await File(path).readAsString()
           : null;
 
-      final normalized = await _normalizeConfigInIsolate(rawContent, prevContent);
-      if (!normalized.ok) return left(normalized.error);
-
-      if (tempPath.isNotEmpty) {
-        await File(tempPath).writeAsString(normalized.content);
+      final trimmed = rawContent.trimLeft();
+      final maybeProtected = trimmed.startsWith('henc://') || trimmed.startsWith('hiddify-enc:');
+      if (!maybeProtected) {
+        final normalized = await _normalizeConfigInIsolate(rawContent, prevContent);
+        if (normalized.ok && tempPath.isNotEmpty) {
+          await File(tempPath).writeAsString(normalized.content);
+        }
       }
 
+      final request = ParseRequest(tempPath: tempPath, configPath: path, debug: false, hwid: hwid);
       try {
-        final response = await core.fgClient.parse(ParseRequest(tempPath: tempPath, configPath: path, debug: false));
-        if (response.responseCode != ResponseCode.OK) return left("${response.responseCode} ${response.message}");
+        final response = await core.fgClient.parse(request);
+        if (response.responseCode != ResponseCode.OK) return left(_parseFailure(response));
       } catch (e) {
-        await setup().run();
-        final response = await core.fgClient.parse(ParseRequest(tempPath: tempPath, configPath: path, debug: false));
-        if (response.responseCode != ResponseCode.OK) return left("${response.responseCode} ${response.message}");
+        // the core may not be set up (its setup failed at start): a failed setup is the error to
+        // show, its client was never made (hiddify-app#2707)
+        final setupResult = await setup().run();
+        if (setupResult.isLeft()) return left(setupResult.getLeft().toNullable()!);
+        final response = await core.fgClient.parse(request);
+        if (response.responseCode != ResponseCode.OK) return left(_parseFailure(response));
       }
       return right(unit);
     });
   }
+
+  /// Turns the encrypted profile at [path] into a plain one with its decryption [password]. The
+  /// response tells a wrong password by need_password.
+  Future<ParseResponse> unlockConfig(String path, String password) =>
+      core.fgClient.parse(ParseRequest(tempPath: path, configPath: path, unlock: true, password: password));
+
+  /// Decodes an encodify text of any method; [secrets] are tried in order on a locked one.
+  Future<EncodifyDecodeResponse> encodifyDecode(String text, List<String> secrets) =>
+      core.fgClient.encodifyDecode(EncodifyDecodeRequest(text: text, secrets: secrets));
+
+  /// Writes [content] as encodify text. [carrier] is the ordinary text the methods that hide data
+  /// inside a text (zwc, stealth) hide it in; empty for the one built in for [lang].
+  Future<EncodifyEncodeResponse> encodifyEncode(
+    String content, {
+    String method = '',
+    String lang = '',
+    String secret = '',
+    String carrier = '',
+  }) => core.fgClient.encodifyEncode(
+    EncodifyEncodeRequest(content: utf8.encode(content), method: method, lang: lang, secret: secret, carrier: carrier),
+  );
+
+  /// Encrypts [content] with the app public key, [mode] fields or full, with an optional
+  /// decryption [password].
+  Future<ConfigEncryptResponse> configEncrypt(String content, {required String mode, String password = ''}) =>
+      core.fgClient.configEncrypt(ConfigEncryptRequest(content: utf8.encode(content), mode: mode, password: password));
+
+  /// How [content] is protected, without revealing it; empty content gives the app public key.
+  Future<ConfigInspectResponse> configInspect(String content) =>
+      core.fgClient.configInspect(ConfigInspectRequest(content: utf8.encode(content)));
+
+  /// Why the core could not read a profile, in its words.
+  static String _parseFailure(ParseResponse response) =>
+      response.message.isEmpty ? '${response.responseCode}' : response.message;
 
   /// Downloads [url] via `libhiddify_rust` (`hiddify_net::fetch_url`) in a background Isolate,
   /// using Chrome-like TLS and bundled Mozilla + system roots. A status other than 2xx is a
@@ -137,6 +188,7 @@ class HiddifyCoreService with InfraLogger {
     String url, {
     required String userAgent,
     required Duration timeout,
+    Map<String, String> headers = const {},
     Future<void>? cancel,
   }) async {
     final rustFuture = _fetchUrlInIsolate(url, userAgent, timeout.inMilliseconds);
@@ -174,44 +226,46 @@ class HiddifyCoreService with InfraLogger {
   }
 
   TaskEither<String, Unit> setup() {
-    return TaskEither(() async {
-      // the status listener in place stops counting before its channel is replaced
-      _statusListener++;
-      try {
-        final directories = ref.read(appDirectoriesProvider).requireValue;
-        final debug = kDebugMode || ref.read(ConfigOptions.logLevel).isVerbose;
-        // 1 = GRPC_NORMAL (mTLS); 3 = GRPC_NORMAL_INSECURE
-        final setupResponse = await core.setup(directories, debug, 1);
+    return TaskEither(() => _inFrontOrder(_setup));
+  }
 
-        if (setupResponse.isNotEmpty) {
-          return left(setupResponse);
-        }
+  Future<Either<String, Unit>> _setup() async {
+    // the status listener in place stops counting before its channel is replaced
+    _statusListener++;
+    try {
+      final directories = ref.read(appDirectoriesProvider).requireValue;
+      final debug = kDebugMode || ref.read(ConfigOptions.logLevel).isVerbose;
+      // 1 = GRPC_NORMAL (mTLS); 3 = GRPC_NORMAL_INSECURE
+      final setupResponse = await core.setup(directories, debug, 1);
 
-        await startListeningLogs("fg", core.fgClient);
-        if (core.clientChanges != null && !subscriptions.containsKey('managedClients')) {
-          subscriptions['managedClients'] = core.clientChanges!.listen((_) async {
-            if (_startingManaged) return;
-            await startListeningLogs('bg', core.bgClient);
-            ref.read(coreRestartSignalProvider.notifier).restart();
-          });
-        }
-        // await startListeningStatus("fg", core.fgClient);
-        if (!core.isSingleChannel()) {
-          await startListeningLogs("bg", core.bgClient);
-        }
-        // Prefer managedStatus (already seeded from native VPN sync on mobile) over
-        // replaying a stale currentState; publishing Stopped here made the home
-        // connect button jump on resume from Recent Apps.
-        if (core.managedStatus == null) {
-          statusController.add(currentState);
-        }
-        await startListeningStatus("bg", core.bgClient);
-        // ref.read(coreRestartSignalProvider.notifier).restart();
-        return right(unit);
-      } catch (e) {
-        return left(e.toString());
+      if (setupResponse.isNotEmpty) {
+        return left(setupResponse);
       }
-    });
+
+      await startListeningLogs("fg", core.fgClient);
+      if (core.clientChanges != null && !subscriptions.containsKey('managedClients')) {
+        subscriptions['managedClients'] = core.clientChanges!.listen((_) async {
+          if (_startingManaged) return;
+          await startListeningLogs('bg', core.bgClient);
+          ref.read(coreRestartSignalProvider.notifier).restart();
+        });
+      }
+      // await startListeningStatus("fg", core.fgClient);
+      if (!core.isSingleChannel()) {
+        await startListeningLogs("bg", core.bgClient);
+      }
+      // Prefer managedStatus (already seeded from native VPN sync on mobile) over
+      // replaying a stale currentState; publishing Stopped here made the home
+      // connect button jump on resume from Recent Apps.
+      if (core.managedStatus == null) {
+        statusController.add(currentState);
+      }
+      await startListeningStatus("bg", core.bgClient);
+      // ref.read(coreRestartSignalProvider.notifier).restart();
+      return right(unit);
+    } catch (e) {
+      return left(e.toString());
+    }
   }
 
   TaskEither<String, Unit> changeOptions(SingboxConfigOption options) {
@@ -653,6 +707,14 @@ class HiddifyCoreService with InfraLogger {
     });
   }
 
+  /// Checks, through [tag] (a proxy, or a group: the proxy it uses now), whether services such as
+  /// ChatGPT, Netflix or Google Search work and where they place it. The whole report comes again
+  /// as each service answers, the last one done; cancelling the subscription stops the checks.
+  Stream<ServiceCheckReport> checkServices(String tag) {
+    loggy.debug("checking services");
+    return core.bgClient.checkServices(ServiceCheckRequest(tag: tag)).cancelOnUnsubscribe;
+  }
+
   /// Measures the upload ([download] false) or download speed of [tag], a proxy or each proxy of a
   /// group, moving [bytes] through each; the speeds come with the proxies (upload_speed,
   /// download_speed). No tag: the proxy the selection uses.
@@ -861,14 +923,17 @@ class HiddifyCoreService with InfraLogger {
       return;
     }
     await listenSingle<LogMessage>(listenKey, () {
-      return cc.logListener(LogRequest(level: coreLogLevel), options: grpcOptions).cancelOnUnsubscribe.map((event) {
-        // Handle incoming event
-        // One message becomes one record. The old code split on newlines
-        // first, but the engine already sends one line per message, so the
-        // split only allocated a list and multiplied the work per burst.
-        coreLogFor(event.type).log(getLogLevel(event.level), event.message);
-        return event;
-      });
+      // every line counts here, unlike the state streams: a paused listener gets up to 1000 back
+      return cc.logListener(LogRequest(level: coreLogLevel), options: grpcOptions).cancelOnUnsubscribeKeeping(1000).map(
+        (event) {
+          // Handle incoming event
+          // One message becomes one record. The old code split on newlines
+          // first, but the engine already sends one line per message, so the
+          // split only allocated a list and multiplied the work per burst.
+          coreLogFor(event.type).log(getLogLevel(event.level), event.message);
+          return event;
+        },
+      );
     });
   }
 
@@ -954,7 +1019,9 @@ class HiddifyCoreService with InfraLogger {
     };
   }
 
-  Future<void> closeFront() async {
+  Future<void> closeFront() => _inFrontOrder(_closeFront);
+
+  Future<void> _closeFront() async {
     if (!core.isInitialized()) {
       return;
     }
