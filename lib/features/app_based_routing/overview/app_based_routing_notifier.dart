@@ -25,6 +25,11 @@ class AppBasedRouting extends _$AppBasedRouting with AppLogger {
 
   @override
   Future<void> build() async {
+    ref.onDispose(() {
+      _includeSubscription?.cancel();
+      _excludeSubscription?.cancel();
+      _timer?.cancel();
+    });
     ref.listen(ConfigOptions.region, (_, _) => _onRegionChanged());
     _phonePkgs = InstalledApps.getInstalledApps(
       excludeSystemApps: false,
@@ -32,22 +37,25 @@ class AppBasedRouting extends _$AppBasedRouting with AppLogger {
       detectPlatformType: false,
     ).then((apps) => apps.map((e) => e.packageName).toSet());
     final phonePkgs = await _phonePkgs;
+    if (!ref.mounted) return;
     // apps installed since the list was applied
     await ref.read(appProxyDataSourceProvider).matchAutoPatterns(phonePkgs: phonePkgs);
+    if (!ref.mounted) return;
     _includeSubscription = ref
         .read(appProxyDataSourceProvider)
         .watchActivePackages(phonePkgs: phonePkgs, mode: AppProxyMode.include)
-        .listen((pkgs) => ref.read(Preferences.includeApps.notifier).update(pkgs));
+        .listen((pkgs) {
+          if (ref.mounted) ref.read(Preferences.includeApps.notifier).update(pkgs);
+        });
     _excludeSubscription = ref
         .read(appProxyDataSourceProvider)
         .watchActivePackages(phonePkgs: phonePkgs, mode: AppProxyMode.exclude)
-        .listen((pkgs) => ref.read(Preferences.excludeApps.notifier).update(pkgs));
+        .listen((pkgs) {
+          if (ref.mounted) ref.read(Preferences.excludeApps.notifier).update(pkgs);
+        });
 
-    _timer = Timer.periodic(const Duration(days: 1), (_) async => await _autoSelectionUpdate());
-    ref.onDispose(() {
-      _includeSubscription?.cancel();
-      _excludeSubscription?.cancel();
-      _timer?.cancel();
+    _timer = Timer.periodic(const Duration(days: 1), (_) async {
+      if (ref.mounted) await _autoSelectionUpdate();
     });
     await _autoSelectionUpdate();
   }

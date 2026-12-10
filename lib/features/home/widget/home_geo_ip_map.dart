@@ -1133,6 +1133,9 @@ class HomeGeoIpMap extends HookConsumerWidget {
                           detached: userDetached.value,
                           zoom: camZoom.value,
                           fitRouteTooltip: mapStrings.fitRoute,
+                          zoomInTooltip: mapStrings.zoomIn,
+                          zoomOutTooltip: mapStrings.zoomOut,
+                          recenterTooltip: mapStrings.recenter,
                           onFitRoute: isConnected && routeHops.length >= 2 ? fitEntireRoute : null,
                           onZoomIn: () => animateCameraTo(
                             camWorld.value,

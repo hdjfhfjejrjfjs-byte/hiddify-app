@@ -15,7 +15,6 @@ import 'package:hiddify/features/firewall/widget/firewall_options_page.dart';
 import 'package:hiddify/features/home/widget/home_page.dart';
 import 'package:hiddify/features/home_widget/home_widget_links.dart';
 import 'package:hiddify/features/intro/widget/intro_page.dart';
-import 'package:hiddify/features/kill_switch/widget/kill_switch_page.dart';
 import 'package:hiddify/features/leak_test/widget/leak_test_page.dart';
 import 'package:hiddify/features/log/overview/logs_page.dart';
 import 'package:hiddify/features/profile/details/profile_details_page.dart';
@@ -26,11 +25,13 @@ import 'package:hiddify/features/route_rules/notifier/rule_notifier.dart';
 import 'package:hiddify/features/route_rules/overview/generic_list_page.dart';
 import 'package:hiddify/features/route_rules/overview/package_names_page.dart';
 import 'package:hiddify/features/route_rules/overview/rule_page.dart';
+import 'package:hiddify/features/settings/overview/sections/auto_select_page.dart';
 import 'package:hiddify/features/settings/overview/sections/chain_options_page.dart';
 import 'package:hiddify/features/settings/overview/sections/dns_options_page.dart';
 import 'package:hiddify/features/settings/overview/sections/general_page.dart';
 import 'package:hiddify/features/settings/overview/sections/inbound_options_page.dart';
 import 'package:hiddify/features/settings/overview/sections/routing_options_page.dart';
+import 'package:hiddify/features/settings/overview/sections/subscription_page.dart';
 import 'package:hiddify/features/settings/overview/sections/tls_tricks_page.dart';
 import 'package:hiddify/features/settings/overview/settings_page.dart';
 import 'package:hiddify/utils/utils.dart';
@@ -135,6 +136,8 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
               : '/settings?section=routing';
         } else if (!isMobileBreakpoint && state.matchedLocation == '/settings/firewall-options') {
           return '/settings?section=firewall';
+        } else if (!isMobileBreakpoint && state.matchedLocation == '/settings/subscription') {
+          return '/settings?section=subscription';
         } else if (state.matchedLocation.contains('chain-options') &&
             (ref.watch(hasAnyProfileProvider).value == false)) {
           // Prevent showing chainOptions while hasAnyProfile == false
@@ -230,17 +233,12 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
                     ),
                   ),
                   routes: <GoRoute>[
+                    _buildAutoSelectRoute(),
                     if (!isMobileBreakpoint) ...[
                       _buildRuleRoute(),
                       _buildAppListRoute(),
                       _buildBlocklistRoute(),
                     ],
-                    GoRoute(
-                      name: 'killSwitchOptions',
-                      path: 'kill-switch',
-                      pageBuilder: (_, state) =>
-                          customTransition(TransitionType.slide, state.pageKey, const KillSwitchPage()),
-                    ),
                     if (isMobileBreakpoint) ...[
                       GoRoute(
                         name: 'general',
@@ -281,16 +279,16 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
                       ),
                       _buildBlocklistRoute(),
                       GoRoute(
-                        name: 'blocklist',
-                        path: 'blocklist',
-                        pageBuilder: (_, state) =>
-                            customTransition(TransitionType.slide, state.pageKey, const BlocklistPage()),
-                      ),
-                      GoRoute(
                         name: 'tlsTricks',
                         path: 'tls-tricks',
                         pageBuilder: (_, state) =>
                             customTransition(TransitionType.slide, state.pageKey, const TlsTricksPage()),
+                      ),
+                      GoRoute(
+                        name: 'subscription',
+                        path: 'subscription',
+                        pageBuilder: (_, state) =>
+                            customTransition(TransitionType.slide, state.pageKey, const SubscriptionPage()),
                       ),
                       GoRoute(
                         name: 'chainOptions',
@@ -405,5 +403,11 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
     name: 'blocklist',
     path: 'blocklist',
     pageBuilder: (_, state) => customTransition(TransitionType.slide, state.pageKey, const BlocklistPage()),
+  );
+
+  GoRoute _buildAutoSelectRoute() => GoRoute(
+    name: 'autoSelect',
+    path: 'auto-select',
+    pageBuilder: (_, state) => customTransition(TransitionType.slide, state.pageKey, const AutoSelectPage()),
   );
 }

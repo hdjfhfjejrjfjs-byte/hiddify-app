@@ -6,8 +6,20 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:hiddify/core/localization/translations.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+final Translations _fallbackJsonEditorTranslations = AppLocale.en.buildSync();
+
+Translations _jt(BuildContext context) {
+  try {
+    final active = ProviderScope.containerOf(context, listen: false).read(translationsProvider).value;
+    if (active != null) return active;
+  } catch (_) {}
+  return _fallbackJsonEditorTranslations;
+}
 
 const _space = 18.0;
 const _codeFont = 'monospace';
@@ -767,6 +779,8 @@ class _JsonEditorState extends State<JsonEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final t = _jt(context);
+    final te = t.pages.configEditor.treeEditor;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final headerBg = widget.themeColor ?? colors.surfaceContainerHigh;
@@ -796,11 +810,11 @@ class _JsonEditorState extends State<JsonEditor> {
                   padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
                   child: Row(
                     children: [
-                      Text('Config Editor:  ', style: theme.textTheme.labelLarge),
+                      Text(te.label, style: theme.textTheme.labelLarge),
                       if (!widget.hideEditorsMenuButton)
                         PopupMenuButton<Editors>(
                           initialValue: _editor,
-                          tooltip: 'Change editor',
+                          tooltip: te.changeEditor,
                           padding: EdgeInsets.zero,
                           onSelected: (value) {
                             if (value == Editors.text) {
@@ -820,21 +834,24 @@ class _JsonEditorState extends State<JsonEditor> {
                                 padding: const EdgeInsets.symmetric(horizontal: 12),
                                 enabled: widget.editors.contains(Editors.tree),
                                 value: Editors.tree,
-                                child: const Text("Tree"),
+                                child: Text(te.tree),
                               ),
                               PopupMenuItem<Editors>(
                                 height: _popupMenuHeight,
                                 padding: const EdgeInsets.symmetric(horizontal: 12),
                                 enabled: widget.editors.contains(Editors.text),
                                 value: Editors.text,
-                                child: const Text("Text"),
+                                child: Text(te.text),
                               ),
                             ];
                           },
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(_editor.name, style: theme.textTheme.titleSmall),
+                              Text(
+                                _editor == Editors.tree ? te.tree : te.text,
+                                style: theme.textTheme.titleSmall,
+                              ),
                               const Icon(Icons.arrow_drop_down_rounded, size: 20),
                             ],
                           ),
@@ -845,11 +862,14 @@ class _JsonEditorState extends State<JsonEditor> {
                           onTap: () {
                             _controller.text = _stringifyData(_data, 0, true);
                           },
-                          child: const Tooltip(message: 'Format', child: Icon(Icons.format_align_left_rounded, size: 20)),
+                          child: Tooltip(
+                            message: te.format,
+                            child: const Icon(Icons.format_align_left_rounded, size: 20),
+                          ),
                         ),
                       ] else ...[
                         if (_results != null) ...[
-                          Text("$_results results", style: theme.textTheme.labelSmall),
+                          Text(te.results(n: _results!), style: theme.textTheme.labelSmall),
                           const SizedBox(width: 6),
                         ],
                         _SearchField(onSearch, onSearchAction),
@@ -860,7 +880,10 @@ class _JsonEditorState extends State<JsonEditor> {
                             expandAllObjects(_data, ["config"]);
                             setState(() {});
                           },
-                          child: const Tooltip(message: 'Expand All', child: Icon(Icons.unfold_more_rounded, size: 20)),
+                          child: Tooltip(
+                            message: te.expandAll,
+                            child: const Icon(Icons.unfold_more_rounded, size: 20),
+                          ),
                         ),
                         const SizedBox(width: 12),
                         InkWell(
@@ -868,13 +891,19 @@ class _JsonEditorState extends State<JsonEditor> {
                             _expandedObjects.clear();
                             setState(() {});
                           },
-                          child: const Tooltip(message: 'Collapse All', child: Icon(Icons.unfold_less_rounded, size: 20)),
+                          child: Tooltip(
+                            message: te.collapseAll,
+                            child: const Icon(Icons.unfold_less_rounded, size: 20),
+                          ),
                         ),
                       ],
                       const SizedBox(width: 12),
                       InkWell(
                         onTap: copyData,
-                        child: const Tooltip(message: 'Copy', child: Icon(Icons.copy_rounded, size: 20)),
+                        child: Tooltip(
+                          message: te.copy,
+                          child: const Icon(Icons.copy_rounded, size: 20),
+                        ),
                       ),
                       if (widget.actions.isNotEmpty) const SizedBox(width: 12),
                       ...widget.actions,
@@ -1372,7 +1401,11 @@ class _ReplaceTextWithFieldState extends State<_ReplaceTextWithField> {
           Transform.scale(
             scale: 0.75,
             child: DropdownButton<String>(
-              hint: Text('Select ${widget.keyPath.replaceAll("config.outbounds", "")}'),
+              hint: Text(
+                _jt(context).pages.configEditor.treeEditor.selectField(
+                  field: widget.keyPath.replaceAll("config.outbounds", ""),
+                ),
+              ),
               value: _text,
               icon: const Icon(Icons.arrow_downward),
               iconSize: 24,
@@ -1463,33 +1496,35 @@ class _Options<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = _jt(context);
+    final te = t.pages.configEditor.treeEditor;
     return PopupMenuButton<_OptionItems>(
-      tooltip: 'Add new object',
+      tooltip: te.addNewObject,
       padding: EdgeInsets.zero,
       onSelected: onSelected,
       itemBuilder: (context) {
         return <PopupMenuEntry<_OptionItems>>[
           if (keyPath != "config" && T == Map)
-            const _PopupMenuWidget(
+            _PopupMenuWidget(
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(width: 5),
-                  Icon(Icons.add),
-                  SizedBox(width: 10),
-                  Text("Insert", style: TextStyle(fontSize: 14)),
+                  const SizedBox(width: 5),
+                  const Icon(Icons.add),
+                  const SizedBox(width: 10),
+                  Text(te.insert, style: const TextStyle(fontSize: 14)),
                 ],
               ),
             ),
           if (keyPath != "config" && T == List)
-            const _PopupMenuWidget(
+            _PopupMenuWidget(
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(width: 5),
-                  Icon(Icons.add),
-                  SizedBox(width: 10),
-                  Text("Append", style: TextStyle(fontSize: 14)),
+                  const SizedBox(width: 5),
+                  const Icon(Icons.add),
+                  const SizedBox(width: 10),
+                  Text(te.append, style: const TextStyle(fontSize: 14)),
                 ],
               ),
             ),
@@ -1535,68 +1570,68 @@ class _Options<T> extends StatelessWidget {
             ],
             if (keyPath != "config" &&
                 !(T == List && (keyPath == "config.outbounds" || keyPath == "config.endpoints"))) ...[
-              const PopupMenuItem<_OptionItems>(
+              PopupMenuItem<_OptionItems>(
                 height: _popupMenuHeight,
-                padding: EdgeInsets.only(left: _popupMenuItemPadding),
+                padding: const EdgeInsets.only(left: _popupMenuItemPadding),
                 value: "string",
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.abc),
-                    SizedBox(width: 10),
-                    Text("String", style: TextStyle(fontSize: 14)),
+                    const Icon(Icons.abc),
+                    const SizedBox(width: 10),
+                    Text(te.typeString, style: const TextStyle(fontSize: 14)),
                   ],
                 ),
               ),
-              const PopupMenuItem<_OptionItems>(
+              PopupMenuItem<_OptionItems>(
                 height: _popupMenuHeight,
-                padding: EdgeInsets.only(left: _popupMenuItemPadding),
+                padding: const EdgeInsets.only(left: _popupMenuItemPadding),
                 value: "num",
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.onetwothree),
-                    SizedBox(width: 10),
-                    Text("Number", style: TextStyle(fontSize: 14)),
+                    const Icon(Icons.onetwothree),
+                    const SizedBox(width: 10),
+                    Text(te.typeNumber, style: const TextStyle(fontSize: 14)),
                   ],
                 ),
               ),
-              const PopupMenuItem<_OptionItems>(
+              PopupMenuItem<_OptionItems>(
                 height: _popupMenuHeight,
-                padding: EdgeInsets.only(left: _popupMenuItemPadding),
+                padding: const EdgeInsets.only(left: _popupMenuItemPadding),
                 value: "bool",
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.check_rounded),
-                    SizedBox(width: 10),
-                    Text("Boolean", style: TextStyle(fontSize: 14)),
+                    const Icon(Icons.check_rounded),
+                    const SizedBox(width: 10),
+                    Text(te.typeBoolean, style: const TextStyle(fontSize: 14)),
                   ],
                 ),
               ),
-              const PopupMenuItem<_OptionItems>(
+              PopupMenuItem<_OptionItems>(
                 height: _popupMenuHeight,
-                padding: EdgeInsets.only(left: _popupMenuItemPadding),
+                padding: const EdgeInsets.only(left: _popupMenuItemPadding),
                 value: "map",
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.data_object),
-                    SizedBox(width: 10),
-                    Text("object", style: TextStyle(fontSize: 14)),
+                    const Icon(Icons.data_object),
+                    const SizedBox(width: 10),
+                    Text(te.typeObject, style: const TextStyle(fontSize: 14)),
                   ],
                 ),
               ),
-              const PopupMenuItem<_OptionItems>(
+              PopupMenuItem<_OptionItems>(
                 height: _popupMenuHeight,
-                padding: EdgeInsets.only(left: _popupMenuItemPadding),
+                padding: const EdgeInsets.only(left: _popupMenuItemPadding),
                 value: "list",
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.data_array),
-                    SizedBox(width: 10),
-                    Text("List", style: TextStyle(fontSize: 14)),
+                    const Icon(Icons.data_array),
+                    const SizedBox(width: 10),
+                    Text(te.typeList, style: const TextStyle(fontSize: 14)),
                   ],
                 ),
               ),
@@ -1604,16 +1639,16 @@ class _Options<T> extends StatelessWidget {
           ],
           const PopupMenuDivider(height: 1),
           if (keyPath != "config" && !(T == List && (keyPath == "config.outbounds" || keyPath == "config.endpoints")))
-            const PopupMenuItem<_OptionItems>(
+            PopupMenuItem<_OptionItems>(
               height: _popupMenuHeight,
-              padding: EdgeInsets.only(left: 5),
+              padding: const EdgeInsets.only(left: 5),
               value: "delete",
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.delete),
-                  SizedBox(width: 10),
-                  Text("Delete", style: TextStyle(fontSize: 14)),
+                  const Icon(Icons.delete),
+                  const SizedBox(width: 10),
+                  Text(t.common.delete, style: const TextStyle(fontSize: 14)),
                 ],
               ),
             ),
@@ -1654,6 +1689,7 @@ class _SearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final te = _jt(context).pages.configEditor.treeEditor;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return DecoratedBox(
@@ -1676,7 +1712,7 @@ class _SearchField extends StatelessWidget {
             style: theme.textTheme.bodySmall?.copyWith(fontFamily: _codeFont, color: colors.onSurface),
             cursorHeight: 12,
             decoration: InputDecoration(
-              hintText: "Search",
+              hintText: te.search,
               hintStyle: theme.textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
               constraints: const BoxConstraints(maxWidth: 110),
               border: InputBorder.none,
@@ -1691,7 +1727,7 @@ class _SearchField extends StatelessWidget {
               onAction(_SearchActions.next);
             },
             child: Tooltip(
-              message: 'Next',
+              message: te.next,
               child: Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: colors.onSurfaceVariant),
             ),
           ),
@@ -1701,7 +1737,7 @@ class _SearchField extends StatelessWidget {
               onAction(_SearchActions.prev);
             },
             child: Tooltip(
-              message: 'Previous',
+              message: te.previous,
               child: Icon(Icons.keyboard_arrow_up_rounded, size: 20, color: colors.onSurfaceVariant),
             ),
           ),

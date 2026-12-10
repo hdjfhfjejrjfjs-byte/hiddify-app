@@ -402,7 +402,14 @@ pub fn core_process_start(req: &CoreProcessStartRequest) -> CoreProcessStartOutc
             }
         }
         HandshakeState::CoreError(msg) => {
-            force_kill_pid(pid);
+            let already_exited = inner
+                .exit_code
+                .lock()
+                .map(|ec| ec.0.is_some())
+                .unwrap_or(false);
+            if !already_exited {
+                force_kill_pid(pid);
+            }
             CoreProcessStartOutcome {
                 status: "core_error".to_string(),
                 handle: 0,

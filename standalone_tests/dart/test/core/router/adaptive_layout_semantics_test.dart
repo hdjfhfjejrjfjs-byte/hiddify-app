@@ -72,6 +72,7 @@ void main() {
     addTearDown(router.dispose);
 
     final container = ProviderContainer(
+      retry: (_, _) => null,
       overrides: [
         translationsProvider.overrideWith((ref) => AppLocale.en.build()),
         serviceRunningProvider.overrideWith((_) => false),
@@ -236,7 +237,7 @@ void main() {
 
   testWidgets('promotes Proxies to a first-level destination on desktop and mobile', (tester) async {
     final handle = tester.ensureSemantics();
-    await pumpShell(
+    final desktopContainer = await pumpShell(
       tester,
       size: const Size(1000, 800),
       mobile: false,
@@ -250,6 +251,9 @@ void main() {
     await tester.tap(find.descendant(of: find.byType(NavigationRail), matching: find.text('Proxies')));
     await tester.pumpAndSettle();
     expect(find.text('page /proxies'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    desktopContainer.dispose();
 
     await pumpShell(
       tester,

@@ -53,6 +53,7 @@ class ProxyEditorPage extends HookConsumerWidget {
     final draft = useMemoized(() => deepCopy(item)! as Map<String, dynamic>);
     final dirty = useState(isNew);
     final jsonView = useState(false);
+    final jsonValid = useState(true);
     // bumped when the JSON view replaced the item, so the form's fields start again from its values
     final generation = useState(0);
     // the fields change the draft in place; this rebuilds the page around them
@@ -64,8 +65,11 @@ class ProxyEditorPage extends HookConsumerWidget {
 
     final docs = data.value?.docs ?? FieldDocs.empty;
     final type = draft['type'] as String? ?? '';
+    final draftTag = draft['tag'] as String?;
+    final tagTaken = draftTag != null && draftTag.isNotEmpty && otherTags.contains(draftTag);
+    final canSubmit = !tagTaken && (!jsonView.value || jsonValid.value);
     final info = docs.protocol(type);
-    final title = isNew ? s.newItem(protocol: info.displayName) : (draft['tag'] as String? ?? s.editItem);
+    final title = isNew ? s.newItem(protocol: info.displayName) : (draftTag ?? s.editItem);
 
     Future<void> close() async {
       if (!dirty.value || await _confirmDiscard(context, t)) {
@@ -103,14 +107,17 @@ class ProxyEditorPage extends HookConsumerWidget {
               tooltip: jsonView.value ? s.formView : s.jsonView,
               isSelected: jsonView.value,
               icon: const Icon(Icons.data_object_rounded),
-              onPressed: () {
-                if (jsonView.value) generation.value++;
-                jsonView.value = !jsonView.value;
-              },
+              onPressed: jsonView.value && !jsonValid.value
+                  ? null
+                  : () {
+                      if (jsonView.value) generation.value++;
+                      jsonValid.value = true;
+                      jsonView.value = !jsonView.value;
+                    },
             ),
             const Gap(4),
             FilledButton(
-              onPressed: () => Navigator.of(context).pop(draft),
+              onPressed: canSubmit ? () => Navigator.of(context).pop(draft) : null,
               child: Text(isNew ? t.common.add : t.common.done),
             ),
             const Gap(12),
@@ -125,6 +132,8 @@ class ProxyEditorPage extends HookConsumerWidget {
                   ? _ItemJson(
                       item: draft,
                       onChanged: changed,
+                      onValidityChanged: (valid) => jsonValid.value = valid,
+                      otherTags: otherTags,
                       t: t,
                       note: jsonView.value ? null : s.unknownProtocol(type: type),
                     )
@@ -435,10 +444,19 @@ class _Badge extends StatelessWidget {
 
 /// The item as JSON text; a valid object replaces the item.
 class _ItemJson extends HookWidget {
-  const _ItemJson({required this.item, required this.onChanged, required this.t, this.note});
+  const _ItemJson({
+    required this.item,
+    required this.onChanged,
+    required this.onValidityChanged,
+    required this.otherTags,
+    required this.t,
+    this.note,
+  });
 
   final Map<String, dynamic> item;
   final VoidCallback onChanged;
+  final ValueChanged<bool> onValidityChanged;
+  final List<String> otherTags;
   final Translations t;
   final String? note;
 
@@ -473,15 +491,24 @@ class _ItemJson extends HookWidget {
                   final parsed = jsonDecode(text);
                   if (parsed is! Map<String, dynamic>) {
                     error.value = t.pages.configEditor.notAnObject;
+                    onValidityChanged(false);
+                    return;
+                  }
+                  final tag = parsed['tag'] as String?;
+                  if (tag != null && tag.isNotEmpty && otherTags.contains(tag)) {
+                    error.value = t.pages.configEditor.tagTaken;
+                    onValidityChanged(false);
                     return;
                   }
                   error.value = null;
                   item
                     ..clear()
                     ..addAll(parsed);
+                  onValidityChanged(true);
                   onChanged();
                 } on FormatException catch (e) {
                   error.value = t.pages.configEditor.invalidJson(error: e.message);
+                  onValidityChanged(false);
                 }
               },
             ),

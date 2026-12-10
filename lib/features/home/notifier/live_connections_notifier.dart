@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:hiddify/core/preferences/general_preferences.dart';
@@ -82,6 +83,9 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
   @override
   LiveConnectionsSnapshot build() {
     _geoResolver = ref.watch(destinationGeoResolverProvider);
+    final cache = ref.watch(blocklistCacheServiceProvider);
+    _geoResolver.hydrateFromDisk(cache.exportWarmGeoPrefixes());
+    _geoResolver.onResolvedCacheEntry ??= cache.recordGeoPrefix;
 
     void onAppSeenChanged() {
       if (!ref.mounted || !_hasListeners) return;
@@ -496,16 +500,20 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
         appSeen.value &&
         !_isDesktopUnfocused) {
       final allowRemote = ref.read(Preferences.autoCheckIp);
-      if (allowRemote) {
+      final mode = ref.read(ConfigOptions.serviceMode);
+      final isTun = mode == ServiceMode.tun || mode == ServiceMode.router;
+      final enableMixed = ref.read(ConfigOptions.enableMixedPort);
+      final localProxyOpen = isTun
+          ? (enableMixed && ref.read(ConfigOptions.localProxyInVpn) && mixedPort > 0)
+          : (enableMixed && mixedPort > 0);
+      final canRouteThroughTunnel = Platform.isAndroid ? localProxyOpen : (isTun || localProxyOpen);
+      if (allowRemote && canRouteThroughTunnel) {
         _geoResolver.resume();
-        final mode = ref.read(ConfigOptions.serviceMode);
-        final isTun = mode == ServiceMode.tun || mode == ServiceMode.router;
-        final enableMixed = ref.read(ConfigOptions.enableMixedPort);
         final localProxyAuth = ref.read(ConfigOptions.localProxyAuth);
         final proxyPassword = ref.read(ConfigOptions.lanSharingPassword);
         final factory = ref.read(destinationGeoLookupFactoryProvider);
         final geoFetcher = factory(
-          useSystemProxy: !isTun && enableMixed,
+          useSystemProxy: Platform.isAndroid ? localProxyOpen : (!isTun && localProxyOpen),
           mixedPort: mixedPort,
           localProxyAuth: localProxyAuth,
           proxyPassword: proxyPassword,

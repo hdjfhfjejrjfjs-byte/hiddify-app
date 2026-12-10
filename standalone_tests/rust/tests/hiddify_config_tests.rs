@@ -190,7 +190,7 @@ proxies:
         assert_eq!(ep["tag"], "wg-node");
         assert_eq!(ep["awg"]["jc"], 4);
         assert_eq!(ep["peers"][0]["persistent_keepalive_interval"], 25);
-        assert_eq!(ep["peers"][0]["allowed_ips"], "0.0.0.0/0");
+        assert_eq!(ep["peers"][0]["allowed_ips"], serde_json::json!(["0.0.0.0/0"]));
     }
 
     #[test]
@@ -227,6 +227,33 @@ proxies:
         assert_eq!(o["tag"], "xray-node § 0");
         assert_eq!(o["server"], "example.com");
         assert_eq!(o["transport"]["type"], "ws");
+    }
+
+    #[test]
+    fn preserves_field_encrypted_header_and_supports_new_singbox_protocols() {
+        let encrypted_cfg = r#"{
+            "_hiddify_enc_header": {"v": 1, "alg": "x25519"},
+            "outbounds": [
+                {"type": "shadowquic", "tag": "SQ-1", "server": "203.0.113.10", "server_port": 443},
+                {"type": "gooserelay", "tag": "GR-1", "tunnel_key": "0011"},
+                {"type": "balancer", "tag": "balance", "outbounds": ["SQ-1", "GR-1"]}
+            ]
+        }"#;
+        let out = parse_config_offline(&ParseOfflineRequest {
+            content: encrypted_cfg.to_string(),
+            full_config: false,
+            use_xray_when_possible: false,
+        })
+        .expect("should parse encrypted + new protocol singbox config");
+        assert_eq!(out["_hiddify_enc_header"]["v"], 1);
+        assert_eq!(out["outbounds"].as_array().unwrap().len(), 3);
+
+        let serialized = serde_json::to_string(&out).unwrap();
+        assert_eq!(hiddify_config::count_proxies(&serialized), 2);
+        let editable = hiddify_config::editable_config(&serialized);
+        assert!(editable.is_json);
+        let ed_val: Value = serde_json::from_str(&editable.text).unwrap();
+        assert_eq!(ed_val["outbounds"].as_array().unwrap().len(), 2);
     }
 }
 

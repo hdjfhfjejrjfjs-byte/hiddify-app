@@ -7,6 +7,15 @@ import 'package:flutter/foundation.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+export 'package:hiddify/features/blocklist/data/clash_blocklist_client.dart'
+    show
+        ClashBlockedEventsClearer,
+        ClashBlocklistFetcher,
+        ClashBlocklistPusher,
+        clashBlockedEventsClearerProvider,
+        clashBlocklistFetcherProvider,
+        clashBlocklistPusherProvider;
+
 /// Threshold (bytes) above which Clash `/connections` JSON decoding + model parsing is offloaded
 /// to a background worker isolate via [Isolate.run] so large payloads never drop UI frames.
 const int kClashJsonIsolateThresholdBytes = 65536;
@@ -55,22 +64,6 @@ typedef ClashConnectionCloser = Future<bool> Function({
   required int port,
   required String secret,
   required String connectionId,
-});
-
-typedef ClashBlocklistFetcher = Future<Map<String, dynamic>?> Function({
-  required int port,
-  required String secret,
-});
-
-typedef ClashBlocklistPusher = Future<Map<String, dynamic>?> Function({
-  required int port,
-  required String secret,
-  required Map<String, dynamic> payload,
-});
-
-typedef ClashBlockedEventsClearer = Future<bool> Function({
-  required int port,
-  required String secret,
 });
 
 /// Lightweight loopback HTTP client for `GET http://127.0.0.1:<port>/connections`.
@@ -303,36 +296,4 @@ final clashConnectionCloserProvider = Provider.autoDispose<ClashConnectionCloser
   final client = ref.watch(clashConnectionsClientProvider);
   return ({required int port, required String secret, required String connectionId}) =>
       client.closeConnection(port: port, secret: secret, connectionId: connectionId);
-});
-
-final clashBlocklistFetcherProvider = Provider.autoDispose<ClashBlocklistFetcher>((ref) {
-  if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) {
-    return ({required int port, required String secret}) async => null;
-  }
-  final client = ref.watch(clashConnectionsClientProvider);
-  return ({required int port, required String secret}) =>
-      client.fetchBlocklist(port: port, secret: secret);
-});
-
-final clashBlocklistPusherProvider = Provider.autoDispose<ClashBlocklistPusher>((ref) {
-  if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) {
-    return ({required int port, required String secret, required Map<String, dynamic> payload}) async =>
-        <String, dynamic>{
-          'rejectMode': payload['reject_mode'] ?? 'default',
-          'totalHits': 0,
-          'entries': const <dynamic>[],
-        };
-  }
-  final client = ref.watch(clashConnectionsClientProvider);
-  return ({required int port, required String secret, required Map<String, dynamic> payload}) =>
-      client.pushBlocklist(port: port, secret: secret, payload: payload);
-});
-
-final clashBlockedEventsClearerProvider = Provider.autoDispose<ClashBlockedEventsClearer>((ref) {
-  if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) {
-    return ({required int port, required String secret}) async => true;
-  }
-  final client = ref.watch(clashConnectionsClientProvider);
-  return ({required int port, required String secret}) =>
-      client.clearBlockedEvents(port: port, secret: secret);
 });

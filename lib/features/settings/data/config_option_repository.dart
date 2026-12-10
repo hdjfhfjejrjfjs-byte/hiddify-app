@@ -14,6 +14,7 @@ import 'package:hiddify/core/utils/json_converters.dart';
 import 'package:hiddify/core/utils/preferences_utils.dart';
 import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
 import 'package:hiddify/features/crash_report/notifier/trace_session_notifier.dart';
+import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/log/model/log_level.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/settings/model/config_option_failure.dart';
@@ -173,30 +174,11 @@ abstract class ConfigOptions {
   /// machine where another VPN's routes have to win (hiddify-app #2489).
   static final autoRedirect = PreferencesNotifier.create<bool, bool>("auto-redirect", true);
 
-  /// Kill switch and no leak: VPN mode with strict routes and no region bypass, whatever the
-  /// other settings and the profile say, and the home button stops the connection only when held
-  /// (see [ConfigOptionRepository.withKillSwitch]). Not in [preferences]: an imported settings file
-  /// never turns it on or off.
+  /// Android native blocking VPN (`bg/KillSwitch.kt`) & tile/widget hold-to-stop mirror keys.
+  /// Controlled exclusively through [FirewallPreferences].
   static final killSwitch = PreferencesNotifier.create<bool, bool>("kill-switch", false);
-
-  /// While the kill switch blocks the traffic (the core starting, or down without the user
-  /// stopping it), the local network still gets through: printers, a NAS, the router.
   static final killSwitchAllowLan = PreferencesNotifier.create<bool, bool>("kill-switch-allow-lan", true);
-
-  /// Desktop: the privileged core keeps a system firewall rule (WFP, pf, nftables) that blocks
-  /// everything outside the tunnel while the kill switch is on, so a core that crashes or is still
-  /// starting lets nothing out either.
-  static final killSwitchFirewall = PreferencesNotifier.create<bool, bool>("kill-switch-firewall", true);
-
-  /// Only holding the home button stops the VPN; a tap there, the tray, the notification, the tile
-  /// and the widget do not.
   static final killSwitchHold = PreferencesNotifier.create<bool, bool>("kill-switch-hold", true);
-
-  /// The kill switch has a row in the quick settings also while off; while on it always has one.
-  static final killSwitchInQuickSettings = PreferencesNotifier.create<bool, bool>("kill-switch-quick", false);
-
-  /// The kill switch is on and only a hold stops the VPN.
-  static final killSwitchHoldToStop = Provider<bool>((ref) => ref.watch(killSwitch) && ref.watch(killSwitchHold));
 
   static final connectionTestUrl = PreferencesNotifier.create<String, String>(
     "connection-test-url",
@@ -325,14 +307,16 @@ abstract class ConfigOptions {
   static final chainStatus = PreferencesNotifier.create<ChainStatus, String>(
     "chain-status",
     ChainStatus.off,
-    mapFrom: ChainStatus.values.byName,
+    mapFrom: (value) =>
+        ChainStatus.values.firstWhere((e) => e.name == value || e.key == value, orElse: () => ChainStatus.off),
     mapTo: (value) => value.name,
   );
 
   static final extraSecurityPsiphonRegion = PreferencesNotifier.create<PsiphonRegion, String>(
     "extra-security-psiphon-region",
     PsiphonRegion.auto,
-    mapFrom: PsiphonRegion.values.byName,
+    mapFrom: (value) =>
+        PsiphonRegion.values.firstWhere((e) => e.name == value || e.key == value, orElse: () => PsiphonRegion.auto),
     mapTo: (value) => value.name,
   );
 
@@ -344,7 +328,8 @@ abstract class ConfigOptions {
   static final unblockerPsiphonRegion = PreferencesNotifier.create<PsiphonRegion, String>(
     "unblocker-psiphon-region",
     PsiphonRegion.auto,
-    mapFrom: PsiphonRegion.values.byName,
+    mapFrom: (value) =>
+        PsiphonRegion.values.firstWhere((e) => e.name == value || e.key == value, orElse: () => PsiphonRegion.auto),
     mapTo: (value) => value.name,
   );
 
@@ -391,7 +376,8 @@ abstract class ConfigOptions {
   static final extraSecurityWarpTunnel = PreferencesNotifier.create<WarpTunnel, String>(
     "extra-security-warp-tunnel",
     WarpTunnel.auto,
-    mapFrom: (value) => WarpTunnel.values.asNameMap()[value] ?? WarpTunnel.auto,
+    mapFrom: (value) =>
+        WarpTunnel.values.firstWhere((e) => e.name == value || e.key == value, orElse: () => WarpTunnel.auto),
     mapTo: (value) => value.name,
   );
 
@@ -402,7 +388,8 @@ abstract class ConfigOptions {
   static final unblockerWarpTunnel = PreferencesNotifier.create<WarpTunnel, String>(
     "unblocker-warp-tunnel",
     WarpTunnel.auto,
-    mapFrom: (value) => WarpTunnel.values.asNameMap()[value] ?? WarpTunnel.auto,
+    mapFrom: (value) =>
+        WarpTunnel.values.firstWhere((e) => e.name == value || e.key == value, orElse: () => WarpTunnel.auto),
     mapTo: (value) => value.name,
   );
 
@@ -541,7 +528,9 @@ abstract class ConfigOptions {
     "lan-sharing-port": lanSharingPort,
     "local-proxy-auth": localProxyAuth,
     "local-proxy-in-vpn": localProxyInVpn,
+    "enable-fake-dns": enableFakeDns,
     "independent-dns-cache": independentDnsCache,
+    "chain-status": chainStatus,
 
     // tls-tricks
     "tls-tricks.enable-fragment": enableTlsFragment,
@@ -550,6 +539,7 @@ abstract class ConfigOptions {
     "tls-tricks.mixed-sni-case": enableTlsMixedSniCase,
 
     // EXTRA-SECURITY
+    "extra-security.mode": extraSecurityMode,
     // warp
     "extra-security.warp.license-key": extraSecurityWarpLicenseKey,
     "extra-security.warp.tunnel": extraSecurityWarpTunnel,
@@ -561,6 +551,7 @@ abstract class ConfigOptions {
     "extra-security.profile.id": extraSecurityProfileId,
 
     // UNBLOCKER
+    "unblocker.mode": unblockerMode,
     // warp
     "unblocker.warp.license-key": unblockerWarpLicenseKey,
     "unblocker.warp.tunnel": unblockerWarpTunnel,
@@ -583,49 +574,8 @@ abstract class ConfigOptions {
   };
 
   static final singboxConfigOptions = Provider<SingboxConfigOption>((ref) {
-    // final region = ref.watch(Preferences.region);
-    // final rules = <SingboxRule>[];
-    // final rules = switch (region) {
-    //   Region.ir => [
-    //       const SingboxRule(
-    //         domains: "domain:.ir,geosite:ir",
-    //         ip: "geoip:ir",
-    //         outbound: RuleOutbound.bypass,
-    //       ),
-    //     ],
-    //   Region.cn => [
-    //       const SingboxRule(
-    //         domains: "domain:.cn,geosite:cn",
-    //         ip: "geoip:cn",
-    //         outbound: RuleOutbound.bypass,
-    //       ),
-    //     ],
-    //   Region.ru => [
-    //       const SingboxRule(
-    //         domains: "domain:.ru",
-    //         ip: "geoip:ru",
-    //         outbound: RuleOutbound.bypass,
-    //       ),
-    //     ],
-    //   Region.af => [
-    //       const SingboxRule(
-    //         domains: "domain:.af,geosite:af",
-    //         ip: "geoip:af",
-    //         outbound: RuleOutbound.bypass,
-    //       ),
-    //     ],
-    //   Region.id => [
-    //       const SingboxRule(
-    //         domains: "domain:.id,geosite:id",
-    //         ip: "geoip:id",
-    //         outbound: RuleOutbound.bypass,
-    //       ),
-    //     ],
-    //   _ => <SingboxRule>[],
-    // };
-
     final options = _singboxConfigOptions(ref);
-    return ref.watch(killSwitch)
+    return ref.watch(FirewallPreferences.isEnabled)
         ? SingboxConfigOption.fromJson(ConfigOptionRepository.withKillSwitch(options.toJson()))
         : options;
   });
@@ -675,10 +625,9 @@ abstract class ConfigOptions {
       webSecret: ref.watch(clashApiSecret),
       enableTun: mode == ServiceMode.tun || mode == ServiceMode.router,
       routerMode: mode == ServiceMode.router,
-      killSwitch: ref.watch(killSwitch),
-      killSwitchAllowLan: ref.watch(killSwitchAllowLan),
-      killSwitchFirewall: ref.watch(killSwitchFirewall),
-      // enableTunService: mode == false, //ServiceMode.tunService,
+      killSwitch: ref.watch(FirewallPreferences.isEnabled),
+      killSwitchAllowLan: ref.watch(FirewallPreferences.allowLan),
+      killSwitchFirewall: false,
       setSystemProxy: mode == ServiceMode.systemProxy,
       // bypassLan: ref.watch(bypassLan),
       allowConnectionFromLan: ref.watch(allowConnectionFromLan),

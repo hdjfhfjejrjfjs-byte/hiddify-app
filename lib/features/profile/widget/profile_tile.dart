@@ -12,7 +12,6 @@ import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/core/model/trusted_links.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
-import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/widget/adaptive_icon.dart';
 import 'package:hiddify/core/widget/adaptive_menu.dart';
@@ -420,22 +419,14 @@ class ProfileActionsMenu extends HookConsumerWidget {
           );
         },
       ),
-      AdaptiveMenuItem(
-        leadingIcon: const Icon(Icons.edit_rounded),
-        title: t.common.edit,
-        onTap: () {
-          if (Navigator.of(context).canPop() && (ModalRoute.of(context)?.isCurrent ?? true)) {
-            Navigator.of(context).pop();
-          }
-          context.goNamed('profileDetails', pathParameters: {'id': profile.id});
-        },
-      ),
       if (lock.canEdit)
         AdaptiveMenuItem(
           leadingIcon: const Icon(Icons.edit_rounded),
           title: t.common.edit,
           onTap: () {
-            if (Breakpoint(context).isMobile()) context.pop();
+            if (ModalRoute.of(context) is PopupRoute && Navigator.of(context).canPop()) {
+              Navigator.of(context).pop();
+            }
             context.goNamed('profileDetails', pathParameters: {'id': profile.id});
           },
         ),

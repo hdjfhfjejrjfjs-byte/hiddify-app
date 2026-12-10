@@ -6,6 +6,7 @@ import 'package:hiddify/core/haptic/haptic_service.dart';
 import 'package:hiddify/core/localization/locale_preferences.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/crash_report/data/telegram_report_link.dart';
 import 'package:hiddify/features/profile/add/phone_import/phone_import_notifier.dart';
 import 'package:hiddify/features/proxy/active/ip_widget.dart';
@@ -97,19 +98,19 @@ String serviceDetail(Translations t, String detail) {
   final strings = t.dialogs.serviceCheck.status;
   final theme = Theme.of(context);
   final s = theme.colorScheme;
-  final dark = theme.brightness == Brightness.dark;
+  final semantic = AppSemanticColors.of(context);
   return switch (status) {
     ServiceStatus.SERVICE_STATUS_AVAILABLE => (
       strings.available,
-      dark ? Colors.lightGreen : Colors.green.shade700,
+      semantic.success,
       Icons.check_circle_rounded,
     ),
     ServiceStatus.SERVICE_STATUS_PARTIAL => (
       strings.partial,
-      dark ? Colors.orange : Colors.deepOrange,
+      semantic.warning,
       Icons.error_rounded,
     ),
-    ServiceStatus.SERVICE_STATUS_BLOCKED => (strings.blocked, s.error, Icons.cancel_rounded),
+    ServiceStatus.SERVICE_STATUS_BLOCKED => (strings.blocked, semantic.danger, Icons.cancel_rounded),
     ServiceStatus.SERVICE_STATUS_UNKNOWN => (strings.unknown, s.onSurfaceVariant, Icons.help_rounded),
     ServiceStatus.SERVICE_STATUS_FAILED => (strings.failed, s.onSurfaceVariant, Icons.help_rounded),
     _ => (strings.checking, s.onSurfaceVariant, null),
@@ -254,6 +255,9 @@ class _ServiceMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final effectiveColor = theme.brightness == Brightness.light && brand.color.computeLuminance() > 0.5
+        ? HSLColor.fromColor(brand.color).withLightness(0.32).toColor()
+        : brand.color;
     return SizedBox.square(
       dimension: radius * 2,
       child: Stack(
@@ -261,8 +265,8 @@ class _ServiceMark extends StatelessWidget {
         children: [
           CircleAvatar(
             radius: radius,
-            backgroundColor: brand.color.withValues(alpha: .15),
-            child: Icon(brand.icon, size: radius * 1.1, color: brand.color),
+            backgroundColor: effectiveColor.withValues(alpha: .15),
+            child: Icon(brand.icon, size: radius * 1.1, color: effectiveColor),
           ),
           if (badge case final badge?)
             PositionedDirectional(
@@ -439,11 +443,12 @@ class _StepCard extends ConsumerWidget {
     final s = theme.colorScheme;
     final mono = theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace', height: 1.35);
     final label = theme.textTheme.labelMedium?.copyWith(color: s.onSurfaceVariant);
+    final semantic = AppSemanticColors.of(context);
     final codeColor = switch (step.code) {
-      0 => s.error,
-      < 300 => Colors.green.shade600,
+      0 => semantic.danger,
+      < 300 => semantic.success,
       < 400 => s.primary,
-      _ => s.error,
+      _ => semantic.danger,
     };
 
     Widget chip(String text, {Color? color}) => Container(

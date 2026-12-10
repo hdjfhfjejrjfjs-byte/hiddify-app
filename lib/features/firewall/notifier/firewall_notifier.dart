@@ -19,6 +19,7 @@ import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/hiddifycore/core_interface/core_process.dart';
 import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hiddify/singbox/model/core_status.dart';
+import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -69,8 +70,17 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
       unawaited(_enqueueSync());
     }
 
-    ref.listen(FirewallPreferences.mode, (_, _) => triggerAutoSync());
-    ref.listen(FirewallPreferences.allowLan, (_, _) => triggerAutoSync());
+    ref.listen(FirewallPreferences.mode, (_, _) {
+      unawaited(_syncNativeKillSwitchPrefs());
+      triggerAutoSync();
+    });
+    ref.listen(FirewallPreferences.allowLan, (_, _) {
+      unawaited(_syncNativeKillSwitchPrefs());
+      triggerAutoSync();
+    });
+    ref.listen(FirewallPreferences.holdToStop, (_, _) {
+      unawaited(_syncNativeKillSwitchPrefs());
+    });
     ref.listen(FirewallPreferences.blockIpv6, (_, _) => triggerAutoSync());
     ref.listen(FirewallPreferences.dnsLeakProtection, (_, _) => triggerAutoSync());
     ref.listen(FirewallPreferences.allowedCidrs, (_, _) => triggerAutoSync());
@@ -158,15 +168,54 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
   }
 
   Future<void> _initPlatformSync() async {
-    // Migrate legacy iOS "Always-on VPN" toggle into Firewall Strict mode once so Firewall is
-    // the single source of truth for NEVPNManager.isOnDemandEnabled.
+    // Migrate legacy iOS "Always-on VPN" toggle or legacy v6.0.0 boolean "kill-switch" into Firewall
+    // so FirewallPreferences.mode is the single source of truth across all platforms.
     if (PlatformUtils.isIOS &&
         ref.read(Preferences.alwaysOnVpn) &&
         ref.read(FirewallPreferences.mode) == KillSwitchMode.off) {
       await setMode(KillSwitchMode.strict);
       return;
     }
+    if (ref.read(ConfigOptions.killSwitch) &&
+        ref.read(FirewallPreferences.mode) == KillSwitchMode.off) {
+      await setMode(KillSwitchMode.soft);
+      return;
+    }
+    await _syncNativeKillSwitchPrefs();
     await _refreshStatusSilently();
+  }
+
+  Future<void> _syncNativeKillSwitchPrefs() async {
+    try {
+      final enabled = ref.read(FirewallPreferences.mode).isEnabled;
+      final allowLan = ref.read(FirewallPreferences.allowLan);
+      final hold = ref.read(FirewallPreferences.holdToStop);
+      if (ref.read(ConfigOptions.killSwitch) != enabled) {
+        await ref.read(ConfigOptions.killSwitch.notifier).update(enabled);
+      }
+      if (ref.read(ConfigOptions.killSwitchAllowLan) != allowLan) {
+        await ref.read(ConfigOptions.killSwitchAllowLan.notifier).update(allowLan);
+      }
+      if (ref.read(ConfigOptions.killSwitchHold) != hold) {
+        await ref.read(ConfigOptions.killSwitchHold.notifier).update(hold);
+      }
+      if (enabled) {
+        final svcMode = ref.read(ConfigOptions.serviceMode);
+        if (svcMode != ServiceMode.tun &&
+            svcMode != ServiceMode.router &&
+            ServiceMode.choices.contains(ServiceMode.tun)) {
+          await ref.read(ConfigOptions.serviceMode.notifier).update(ServiceMode.tun);
+        }
+      }
+      if (PlatformUtils.isAndroid) {
+        await ref
+            .read(hiddifyCoreServiceProvider)
+            .core
+            .killSwitchChanged(on: enabled, allowLan: allowLan);
+      }
+    } catch (e) {
+      loggy.debug('syncNativeKillSwitchPrefs skipped: $e');
+    }
   }
 
   FirewallRepository get _repo => ref.read(firewallRepositoryProvider);
@@ -679,6 +728,12 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
       final corePaths = _resolveDesktopCoreExecutables();
       final serviceMode = ref.read(ConfigOptions.serviceMode);
 
+      final unifiedBlockedCidrs = <String>{
+        ...ref.read(FirewallPreferences.blockedCidrs),
+        ...ref.read(blocklistNotifierProvider).enabledIpCidrs,
+      }.toList()
+        ..sort();
+
       final rawSt = await _repo.reconcileStartup({
         'workingDir': workingDir,
         'configuredMode': mode.key,
@@ -693,7 +748,7 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
         'dnsLeakProtection': ref.read(FirewallPreferences.dnsLeakProtection),
         'allowedEndpoints': endpoints,
         'allowedCidrs': ref.read(FirewallPreferences.allowedCidrs),
-        'blockedCidrs': ref.read(FirewallPreferences.blockedCidrs),
+        'blockedCidrs': unifiedBlockedCidrs,
         'allowedDns': ref.read(FirewallPreferences.allowedDns),
         if (corePaths.isNotEmpty) 'coreExecutablePaths': corePaths,
         'localProxyPort': ref.read(ConfigOptions.mixedPort),
@@ -715,6 +770,7 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
     _suppressAutoSync = true;
     try {
       await ref.read(FirewallPreferences.mode.notifier).update(mode);
+      await _syncNativeKillSwitchPrefs();
     } finally {
       _suppressAutoSync = false;
     }
@@ -735,6 +791,11 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
 
   Future<void> setDnsLeakProtection(bool value) async {
     await ref.read(FirewallPreferences.dnsLeakProtection.notifier).update(value);
+  }
+
+  Future<void> setHoldToStop(bool value) async {
+    await ref.read(FirewallPreferences.holdToStop.notifier).update(value);
+    await _syncNativeKillSwitchPrefs();
   }
 
   Future<bool> addAllowedCidr(String raw) async {
@@ -774,6 +835,7 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
     _suppressAutoSync = true;
     try {
       await ref.read(FirewallPreferences.mode.notifier).update(KillSwitchMode.off);
+      await _syncNativeKillSwitchPrefs();
     } finally {
       _suppressAutoSync = false;
     }

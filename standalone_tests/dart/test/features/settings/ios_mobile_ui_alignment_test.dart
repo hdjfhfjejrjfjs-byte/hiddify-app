@@ -97,9 +97,10 @@ void main() {
     addTearDown(tester.view.reset);
 
     final container = ProviderContainer(
+      retry: (_, _) => null,
       overrides: [
-        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
-        translationsProvider.overrideWith((_) => Future.value(zhTranslations)),
+        sharedPreferencesProvider.overrideWithValue(AsyncData(prefs)),
+        translationsProvider.overrideWithValue(AsyncData(zhTranslations)),
         activeProfileProvider.overrideWith(_StubActiveProfile.new),
         hasAnyProfileProvider.overrideWith((_) => Stream.value(true)),
         profilesNotifierProvider.overrideWith(_StubProfilesNotifier.new),
@@ -107,9 +108,8 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    await container.read(sharedPreferencesProvider.future);
-    await container.read(translationsProvider.future);
-    await container.read(hasAnyProfileProvider.future);
+    container.listen(hasAnyProfileProvider, (_, _) {});
+    await tester.runAsync(() => container.read(hasAnyProfileProvider.future));
     final appTheme = AppTheme(AppThemeMode.dark, '');
 
     await tester.pumpWidget(
@@ -170,17 +170,15 @@ void main() {
     addTearDown(tester.view.reset);
 
     final container = ProviderContainer(
+      retry: (_, _) => null,
       overrides: [
-        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
-        translationsProvider.overrideWith((_) => Future.value(zhTranslations)),
+        sharedPreferencesProvider.overrideWithValue(AsyncData(prefs)),
+        translationsProvider.overrideWithValue(AsyncData(zhTranslations)),
         activeProfileProvider.overrideWith(_StubActiveProfile.new),
         profilesNotifierProvider.overrideWith(_StubProfilesNotifier.new),
       ],
     );
     addTearDown(container.dispose);
-
-    await container.read(sharedPreferencesProvider.future);
-    await container.read(translationsProvider.future);
     final appTheme = AppTheme(AppThemeMode.dark, '');
 
     await tester.pumpWidget(
@@ -238,9 +236,10 @@ void main() {
     final groupList = OutboundGroupList(items: [group]);
 
     final container = ProviderContainer(
+      retry: (_, _) => null,
       overrides: [
-        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
-        translationsProvider.overrideWith((_) => Future.value(zhTranslations)),
+        sharedPreferencesProvider.overrideWithValue(AsyncData(prefs)),
+        translationsProvider.overrideWithValue(AsyncData(zhTranslations)),
         connectionNotifierProvider.overrideWith(_StubConnectedNotifier.new),
         mainOutboundsNotifierProvider.overrideWith(() => _StubMainOutbounds(groupList)),
         proxiesOverviewNotifierProvider.overrideWith(() => _StubProxiesOverview(group)),
@@ -249,9 +248,6 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-
-    await container.read(sharedPreferencesProvider.future);
-    await container.read(translationsProvider.future);
     final appTheme = AppTheme(AppThemeMode.dark, '');
 
     await tester.pumpWidget(

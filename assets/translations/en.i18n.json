@@ -196,7 +196,10 @@
           "blockCompanyAdded": "Blocked company ${company}",
           "blockCompanyAddedWithExempt": "Blocked ${company} (auto-exempted proxy/DNS: ${exempt})",
           "blockCompanyRemoved": "Unblocked company ${company}"
-        }
+        },
+        "zoomIn": "Zoom in",
+        "zoomOut": "Zoom out",
+        "recenter": "Recenter"
       }
     },
     "proxies": {
@@ -716,6 +719,29 @@
         "subscriptionTitle": "Subscription link",
         "nameHint": "Such as My servers",
         "empty": "Add at least one proxy first."
+      },
+      "treeEditor": {
+        "label": "Config Editor:  ",
+        "changeEditor": "Change editor",
+        "tree": "Tree",
+        "text": "Text",
+        "format": "Format",
+        "expandAll": "Expand all",
+        "collapseAll": "Collapse all",
+        "copy": "Copy",
+        "search": "Search",
+        "next": "Next",
+        "previous": "Previous",
+        "results": "${n} results",
+        "selectField": "Select ${field}",
+        "addNewObject": "Add new object",
+        "insert": "Insert",
+        "append": "Append",
+        "typeString": "String",
+        "typeNumber": "Number",
+        "typeBoolean": "Boolean",
+        "typeObject": "Object",
+        "typeList": "List"
       }
     },
     "logs": {

@@ -27,10 +27,16 @@ const KNOWN_SINGBOX_OUTBOUND_TYPES: &[&str] = &[
     "selector",
     "urltest",
     "roundrobin",
+    "balancer",
+    "fallback",
+    "bridge",
+    "hlazy",
+    "hinvalid",
     "custom",
     "socks",
     "http",
     "shadowsocks",
+    "shadowsocksr",
     "vmess",
     "trojan",
     "naive",
@@ -57,6 +63,11 @@ const KNOWN_SINGBOX_OUTBOUND_TYPES: &[&str] = &[
     "sudoku",
     "bond",
     "call",
+    "shadowquic",
+    "gooserelay",
+    "cloudflared",
+    "tailcat",
+    "xdrive",
 ];
 
 const KNOWN_SINGBOX_ENDPOINT_TYPES: &[&str] = &[
@@ -68,6 +79,9 @@ const KNOWN_SINGBOX_ENDPOINT_TYPES: &[&str] = &[
     "openvpn-server",
     "openconnect",
     "masque-client",
+    "masque-server",
+    "hlazy",
+    "hinvalid",
 ];
 
 /// Request parameters for offline config parsing.
@@ -242,6 +256,11 @@ fn parse_singbox_content(structured: &Value, full_config: bool) -> Result<Value,
             } else if full_config {
                 json_obj = tmp.clone();
             } else {
+                if let Some(enc) = tmp.get("_hiddify_enc_header") {
+                    if !enc.is_null() {
+                        json_obj.insert("_hiddify_enc_header".into(), enc.clone());
+                    }
+                }
                 if has_outbounds {
                     json_obj.insert("outbounds".into(), tmp["outbounds"].clone());
                 }

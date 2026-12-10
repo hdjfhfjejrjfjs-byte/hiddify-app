@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
@@ -8,7 +9,6 @@ import 'package:hiddify/core/model/app_info_entity.dart';
 import 'package:hiddify/core/model/environment.dart';
 import 'package:hiddify/features/home/widget/home_page.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:flutter/material.dart';
 
 void main() {
   // The logo SVG is decoded after the first frame. The title must already stand where it ends

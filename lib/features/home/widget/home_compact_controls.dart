@@ -3,6 +3,7 @@ import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
+import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
@@ -227,7 +228,9 @@ class HomeTopBarConnectedAction extends ConsumerWidget {
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     key: const ValueKey('home_topbar_disconnect_btn'),
-                    onTap: () => ref.read(connectionNotifierProvider.notifier).toggleConnection(),
+                    onTap: ref.watch(FirewallPreferences.holdToStopActive)
+                        ? () => ref.read(inAppNotificationControllerProvider).showInfoToast(t.pages.killSwitch.stopHint)
+                        : () => ref.read(connectionNotifierProvider.notifier).toggleConnection(),
                     child: SizedBox(
                       height: 26,
                       child: Padding(

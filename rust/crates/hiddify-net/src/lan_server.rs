@@ -623,6 +623,9 @@ fn handle_phone_import_conn(mut stream: TcpStream, peer: SocketAddr, state: &Pho
     let head_only = req.method == "HEAD";
 
     if !ip_is_local(peer.ip()) || state.locked.load(Ordering::Acquire) {
+        if let Some(cl) = req.content_length.filter(|&n| n > 0) {
+            let _ = io::copy(&mut (&mut reader).take(cl.min(256 * 1024) as u64), &mut io::sink());
+        }
         write_phone_response(&mut stream, 404, "text/plain; charset=utf-8", &[], b"Not found", head_only);
         return;
     }
@@ -635,6 +638,9 @@ fn handle_phone_import_conn(mut stream: TcpStream, peer: SocketAddr, state: &Pho
             if prev + 1 >= PHONE_IMPORT_MAX_MISSES {
                 state.locked.store(true, Ordering::Release);
             }
+        }
+        if let Some(cl) = req.content_length.filter(|&n| n > 0) {
+            let _ = io::copy(&mut (&mut reader).take(cl.min(256 * 1024) as u64), &mut io::sink());
         }
         write_phone_response(&mut stream, 404, "text/plain; charset=utf-8", &[], b"Not found", head_only);
         return;
@@ -668,6 +674,9 @@ fn handle_phone_import_conn(mut stream: TcpStream, peer: SocketAddr, state: &Pho
         }
         "POST" => {
             if req.content_type.as_deref() != Some("application/x-www-form-urlencoded") {
+                if let Some(cl) = req.content_length.filter(|&n| n > 0) {
+                    let _ = io::copy(&mut (&mut reader).take(cl.min(256 * 1024) as u64), &mut io::sink());
+                }
                 write_phone_response(
                     &mut stream,
                     415,

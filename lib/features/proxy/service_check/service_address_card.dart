@@ -4,6 +4,7 @@ import 'package:gap/gap.dart';
 import 'package:hiddify/core/haptic/haptic_service.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/proxy/active/ip_widget.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -57,18 +58,18 @@ String addressKindLabel(Translations t, ServiceCheckAddress address) {
 }
 
 Color _riskColor(BuildContext context, int score) {
-  final dark = Theme.of(context).brightness == Brightness.dark;
-  if (score < 34) return dark ? Colors.lightGreen : Colors.green.shade700;
-  if (score < 67) return dark ? Colors.orange : Colors.deepOrange;
-  return Theme.of(context).colorScheme.error;
+  final semantic = AppSemanticColors.of(context);
+  if (score < 34) return semantic.success;
+  if (score < 67) return semantic.warning;
+  return semantic.danger;
 }
 
 /// The color of the address's kind: amber for what sites turn away, green for a home or a phone.
 Color _kindColor(BuildContext context, ServiceCheckAddress address) {
-  final dark = Theme.of(context).brightness == Brightness.dark;
+  final semantic = AppSemanticColors.of(context);
   if (!address.detailed) return Theme.of(context).colorScheme.primary;
-  if (address.flagged) return dark ? Colors.orange : Colors.deepOrange;
-  return dark ? Colors.lightGreen : Colors.green.shade700;
+  if (address.flagged) return semantic.warning;
+  return semantic.success;
 }
 
 /// The address the services see, the way a person reads it: its flag and place, its network, and

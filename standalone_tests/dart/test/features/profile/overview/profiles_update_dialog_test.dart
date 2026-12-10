@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
@@ -5,7 +6,6 @@ import 'package:hiddify/features/profile/model/profile_failure.dart';
 import 'package:hiddify/features/profile/notifier/profiles_update_run.dart';
 import 'package:hiddify/features/profile/overview/profiles_update_dialog.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:flutter/material.dart';
 
 void main() {
   final now = DateTime.now();

@@ -9,11 +9,13 @@ import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.
 import 'package:hiddify/features/firewall/widget/firewall_options_page.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/notifier/reset_tunnel/reset_tunnel_notifier.dart';
+import 'package:hiddify/features/settings/overview/sections/auto_select_page.dart';
 import 'package:hiddify/features/settings/overview/sections/chain_options_page.dart';
 import 'package:hiddify/features/settings/overview/sections/dns_options_page.dart';
 import 'package:hiddify/features/settings/overview/sections/general_page.dart';
 import 'package:hiddify/features/settings/overview/sections/inbound_options_page.dart';
 import 'package:hiddify/features/settings/overview/sections/routing_options_page.dart';
+import 'package:hiddify/features/settings/overview/sections/subscription_page.dart';
 import 'package:hiddify/features/settings/overview/sections/tls_tricks_page.dart';
 import 'package:hiddify/features/settings/widget/settings_options_menu_button.dart';
 import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
@@ -24,13 +26,15 @@ enum ConfigOptionSection {
   general,
   warp,
   routing,
+  autoSelect,
   dns,
   inbound,
   firewall,
   fragment,
+  subscription,
 }
 
-enum _SettingsCat { general, chain, routing, dns, inbound, firewall, tls }
+enum _SettingsCat { general, chain, routing, autoSelect, dns, inbound, firewall, tls, subscription }
 
 class _SettingsCatItem {
   const _SettingsCatItem({
@@ -57,10 +61,12 @@ class SettingsPage extends HookConsumerWidget {
     ConfigOptionSection.general || null => _SettingsCat.general,
     ConfigOptionSection.warp => _SettingsCat.chain,
     ConfigOptionSection.routing => _SettingsCat.routing,
+    ConfigOptionSection.autoSelect => _SettingsCat.autoSelect,
     ConfigOptionSection.dns => _SettingsCat.dns,
     ConfigOptionSection.inbound => _SettingsCat.inbound,
     ConfigOptionSection.firewall => _SettingsCat.firewall,
     ConfigOptionSection.fragment => _SettingsCat.tls,
+    ConfigOptionSection.subscription => _SettingsCat.subscription,
   };
 
   @override
@@ -86,18 +92,23 @@ class SettingsPage extends HookConsumerWidget {
         title: t.pages.settings.general.title,
         icon: Icons.layers_rounded,
       ),
-      if (hasAnyProfile)
-        _SettingsCatItem(
-          cat: _SettingsCat.chain,
-          routeName: 'chainOptions',
-          title: t.pages.settings.chain.title,
-          icon: Icons.webhook_rounded,
-        ),
+      _SettingsCatItem(
+        cat: _SettingsCat.chain,
+        routeName: 'chainOptions',
+        title: t.pages.settings.chain.title,
+        icon: Icons.webhook_rounded,
+      ),
       _SettingsCatItem(
         cat: _SettingsCat.routing,
         routeName: 'routingOptions',
         title: t.pages.settings.routing.title,
         icon: Icons.route_rounded,
+      ),
+      _SettingsCatItem(
+        cat: _SettingsCat.autoSelect,
+        routeName: 'autoSelect',
+        title: t.pages.settings.autoSelect.title,
+        icon: Icons.auto_mode_rounded,
       ),
       _SettingsCatItem(
         cat: _SettingsCat.dns,
@@ -123,6 +134,12 @@ class SettingsPage extends HookConsumerWidget {
         title: t.pages.settings.tlsTricks.title,
         icon: Icons.content_cut_rounded,
       ),
+      _SettingsCatItem(
+        cat: _SettingsCat.subscription,
+        routeName: 'subscription',
+        title: t.pages.settings.subscription.title,
+        icon: Icons.rss_feed_rounded,
+      ),
     ];
 
     final effectiveCat = categories.any((c) => c.cat == selectedCat.value)
@@ -147,18 +164,46 @@ class SettingsPage extends HookConsumerWidget {
       }
     }
 
+    Widget buildChainEmptyState() => Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.webhook_rounded, size: 40, color: scheme.onSurfaceVariant),
+            const Gap(12),
+            Text(
+              t.pages.settings.chain.needProfile,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const Gap(16),
+            FilledButton.tonalIcon(
+              onPressed: () => ref.read(bottomSheetsNotifierProvider.notifier).showAddProfile(),
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: Text(t.pages.profiles.add),
+            ),
+          ],
+        ),
+      ),
+    );
+
     Widget buildCategoryDetail(_SettingsCat cat) => switch (cat) {
       _SettingsCat.general => const GeneralPage(key: ValueKey('cat_general'), embedded: true),
-      _SettingsCat.chain => const ChainOptionsPage(key: ValueKey('cat_chain'), embedded: true),
+      _SettingsCat.chain => hasAnyProfile
+          ? const ChainOptionsPage(key: ValueKey('cat_chain'), embedded: true)
+          : buildChainEmptyState(),
       _SettingsCat.routing => RoutingOptionsPage(
         key: const ValueKey('cat_routing'),
         embedded: true,
         routeRule: routeRule,
       ),
+      _SettingsCat.autoSelect => const AutoSelectPage(key: ValueKey('cat_auto_select'), embedded: true),
       _SettingsCat.dns => const DnsOptionsPage(key: ValueKey('cat_dns'), embedded: true),
       _SettingsCat.inbound => const InboundOptionsPage(key: ValueKey('cat_inbound'), embedded: true),
       _SettingsCat.firewall => const FirewallOptionsPage(key: ValueKey('cat_firewall'), embedded: true),
       _SettingsCat.tls => const TlsTricksPage(key: ValueKey('cat_tls'), embedded: true),
+      _SettingsCat.subscription => const SubscriptionPage(key: ValueKey('cat_subscription'), embedded: true),
     };
 
     Widget buildGroupedCard(List<Widget> tiles) => Material(
@@ -189,8 +234,18 @@ class SettingsPage extends HookConsumerWidget {
               key: ValueKey('settings_mobile_tile_${item.cat.name}'),
               leading: Icon(item.icon, color: scheme.primary),
               title: Text(item.title, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500)),
-              trailing: Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
-              onTap: () => context.goNamed(item.routeName),
+              subtitle: item.cat == _SettingsCat.chain && !hasAnyProfile
+                  ? Text(t.pages.settings.chain.needProfile)
+                  : null,
+              trailing: Icon(
+                item.cat == _SettingsCat.chain && !hasAnyProfile
+                    ? Icons.add_rounded
+                    : Icons.chevron_right_rounded,
+                color: scheme.onSurfaceVariant,
+              ),
+              onTap: item.cat == _SettingsCat.chain && !hasAnyProfile
+                  ? () => ref.read(bottomSheetsNotifierProvider.notifier).showAddProfile()
+                  : () => context.goNamed(item.routeName),
             ),
           if (showResetTunnel)
             ListTile(
@@ -279,16 +334,14 @@ class SettingsPage extends HookConsumerWidget {
                 ),
                 const Gap(8),
                 Expanded(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerLow,
+                  child: Material(
+                    color: scheme.surfaceContainerLow,
+                    shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.45)),
+                      side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.45)),
                     ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: buildCategoryDetail(effectiveCat),
-                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: buildCategoryDetail(effectiveCat),
                   ),
                 ),
               ],
@@ -405,16 +458,14 @@ class SettingsPage extends HookConsumerWidget {
                           ),
                         ),
                         Expanded(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: scheme.surfaceContainerLow,
+                          child: Material(
+                            color: scheme.surfaceContainerLow,
+                            shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.45)),
+                              side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.45)),
                             ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(16),
-                              child: buildCategoryDetail(effectiveCat),
-                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: buildCategoryDetail(effectiveCat),
                           ),
                         ),
                       ],

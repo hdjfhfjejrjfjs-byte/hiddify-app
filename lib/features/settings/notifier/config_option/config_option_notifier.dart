@@ -13,6 +13,7 @@ import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/singbox/model/singbox_config_option.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:json_path/json_path.dart';
@@ -155,7 +156,10 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
   Future<String?> _exportJson(bool excludePrivate) async {
     try {
       final options = ref.read(ConfigOptions.singboxConfigOptions);
-      Map map = options.toJson();
+      Map map = <String, dynamic>{
+        ...options.toJson(),
+        'service-mode': ref.read(ConfigOptions.serviceMode).key,
+      };
       if (excludePrivate) {
         for (final key in ConfigOptions.privatePreferencesKeys) {
           final query = key.split('.').map((e) => '["$e"]').join();
@@ -218,10 +222,31 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
         final res = JsonPath('\$$query').read(map).firstOrNull;
         if (res?.value case final value?) {
           try {
-            await ref.read(option.value.notifier).updateRaw(value);
+            final normalizedValue = value is Map || value is List ? jsonEncode(value) : value;
+            await ref.read(option.value.notifier).updateRaw(normalizedValue);
+            if (option.key == 'extra-security.mode' && value is String) {
+              if (WarpTunnel.values.any((t) => t.key == value)) {
+                await ref.read(ConfigOptions.extraSecurityWarpTunnel.notifier).updateRaw(value);
+              }
+            } else if (option.key == 'unblocker.mode' && value is String) {
+              if (WarpTunnel.values.any((t) => t.key == value)) {
+                await ref.read(ConfigOptions.unblockerWarpTunnel.notifier).updateRaw(value);
+              }
+            }
           } catch (e) {
             loggy.debug("error updating [${option.key}]: $e", e);
           }
+        }
+      }
+      if (!map.containsKey('service-mode')) {
+        if (map['router-mode'] == true) {
+          await ref.read(ConfigOptions.serviceMode.notifier).update(ServiceMode.router);
+        } else if (map['enable-tun'] == true) {
+          await ref.read(ConfigOptions.serviceMode.notifier).update(ServiceMode.tun);
+        } else if (map['set-system-proxy'] == true) {
+          await ref.read(ConfigOptions.serviceMode.notifier).update(ServiceMode.systemProxy);
+        } else if (map['enable-tun'] == false && map['set-system-proxy'] == false) {
+          await ref.read(ConfigOptions.serviceMode.notifier).update(ServiceMode.proxy);
         }
       }
     }

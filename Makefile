@@ -519,34 +519,23 @@ ios-validate:
 ios-simulator-validate:
 	flutter build ios --simulator --debug --target $(TARGET) $(BUILD_ARGS)
 
-android-libs:
-	$(MKDIR) $(ANDROID_OUT) || echo Folder already exists. Skipping...
-	curl -fL --retry 5 --retry-delay 5 --retry-all-errors $(CORE_URL)/$(CORE_NAME)-android.tar.gz | tar xz -C $(ANDROID_OUT)/
+android-libs: build-android-libs
 
 android-apk-libs: android-libs
 android-aab-libs: android-libs
 
-windows-libs:
-	$(MKDIR) $(DESKTOP_OUT) || echo Folder already exists. Skipping...
-	curl -fL --retry 5 --retry-delay 5 --retry-all-errors $(CORE_URL)/$(CORE_NAME)-windows-amd64.tar.gz | tar xz -C $(DESKTOP_OUT)/
-	ls $(DESKTOP_OUT) || dir $(DESKTOP_OUT)/
-	
+windows-libs: build-windows-libs
 
-linux-amd64-libs:
-	mkdir -p $(DESKTOP_OUT)
-	curl -fL --retry 5 --retry-delay 5 --retry-all-errors $(CORE_URL)/$(CORE_NAME)-linux-amd64.tar.gz | tar xz -C $(DESKTOP_OUT)/
+linux-amd64-libs: build-linux-libs
 
-linux-arm64-libs:
-	mkdir -p $(DESKTOP_OUT)
-	curl -fL --retry 5 --retry-delay 5 --retry-all-errors $(CORE_URL)/$(CORE_NAME)-linux-arm64.tar.gz | tar xz -C $(DESKTOP_OUT)/
+linux-arm64-libs: ensure-core-submodule
+	make -C $(CORE_DIR) -f Makefile linux-arm64
 
-linux-amd64-musl-libs:
-	mkdir -p $(DESKTOP_OUT)
-	curl -fL --retry 5 --retry-delay 5 --retry-all-errors $(CORE_URL)/$(CORE_NAME)-linux-amd64-musl.tar.gz | tar xz -C $(DESKTOP_OUT)/
+linux-amd64-musl-libs: ensure-core-submodule
+	make -C $(CORE_DIR) -f Makefile VARIANT=musl linux-amd64
 
-linux-arm64-musl-libs:
-	mkdir -p $(DESKTOP_OUT)
-	curl -fL --retry 5 --retry-delay 5 --retry-all-errors $(CORE_URL)/$(CORE_NAME)-linux-arm64-musl.tar.gz | tar xz -C $(DESKTOP_OUT)/
+linux-arm64-musl-libs: ensure-core-submodule
+	make -C $(CORE_DIR) -f Makefile VARIANT=musl linux-arm64
 
 
 macos-libs: build-macos-libs
@@ -563,10 +552,10 @@ build-headers: ensure-core-submodule
 	test -f $(BINDIR)/desktop.h
 
 build-android-libs: ensure-core-submodule
-	make -C $(CORE_DIR) -f Makefile rust-lib-android
-	@if [ -f "$(BINDIR)/$(LIB_NAME).aar" ]; then \
-		mkdir -p "$(ANDROID_OUT)" && cp -f "$(BINDIR)/$(LIB_NAME).aar" "$(ANDROID_OUT)/"; \
-	fi
+	make -C $(CORE_DIR) -f Makefile android
+	test -f "$(BINDIR)/$(LIB_NAME).aar"
+	mkdir -p "$(ANDROID_OUT)"
+	cp -f "$(BINDIR)/$(LIB_NAME).aar" "$(ANDROID_OUT)/$(LIB_NAME).aar"
 
 build-windows-libs: ensure-core-submodule
 	make -C $(CORE_DIR) -f Makefile windows-amd64

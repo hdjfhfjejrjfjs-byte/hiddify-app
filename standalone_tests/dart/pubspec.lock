@@ -598,7 +598,7 @@ packages:
     source: hosted
     version: "4.1.2"
   humanizer:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: humanizer
       sha256: c2402d0a27d62a4452e7b58df41b09e8933a0d05eac9dc84eae446128277ab6e
@@ -1278,7 +1278,7 @@ packages:
     source: hosted
     version: "2.4.1"
   shared_preferences_platform_interface:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: shared_preferences_platform_interface
       sha256: "649dc798a33931919ea356c4305c2d1f81619ea6e92244070b520187b5140ef9"
@@ -1699,7 +1699,7 @@ packages:
     source: hosted
     version: "0.5.2"
   world_flags:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: world_flags
       sha256: "5366d68363b2612a7b3eb573059eb86171767396cdf376a9503d0f4e67562f8d"

@@ -11,13 +11,13 @@ import 'package:hiddify/features/connection/data/connection_repository.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/model/startup_connection.dart';
+import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/data/profile_path_resolver.dart';
 import 'package:hiddify/features/profile/data/profile_repository.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
-import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/features/window/notifier/window_notifier.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
@@ -140,7 +140,7 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
     final should = shouldReconnectAfterServiceLoss(
       isDesktop: PlatformUtils.isDesktop,
       startedByUser: ref.read(Preferences.startedByUser),
-      killSwitch: ref.read(ConfigOptions.killSwitch),
+      killSwitch: ref.read(FirewallPreferences.isEnabled),
       now: now,
       lastReconnect: _serviceLossReconnectAt,
     );

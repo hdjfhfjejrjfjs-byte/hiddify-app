@@ -5,23 +5,24 @@ import 'package:hiddify/features/profile/add/widgets/fix_btns.dart';
 
 /// Since file_picker 12 the picker's static methods call the platform instance, so the test
 /// records what reaches it.
-class _RecordingPicker extends FilePickerPlatform {
+class _RecordingPicker extends FilePicker {
   FileType? type;
   List<String>? allowedExtensions;
 
   @override
-  Future<PlatformFile?> pickFile({
+  Future<FilePickerResult?> pickFiles({
     String? dialogTitle,
     String? initialDirectory,
     FileType type = FileType.any,
     List<String>? allowedExtensions,
     Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = false,
     int compressionQuality = 0,
-    AndroidOptions androidOptions = const AndroidOptions(),
-    DarwinOptions darwinOptions = const DarwinOptions(),
-    WindowsOptions windowsOptions = const WindowsOptions(),
-    LinuxOptions linuxOptions = const LinuxOptions(),
-    WebOptions webOptions = const WebOptions(),
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
   }) async {
     this.type = type;
     this.allowedExtensions = allowedExtensions;
@@ -31,7 +32,7 @@ class _RecordingPicker extends FilePickerPlatform {
 
 void main() {
   late _RecordingPicker picker;
-  setUp(() => FilePickerPlatform.instance = picker = _RecordingPicker());
+  setUp(() => FilePicker.platform = picker = _RecordingPicker());
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     test('${platform.name} shows every file, so conf and ovpn are not grayed out', () async {

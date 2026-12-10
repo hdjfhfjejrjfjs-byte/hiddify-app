@@ -56,6 +56,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final container = ProviderContainer(
+      retry: (_, _) => null,
       overrides: [
         translationsProvider.overrideWith((ref) => locale.build()),
         inAppNotificationControllerProvider.overrideWithValue(_FakeNotifications()),
@@ -169,6 +170,7 @@ void main() {
     final fakeProfiles = _FakeProfilesNotifier([p1, p2]);
 
     final container = ProviderContainer(
+      retry: (_, _) => null,
       overrides: [
         translationsProvider.overrideWith((ref) => AppLocale.en.build()),
         inAppNotificationControllerProvider.overrideWithValue(_FakeNotifications()),

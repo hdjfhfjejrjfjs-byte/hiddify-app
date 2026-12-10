@@ -9,9 +9,14 @@ set -euo pipefail
 #   ./scripts/perf_profile_local.sh sample [seconds]    # Sample running Hiddify process CPU/RSS (default 15s)
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FLUTTER_BIN="${FLUTTER_BIN:-/Users/x/develop/flutter-3.47.9/bin/flutter}"
-if [[ ! -x "$FLUTTER_BIN" ]]; then
-  FLUTTER_BIN="$(command -v flutter || true)"
+FLUTTER_BIN="${FLUTTER_BIN:-$(command -v flutter || true)}"
+if [[ -z "$FLUTTER_BIN" || ! -x "$FLUTTER_BIN" ]]; then
+  for candidate in "$HOME/fvm/default/bin/flutter" "$HOME/fvm/versions"/*/bin/flutter; do
+    if [[ -x "$candidate" ]]; then
+      FLUTTER_BIN="$candidate"
+      break
+    fi
+  done
 fi
 
 MODE="${1:-help}"

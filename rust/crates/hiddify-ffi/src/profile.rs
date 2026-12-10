@@ -270,6 +270,8 @@ pub unsafe extern "C" fn hiddify_profile_finalize_downloaded_remote_json(
             &headers,
             req.get("tempFilePath").and_then(Value::as_str).unwrap_or(""),
             req.get("userAgent").and_then(Value::as_str).unwrap_or(""),
+            req.get("hwidBase").and_then(Value::as_str),
+            req.get("hwidPerHost").and_then(Value::as_bool).unwrap_or(true),
             req.get("proxyPort").and_then(Value::as_u64).unwrap_or(0) as u16,
             req.get("proxySecret").and_then(Value::as_str).unwrap_or(""),
             req.get("timeoutMs").and_then(Value::as_i64).unwrap_or(15_000) as i32,

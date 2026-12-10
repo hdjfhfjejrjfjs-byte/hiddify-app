@@ -203,6 +203,8 @@ mod pipeline_tests {
             url: format!("http://{addr}/main"),
             temp_file_path: tmp.to_string_lossy().into_owned(),
             user_agent: "HiddifyTest/5".to_string(),
+            hwid_base: None,
+            hwid_per_host: true,
             proxy_port: 0,
             proxy_secret: String::new(),
             core_timeout_ms: 5_000,

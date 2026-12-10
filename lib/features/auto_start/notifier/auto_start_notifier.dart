@@ -14,6 +14,7 @@ class AutoStartNotifier extends _$AutoStartNotifier with InfraLogger {
 
   @override
   Future<bool> build() async {
+    ref.onDispose(() => _timer?.cancel());
     if (!PlatformUtils.isDesktop) return false;
     final appInfo = ref.watch(appInfoProvider).requireValue;
     // Must equal identity_name in windows/packaging/msix/make_config.yaml.
@@ -25,6 +26,7 @@ class AutoStartNotifier extends _$AutoStartNotifier with InfraLogger {
     if (isWindowsRegistry) {
       launchAtStartup.setup(appName: appInfo.name, appPath: Platform.resolvedExecutable);
       legacyEntry = await launchAtStartup.isEnabled();
+      if (!ref.mounted) return false;
     }
     launchAtStartup.setup(
       appName: appInfo.name,
@@ -38,11 +40,12 @@ class AutoStartNotifier extends _$AutoStartNotifier with InfraLogger {
     if (legacyEntry) {
       loggy.info("rewriting the auto start entry of an older version");
       await launchAtStartup.enable();
+      if (!ref.mounted) return false;
     }
     final isEnabled = await launchAtStartup.isEnabled();
+    if (!ref.mounted) return isEnabled;
     loggy.info("auto start is [${isEnabled ? "Enabled" : "Disabled"}]");
     _startTimer();
-    ref.onDispose(() => _timer?.cancel());
     return isEnabled;
   }
 
@@ -52,9 +55,12 @@ class AutoStartNotifier extends _$AutoStartNotifier with InfraLogger {
   }
 
   Future<bool> updateStatus() async {
+    if (!ref.mounted) return false;
     loggy.debug("update auto start status");
     final isEnabled = await launchAtStartup.isEnabled();
-    state = AsyncValue.data(isEnabled);
+    if (ref.mounted) {
+      state = AsyncValue.data(isEnabled);
+    }
     return isEnabled;
   }
 

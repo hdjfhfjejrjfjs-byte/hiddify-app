@@ -439,7 +439,7 @@ void main() {
         sharedPreferencesProvider.overrideWithValue(AsyncData(prefs)),
         translationsProvider.overrideWithValue(AsyncData(t)),
         profileDetailsNotifierProvider(remoteProfile.id).overrideWith(() => _StubProfileDetails(remoteProfile)),
-        profileLockProvider(remoteProfile).overrideWith((_) async => ProfileLock.open),
+        profileLockProvider(remoteProfile).overrideWith((_) => Future.value(ProfileLock.open)),
       ],
     );
     addTearDown(container.dispose);

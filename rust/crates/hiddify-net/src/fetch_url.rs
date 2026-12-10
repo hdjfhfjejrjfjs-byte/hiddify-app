@@ -152,6 +152,66 @@ pub fn fetch_url_ext(
     fetch_url_with_auth(req, proxy, fallback_direct, cancel_task_id, custom_roots, None)
 }
 
+/// Computes the per-host 32-hex-digit HMAC-SHA256 `x-hwid` value matching
+/// `hwidForHost` in `lib/features/profile/data/subscription_identity.dart`.
+pub fn hwid_for_host(base: &str, host: &str) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+
+    let key_bytes = base.as_bytes();
+    let mut k_block = [0u8; 64];
+    if key_bytes.len() > 64 {
+        let hashed = Sha256::digest(key_bytes);
+        k_block[..32].copy_from_slice(&hashed);
+    } else {
+        k_block[..key_bytes.len()].copy_from_slice(key_bytes);
+    }
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= k_block[i];
+        opad[i] ^= k_block[i];
+    }
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(host.to_ascii_lowercase().as_bytes());
+    let inner_digest = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_digest);
+    let mac = outer.finalize();
+
+    let mut hex_out = String::with_capacity(32);
+    for b in &mac[..16] {
+        let _ = write!(&mut hex_out, "{b:02x}");
+    }
+    hex_out
+}
+
+/// Extended `fetch_url` supporting optional `x-hwid` subscription device identity header
+/// (either per-host HMAC-SHA256 when `hwid_per_host` is true, or `hwid_base` verbatim).
+pub fn fetch_url_with_hwid(
+    req: &FetchUrlRequest,
+    proxy: Option<&LocalHttpProxySpec>,
+    fallback_direct: bool,
+    cancel_task_id: u64,
+    custom_roots: Option<Arc<RootCertStore>>,
+    hwid_base: Option<&str>,
+    hwid_per_host: bool,
+) -> Result<FetchUrlOutcome, String> {
+    fetch_url_full(
+        req,
+        proxy,
+        fallback_direct,
+        cancel_task_id,
+        custom_roots,
+        None,
+        hwid_base,
+        hwid_per_host,
+    )
+}
+
 /// Extended `fetch_url` that also accepts an optional HTTP `Authorization` header value
 /// (preserved on same-origin redirects and stripped across cross-origin redirects).
 pub fn fetch_url_with_auth(
@@ -161,6 +221,29 @@ pub fn fetch_url_with_auth(
     cancel_task_id: u64,
     custom_roots: Option<Arc<RootCertStore>>,
     authorization: Option<&str>,
+) -> Result<FetchUrlOutcome, String> {
+    fetch_url_full(
+        req,
+        proxy,
+        fallback_direct,
+        cancel_task_id,
+        custom_roots,
+        authorization,
+        None,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fetch_url_full(
+    req: &FetchUrlRequest,
+    proxy: Option<&LocalHttpProxySpec>,
+    fallback_direct: bool,
+    cancel_task_id: u64,
+    custom_roots: Option<Arc<RootCertStore>>,
+    authorization: Option<&str>,
+    hwid_base: Option<&str>,
+    hwid_per_host: bool,
 ) -> Result<FetchUrlOutcome, String> {
     if is_cancelled(cancel_task_id) {
         return Err("cancelled".to_string());
@@ -191,9 +274,17 @@ pub fn fetch_url_with_auth(
             && current_url.host_str().map(str::to_ascii_lowercase) == initial_host
             && current_url.port_or_known_default() == initial_port;
         let hop_auth = if same_origin { authorization } else { None };
+        let hop_hwid: Option<String> = hwid_base.filter(|b| !b.is_empty()).map(|base| {
+            if hwid_per_host {
+                hwid_for_host(base, current_url.host_str().unwrap_or(""))
+            } else {
+                base.to_string()
+            }
+        });
         let ctx = HopContext {
             user_agent: &req.user_agent,
             authorization: hop_auth,
+            x_hwid: hop_hwid.as_deref(),
             deadline,
             cancel_task_id,
         };
@@ -300,6 +391,7 @@ fn dial_tcp(addrs: &[SocketAddr], deadline: Instant) -> Result<TcpStream, StageE
 struct HopContext<'a> {
     user_agent: &'a str,
     authorization: Option<&'a str>,
+    x_hwid: Option<&'a str>,
     deadline: Instant,
     cancel_task_id: u64,
 }
@@ -459,6 +551,7 @@ fn finish_tls_round_trip(
             path_and_query,
             ctx.user_agent,
             ctx.authorization,
+            ctx.x_hwid,
             ctx.deadline,
         );
     }
@@ -512,6 +605,9 @@ fn exchange_http11_ext<S: Read + Write>(
     }
     if let Some(auth) = ctx.authorization {
         req_buf.push_str(&format!("Authorization: {auth}\r\n"));
+    }
+    if let Some(hwid) = ctx.x_hwid {
+        req_buf.push_str(&format!("x-hwid: {hwid}\r\n"));
     }
     if let Some(auth) = proxy_auth {
         req_buf.push_str(&format!("Proxy-Authorization: {auth}\r\n"));
@@ -688,6 +784,7 @@ fn exchange_h2<S: Read + Write>(
     path_and_query: &str,
     user_agent: &str,
     authorization: Option<&str>,
+    x_hwid: Option<&str>,
     deadline: Instant,
 ) -> Result<(i32, Vec<FetchHttpHeader>, Vec<u8>), StageError> {
     let _ = remaining_timeout(deadline)?;
@@ -709,6 +806,9 @@ fn exchange_h2<S: Read + Write>(
     }
     if let Some(auth) = authorization {
         encode_hpack_literal(&mut hpack, "authorization", auth);
+    }
+    if let Some(hwid) = x_hwid {
+        encode_hpack_literal(&mut hpack, "x-hwid", hwid);
     }
     encode_hpack_literal(&mut hpack, "accept", "*/*");
     encode_hpack_literal(&mut hpack, "accept-language", "en-US,en;q=0.9");

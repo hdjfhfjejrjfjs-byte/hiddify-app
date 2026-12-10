@@ -245,7 +245,7 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     } else if (menuItem.key == 'connection') {
       // with the kill switch on, only holding the home button stops the connection
       final status = ref.read(connectionNotifierProvider).value;
-      if (ref.read(ConfigOptions.killSwitchHoldToStop) && status != null && status is! Disconnected) {
+      if (ref.read(FirewallPreferences.holdToStopActive) && status != null && status is! Disconnected) {
         await ref.read(windowNotifierProvider.notifier).show();
         final t = await ref.read(translationsProvider.future);
         ref.read(inAppNotificationControllerProvider).showInfoToast(t.pages.killSwitch.stopHint);
@@ -281,7 +281,7 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     } else {
       final newMode = ServiceMode.values.byName(menuItem.key!);
       // the kill switch keeps VPN mode
-      if (ref.read(ConfigOptions.killSwitch) && newMode != ServiceMode.tun && newMode != ServiceMode.router) return;
+      if (ref.read(FirewallPreferences.isEnabled) && newMode != ServiceMode.tun && newMode != ServiceMode.router) return;
       loggy.debug("switching service mode: [$newMode]");
       await ref.read(ConfigOptions.serviceMode.notifier).update(newMode);
     }

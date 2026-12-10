@@ -531,8 +531,10 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
 
   ChannelCredentials _buildMtlsCredentials() {
     final serverPtr = _box.GetServerPublicKey();
-    final serverPem = serverPtr.cast<Utf8>().toDartString();
-    _box.freeString(serverPtr);
+    final serverPem = serverPtr == nullptr ? '' : serverPtr.cast<Utf8>().toDartString();
+    if (serverPtr != nullptr) {
+      _box.freeString(serverPtr);
+    }
     if (serverPem.isEmpty || !serverPem.contains('BEGIN CERTIFICATE')) {
       throw StateError('empty gRPC server certificate');
     }
@@ -547,10 +549,12 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
     final clientPtr = mtls.clientCertificatePem.toNativeUtf8();
     try {
       final errPtr = _box.AddGrpcClientPublicKey(clientPtr.cast());
-      final err = errPtr.cast<Utf8>().toDartString();
-      _box.freeString(errPtr);
-      if (err.isNotEmpty) {
-        throw StateError('AddGrpcClientPublicKey: $err');
+      if (errPtr != nullptr) {
+        final err = errPtr.cast<Utf8>().toDartString();
+        _box.freeString(errPtr);
+        if (err.isNotEmpty) {
+          throw StateError('AddGrpcClientPublicKey: $err');
+        }
       }
     } finally {
       malloc.free(clientPtr);

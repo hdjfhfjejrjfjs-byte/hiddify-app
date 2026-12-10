@@ -2,6 +2,8 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+export 'package:hiddify/core/utils/ip_network_utils.dart' show DestinationGeo;
+
 /// Supported user-selectable refresh intervals (in seconds) for live map updates.
 const List<int> kLiveMapRefreshIntervalPresets = [1, 2, 3, 5, 10];
 
@@ -24,86 +26,6 @@ enum LiveConnectionsError {
   clashApiDisabled,
   unauthorized,
   unreachable,
-}
-
-/// Resolved destination geolocation metadata for a connection or IP prefix.
-@immutable
-class DestinationGeo {
-  const DestinationGeo({
-    this.countryCode = '',
-    this.city = '',
-    this.latitude,
-    this.longitude,
-    this.asn = '',
-    this.org = '',
-    this.isEstimated = false,
-    this.isLocal = false,
-  });
-
-  static const local = DestinationGeo(isLocal: true);
-  static const unknown = DestinationGeo();
-
-  final String countryCode;
-  final String city;
-  final double? latitude;
-  final double? longitude;
-  final String asn;
-  final String org;
-  final bool isEstimated;
-  final bool isLocal;
-
-  bool get hasCoordinates =>
-      latitude != null &&
-      longitude != null &&
-      latitude!.isFinite &&
-      longitude!.isFinite &&
-      latitude!.abs() <= 90.0 &&
-      longitude!.abs() <= 180.0 &&
-      (latitude!.abs() > 0.01 || longitude!.abs() > 0.01);
-
-  bool get isResolved => !isLocal && (countryCode.isNotEmpty || hasCoordinates || asn.isNotEmpty || org.isNotEmpty);
-
-  Map<String, dynamic> toJson() => {
-        if (countryCode.isNotEmpty) 'cc': countryCode,
-        if (city.isNotEmpty) 'city': city,
-        if (hasCoordinates) 'lat': latitude,
-        if (hasCoordinates) 'lon': longitude,
-        if (asn.isNotEmpty) 'asn': asn,
-        if (org.isNotEmpty) 'org': org,
-      };
-
-  static DestinationGeo? fromJson(Map<String, dynamic> json) {
-    final cc = _asString(json['cc']).toUpperCase();
-    final city = _asString(json['city']);
-    final lat = (json['lat'] is num) ? (json['lat'] as num).toDouble() : double.tryParse(_asString(json['lat']));
-    final lon = (json['lon'] is num) ? (json['lon'] as num).toDouble() : double.tryParse(_asString(json['lon']));
-    final asn = _asString(json['asn']).toUpperCase();
-    final org = _asString(json['org']);
-    final geo = DestinationGeo(
-      countryCode: cc,
-      city: city,
-      latitude: (lat != null && lat.isFinite) ? lat : null,
-      longitude: (lon != null && lon.isFinite) ? lon : null,
-      asn: asn,
-      org: org,
-    );
-    return geo.isResolved ? geo : null;
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      other is DestinationGeo &&
-      other.countryCode == countryCode &&
-      other.city == city &&
-      other.latitude == latitude &&
-      other.longitude == longitude &&
-      other.asn == asn &&
-      other.org == org &&
-      other.isEstimated == isEstimated &&
-      other.isLocal == isLocal;
-
-  @override
-  int get hashCode => Object.hash(countryCode, city, latitude, longitude, asn, org, isEstimated, isLocal);
 }
 
 /// Raw connection item decoded from Clash API `GET /connections`.

@@ -16,7 +16,7 @@ void main() {
     return container;
   }
 
-  test('the core trusts Chrome\'s root list unless the user picks another', () async {
+  test("the core trusts Chrome's root list unless the user picks another", () async {
     final container = await containerWith({});
     expect(container.read(ConfigOptions.singboxConfigOptions).toJson()['certificate-store'], 'chrome');
 
@@ -24,7 +24,7 @@ void main() {
     expect(container.read(ConfigOptions.singboxConfigOptions).toJson()['certificate-store'], 'system');
   });
 
-  test('a stored store is read back, an unknown one is Chrome\'s', () async {
+  test("a stored store is read back, an unknown one is Chrome's", () async {
     expect(
       (await containerWith({'certificate-store': 'mozilla'})).read(ConfigOptions.certificateStore),
       CertificateStore.mozilla,

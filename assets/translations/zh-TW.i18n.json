@@ -196,7 +196,10 @@
           "blockCompanyAdded": "已封鎖所屬公司 ${company}（背景自動同步完整網段）",
           "blockCompanyAddedWithExempt": "已封鎖 ${company}（已自動豁免目前代理/DNS：${exempt}）",
           "blockCompanyRemoved": "已解除封鎖公司 ${company}"
-        }
+        },
+        "zoomIn": "放大",
+        "zoomOut": "縮小",
+        "recenter": "重設檢視"
       }
     },
     "proxies": {
@@ -217,6 +220,16 @@
       "clearSearch": "清除搜尋",
       "offlineTapToConnect": "未連線 · 點選節點自動連線",
       "connectingToProxy": "正在連線…",
+      "deepSearch": {
+        "title": "繼續搜尋？",
+        "message": "${name} 花了一分鐘尋找可用的通道（WARP 端點或 Psiphon 路線），但沒有找到。深度搜尋會不限時間地繼續尋找，可能需要數小時，並消耗大量電量和 CPU。",
+        "start": "深度搜尋",
+        "notNow": "稍後再說",
+        "failed": "無法開始深度搜尋。",
+        "regionTitle": "${region} 沒有可用節點？",
+        "regionMessage": "${name} 在 ${region} 搜索了 1 分鐘的 Psiphon 伺服器仍未連通，當前網路可能封鎖了該地區的全部節點。若改選任意國家/地區，Psiphon 可調用更多伺服器並經由 CDN 路由。深度搜索僅繼續在 ${region} 內無時限搜索，可能耗時數小時並消耗較多電量與 CPU。",
+        "anyRegion": "使用任意國家/地區"
+      },
       "sortOptions": {
         "unsorted": "預設",
         "name": "按名稱",
@@ -326,13 +339,6 @@
         "savedAsProfile": "已複製到新設定檔「${name}」",
         "failed": "無法讀取此代理的設定"
       },
-      "deepSearch": {
-        "title": "繼續搜尋？",
-        "message": "${name} 花了一分鐘尋找可用的通道（WARP 端點或 Psiphon 路線），但沒有找到。深度搜尋會不限時間地繼續尋找，可能需要數小時，並消耗大量電量和 CPU。",
-        "start": "深度搜尋",
-        "notNow": "稍後再說",
-        "failed": "無法開始深度搜尋。"
-      },
       "insecure": {
         "badge": "不安全",
         "title": "此代理不安全",
@@ -342,6 +348,14 @@
         "tlsInsecure": "此代理以不安全模式使用 TLS，且沒有固定憑證：它接受任何憑證，因此途中任何人都可以冒充伺服器，讀取或竄改您的流量。",
         "unknown": "核心將此代理標記為不安全（$reason）。",
         "advice": "使用 HTTPS 的網站仍受保護，但其他一切，包括 DNS 和您造訪的網站，都可能被看到。請優先使用帶 TLS、REALITY 或本身加密的代理，或向您的服務商索取安全的設定。"
+      },
+      "serverUpgrade": {
+        "badge": "服務端需升級",
+        "title": "該伺服器需要更新",
+        "realityClassicalKeyShare": "此 REALITY 伺服器未回應當前版本 Hiddify 的握手請求，Hiddify 暫時回退至舊版較小握手連線。該臨時兼容模式將於 ${date} 移除，屆時若伺服器仍未更新將無法繼續連線。",
+        "unknown": "此伺服器依賴的兼容模式（$id）將於 ${date} 移除。",
+        "advice": "如果您自行維護此伺服器，請將其 Xray 核心更新至最新版本（在 3x-ui、Marzban 或管理面板中操作）；若非自建，請將此提示傳送給您的服務商。",
+        "profile": "此設定檔中有伺服器需要更新"
       }
     },
     "profiles": {
@@ -396,16 +410,34 @@
       "nodeCount": "$n 個節點",
       "viewProxies": "檢視節點列表",
       "switchProfile": "切換訂閱",
+      "protection": {
+        "fullMsg": "此設定檔已由服務商加密。您可以正常連線使用，但無法查看、編輯或分享其配置內容。",
+        "fieldsMsg": "此設定檔的伺服器、地址和密鑰已加密，您仍可修改其他設定。",
+        "cannotUnderstand": "無法識別此連結。如果這是加密內容，請輸入密碼。",
+        "wrongPassword": "密碼錯誤，請重試。",
+        "password": "密碼",
+        "showPassword": "顯示密碼",
+        "hidePassword": "隱藏密碼",
+        "encryptedValue": "已加密",
+        "replace": "替換",
+        "unlock": "使用密碼解鎖",
+        "unlockMsg": "輸入服務商提供的解密密碼，將此配置恢復為普通可編輯配置。",
+        "unlocked": "配置已解鎖為普通設定檔",
+        "cannotOpen": "當前構建版本的 Hiddify 無法打開應用專屬加密配置，請使用官方發行版。",
+        "notALinkOrConfig": "無法打開加密內容：${reason}",
+        "persian": "波斯語",
+        "english": "英語",
+        "lockPassword": "密碼（可選）",
+        "length": "${chars} 個字元，${sms} 條簡訊",
+        "decryptionPassword": "解密密碼（可選）",
+        "decryptionPasswordHint": "僅憑此密碼可將加密配置還原為普通明文配置",
+        "publicKey": "設定加密公鑰",
+        "publicKeyMsg": "服務商可使用此公鑰為 Hiddify 加密配置（HiddifyCli config encrypt）。"
+      },
       "share": {
         "title": "分享設定檔",
-        "scanHint": "在另一台裝置上用 Hiddify 掃描，即可新增此設定檔",
-        "link": "訂閱連結",
-        "config": "設定",
-        "configHint": "此設定檔執行時使用的完整 JSON，包含您的設定",
         "configFailed": "無法產生設定",
         "copy": "複製",
-        "shareFile": "分享",
-        "saveFile": "儲存",
         "tooLargeToCopy": "內容過大，無法放入剪貼簿：請以檔案分享或儲存",
         "toTv": {
           "button": "傳送到電視",
@@ -415,6 +447,78 @@
           "expired": "電視已不再接受此代碼的連結。請在電視上重新開啟新增設定檔畫面，並掃描新的代碼。",
           "busy": "電視上等待中的連結太多。請先在電視上匯入或捨棄，然後再試一次。",
           "unreachable": "無法連到電視。請確認手機和電視連線到同一個 Wi-Fi 網路。"
+        },
+        "mode": {
+          "lockStep": "加密保護",
+          "lockStepHint": "加密為僅限 Hiddify 應用讀取",
+          "lockNone": "不加密",
+          "lockNoneHint": "任何人都可讀取明文",
+          "lockFields": "關鍵字段",
+          "lockFieldsHint": "伺服器、地址與密鑰加密，其餘選項仍可編輯",
+          "lockWhole": "全部加密",
+          "lockWholeHint": "整體加密，僅限 Hiddify 執行",
+          "linkOnly": "僅偽裝訂閱連結本身：訂閱伺服器返回的內容取決於服務端配置",
+          "noLockEncrypted": "該配置已處於加密狀態，僅支持文字偽裝",
+          "disguiseStep": "文字偽裝",
+          "disguiseStepHint": "將配置偽裝為日常普通文字",
+          "disguiseNone": "無偽裝",
+          "disguiseNoneHint": "保持原始文字格式",
+          "methodNames": {
+            "letters": "字母碼",
+            "mini": "短碼嵌句",
+            "compact": "詞組",
+            "sentence": "自然語句",
+            "stealth": "形近字隱寫",
+            "zwc": "零寬隱寫",
+            "compressed": "壓縮編碼"
+          },
+          "methodHints": {
+            "letters": "目標語言的字母與數字組合，體積最短",
+            "mini": "嵌入日常句子中的簡短編碼",
+            "compact": "易於口述朗讀的詞語清單",
+            "sentence": "外觀自然的日常句子",
+            "stealth": "借助日常文字中的形近字元隱藏資料，僅適合少量位元組",
+            "zwc": "在普通文字中嵌入不可見字元：僅限即時通訊工具傳送，簡訊可能會過濾丟失",
+            "compressed": "標準 gz:// 或 zstd:// 壓縮；僅對長文字更短，不含偽裝效果"
+          },
+          "addDecryptionPassword": "設定解密密碼",
+          "openStep": "打開口令",
+          "openStepHint": "導入該文字時所需的驗證條件",
+          "openNone": "無",
+          "openDevice": "裝置 ID",
+          "openPassword": "密碼",
+          "openNoneHint": "任何安裝 Hiddify 的裝置均可直接打開",
+          "openNoneReadableHint": "任何 Hiddify 均可打開，且文字本身明文可讀",
+          "openNoneDisguisedHint": "偽裝文字始終面向 Hiddify 加密，任意 Hiddify 客戶端均可打開",
+          "openDeviceHint": "僅匹配此裝置 ID 的 Hiddify 可自動打開；在其他裝置上需輸入該 ID 作為密碼。可貼上接收方的裝置 ID 進行綁定；留空則僅限 Hiddify 應用打開。",
+          "openPasswordHint": "必須輸入此密碼才能在 Hiddify 中打開；留空則僅需 Hiddify 應用即可打開。",
+          "deviceId": "裝置 ID（HWID）",
+          "shareText": "傳送文字",
+          "shareTextHint": "直接傳送文字內容至聊天軟體或簡訊",
+          "shareFile": "傳送檔案",
+          "shareFileHint": "作為 .${ext} 附件傳送",
+          "saveDevice": "儲存檔案",
+          "saveDeviceHint": "儲存為本機 .${ext} 文件",
+          "tooLongForMethod": "當前內容過長，不適用此偽裝方式",
+          "qrShortest": "當前格式過長無法生成QR Code，QR Code已自動採用最短等效編碼",
+          "miniBefore": "編碼前綴文字",
+          "miniAfter": "編碼後綴文字",
+          "miniHint": "短碼將嵌入前後兩段文字之間；留空則使用內置語句。",
+          "carrierTitle": "載體文字",
+          "carrierZwcHint": "對外顯示的普通消息，配置資料將以不可見字元隱藏其中；留空則使用內置文字。",
+          "carrierStealthHint": "用形近字承載資料的普通文字，載體越長可容納位元組越多；留空則使用內置文字。",
+          "langTitle": "偽裝文字語言",
+          "langRu": "俄語",
+          "langZh": "中文",
+          "noGain": "無壓縮收益",
+          "result": "已就緒，可分享",
+          "chars": "${n} 字元",
+          "sms": "${n} 條簡訊",
+          "smsUnsupported": "不支持簡訊傳送：電信業者網關會剝離不可見字元，請通過即時通訊軟體傳送。",
+          "showAll": "點擊查看完整文字",
+          "fullText": "完整文字",
+          "viewQr": "QR Code",
+          "tooLongForQr": "內容過長無法生成QR Code，請複製、傳送或儲存為文件"
         }
       },
       "msg": {
@@ -460,6 +564,38 @@
           "updateFailing": "更新持續失敗",
           "updateFailingSince": "自 ${date} 起更新失敗"
         }
+      },
+      "updateAll": {
+        "title": "正在更新訂閱",
+        "doneTitle": "訂閱更新完成",
+        "preparing": "正在準備…",
+        "progress": "${done} / ${total}",
+        "background": "轉入背景繼續",
+        "pill": "正在更新 ${done}/${total}",
+        "pillDone": "更新完成",
+        "waiting": "等待中",
+        "updating": "更新中…",
+        "updated": "已更新",
+        "local(plural, param=count)": {
+          "one": "$count 個本機檔案配置無線上更新連結",
+          "other": "$count 個本機檔案配置無線上更新連結"
+        },
+        "stat": {
+          "updated": "已更新",
+          "files": "本機檔案",
+          "failed": "失敗"
+        },
+        "allGood": "所有訂閱均已是最新狀態",
+        "none": "沒有可線上更新的訂閱",
+        "stale": {
+          "title": "連續失敗超過 3 天",
+          "hint": "以下訂閱已連續超過 3 天無法更新，是否一並刪除？",
+          "since": "自 ${date} 起持續失敗",
+          "delete(plural, param=count)": {
+            "one": "刪除 $count 項",
+            "other": "刪除 $count 項"
+          }
+        }
       }
     },
     "profileDetails": {
@@ -480,6 +616,132 @@
         "adminPreferencePreferAdmin": "一律使用管理員權限",
         "adminPreferencePreferNoAdmin": "一律不使用管理員權限繼續",
         "adminPreferenceReset": "每次詢問是否使用管理員權限"
+      }
+    },
+    "configEditor": {
+      "proxies": "代理節點",
+      "endpoints": "端點",
+      "addProxy": "新增節點",
+      "search": "搜索節點",
+      "editAsJson": "以 JSON 編輯",
+      "jsonTitle": "JSON 配置源碼",
+      "emptyTitle": "暫無代理節點",
+      "emptyBody": "選擇協議後通過簡短嚮導配置伺服器、傳輸層與安全加密，創建後仍可隨時調整所有詳細參數。",
+      "noMatch": "沒有匹配“$query”的節點。",
+      "duplicate": "複製副本",
+      "remove": "移除",
+      "removed": "已移除 $name",
+      "invalidJson": "無效的 JSON：$error",
+      "notAnObject": "配置根節點必須是 JSON 物件。",
+      "unparsable": "當前配置不是 JSON 格式，已切換為純文字展示。",
+      "learnMore": "瞭解更多",
+      "docs": "協議文檔",
+      "newItem": "新增 $protocol",
+      "editItem": "編輯節點",
+      "discardTitle": "捨棄未儲存的更改？",
+      "discardBody": "對此節點所做的修改將會丟失。",
+      "general": "基礎資訊",
+      "security": "傳輸安全",
+      "transport": "傳輸協議",
+      "multiplex": "多路復用",
+      "otherOptions": "更多參數",
+      "connectionOptions": "撥號與連線選項",
+      "connectionOptionsHint": "核心連線該伺服器的方式：前置代理轉發、綁定網卡、超時控制與資料包分片。",
+      "addOption": "新增選項",
+      "searchOptions": "搜索選項",
+      "required": "必填",
+      "invalidNumber": "請輸入有效數字",
+      "outOfRange": "取值範圍：$min 至 $max",
+      "invalidFormat": "格式無效。",
+      "durationHint": "例如 30s、5m 或 1h",
+      "defaultValue": "預設值",
+      "none": "無",
+      "kind": "類型",
+      "addItem": "新增",
+      "addEntry": "新增條目",
+      "addValueHint": "輸入值",
+      "entryName": "名稱",
+      "entryValue": "值",
+      "unknownProtocol": "核心暫未內置“$type”協議表單，已切換為 JSON 模式編輯。",
+      "formView": "表單檢視",
+      "jsonView": "JSON 檢視",
+      "tagTaken": "已存在同名節點，請更換名稱。",
+      "loadFailed": "設定編輯器加載失敗：$error",
+      "pickTitle": "新增代理節點",
+      "pickSubtitle": "選擇您的伺服器所使用的代理協議。",
+      "pickSearch": "搜索協議",
+      "endpointBadge": "端點",
+      "category": {
+        "popular": "常用協議",
+        "wireguard": "WireGuard、WARP 與 MASQUE",
+        "unblock": "強受限網路穿透",
+        "dnsTunnel": "DNS 隧道",
+        "other": "其他協議"
+      },
+      "wizard": {
+        "next": "下一步",
+        "back": "上一步",
+        "skip": "略過",
+        "createDraft": "生成節點草稿",
+        "step": "第 $n / $total 步",
+        "missing": "請先填寫標有 * 的必填項。",
+        "basicsTitle": "伺服器資訊",
+        "basicsSubtitle": "為節點命名並填寫伺服器地址與連線埠。",
+        "nameLabel": "節點名稱",
+        "nameHint": "顯示在節點清單中。",
+        "credentialsTitle": "身份憑據",
+        "credentialsSubtitle": "伺服器驗證身份所需的密鑰或密碼，由您的服務商提供。",
+        "transportTitle": "傳輸方式",
+        "transportSubtitle": "流量發往伺服器的承載方式，請與服務端配置保持一致。",
+        "transportNone": "TCP",
+        "transportNoneHint": "原生 TCP 直連，無額外封裝；在網路允許時延遲最低、速度最快。",
+        "transportWs": "偽裝為網站 WebSocket 流量，支持經由 Cloudflare 等 CDN 中轉。",
+        "transportGrpc": "基於 HTTP/2 的 gRPC 流傳輸，支持經由兼容 gRPC 的 CDN 中轉。",
+        "transportHttpupgrade": "輕量級 HTTP Upgrade 協議，開銷低於 WebSocket，兼容絕大多數 CDN。",
+        "transportXhttp": "Xray XHTTP：將流量拆分為普通 HTTP 請求，極難與正常網頁瀏覽區分。",
+        "transportHttp": "原生 HTTP/2 多路流傳輸（不經 CDN 中轉）。",
+        "transportQuic": "基於 UDP 的 QUIC 傳輸，回應快，但部分網路會封鎖 UDP。",
+        "securityTitle": "加密與安全",
+        "securitySubtitle": "連線加密方式及流量在網路鏈路上的外觀特徵。",
+        "securityNone": "無",
+        "securityNoneHint": "不啓用外層 TLS；除非協議自身已加密，否則鏈路途經節點可能讀取流量。",
+        "securityTls": "TLS",
+        "securityTlsHint": "與標準 HTTPS 網站一致的加密傳輸，並校驗服務端證書。",
+        "securityReality": "REALITY",
+        "securityRealityHint": "借用真實知名網站握手特徵的 TLS，服務端無需配置域名與證書。",
+        "reviewTitle": "確認與微調",
+        "reviewSubtitle": "節點草稿將在編輯器中打開，您可以在正式新增前檢查或調整任意參數。"
+      },
+      "manual": {
+        "title": "新增設定檔",
+        "entry": "手動組裝節點配置",
+        "entryHint": "通過嚮導與可視化表單逐個新增 VLESS、WireGuard、WARP 等節點。",
+        "subscriptionTitle": "訂閱連結",
+        "nameHint": "例如：自建節點",
+        "empty": "請至少先新增一個代理節點。"
+      },
+      "treeEditor": {
+        "label": "設定編輯器：  ",
+        "changeEditor": "切換編輯檢視",
+        "tree": "樹狀",
+        "text": "文字",
+        "format": "格式化",
+        "expandAll": "全部展開",
+        "collapseAll": "全部摺疊",
+        "copy": "複製",
+        "search": "搜尋",
+        "next": "下一個",
+        "previous": "上一個",
+        "results": "${n} 項結果",
+        "selectField": "選擇 ${field}",
+        "addNewObject": "新增新節點",
+        "insert": "插入",
+        "append": "追加",
+        "typeString": "字串",
+        "typeNumber": "數字",
+        "typeBoolean": "布林值",
+        "typeObject": "物件",
+        "typeList": "清單"
       }
     },
     "logs": {
@@ -542,6 +804,10 @@
         },
         "reset": "重設選項"
       },
+      "subscription": {
+        "title": "訂閱與裝置標識",
+        "subtitle": "訂閱請求 User-Agent、裝置 ID 與設定加密公鑰"
+      },
       "general": {
         "title": "一般",
         "locale": "語言",
@@ -571,9 +837,47 @@
         "clashApiPort": "Clash API 連接埠",
         "useSystemTlsEngine": "可用時使用系統 TLS",
         "useSystemTlsEngineMsg": "沒有 TLS 指紋的連線，會在系統 TLS 通過此裝置上的檢查後，使用 macOS、iOS 或 Windows 的 TLS；否則看起來會像 Chrome。",
+        "certificateStore": {
+          "title": "受信任根證書庫",
+          "chrome": "Chrome 根證書清單（推薦）",
+          "mozilla": "Mozilla 根證書清單",
+          "system": "當前系統根證書清單"
+        },
         "uploadTestSize": "上傳測試大小",
         "megabytes": "$n MB",
-        "speedTest": "測速"
+        "speedTest": "測速",
+        "subscriptionUserAgent": "訂閱請求 User-Agent",
+        "subscriptionUserAgentDefault": "預設：$userAgent",
+        "sendHwid": "傳送裝置 ID（HWID）",
+        "sendHwidMsg": "供限制裝置數量的訂閱服務統計您的終端裝置",
+        "hwid": "裝置 ID（HWID）",
+        "hwidMsg": "系統會基於此種子為每個訂閱域名派生獨立 ID。您可自定義任意值，或重設生成新的隨機標識。",
+        "hwidAsIsMsg": "原樣傳送給所有訂閱伺服器。可自定義為其他客戶端的 HWID，或重設生成新的隨機標識。",
+        "uniqueHwid": "為不同服務商生成獨立裝置 ID",
+        "uniqueHwidMsg": "防止不同訂閱服務商通過裝置 ID 關聯追蹤同一台裝置；關閉則原樣傳送下方裝置 ID。"
+      },
+      "autoSelect": {
+        "title": "自動選路",
+        "subtitle": "自動為您挑選最優伺服器節點的策略",
+        "goal": "選路目標",
+        "lowest": "速度優先",
+        "lowestDescription": "選用延遲最低的伺服器；當出現明顯更快的節點時自動切換",
+        "stable": "穩定優先",
+        "stableDescription": "初始接入高速節點後保持固定，僅在該節點失效時才切換",
+        "spread": "多路均衡",
+        "spreadDescription": "將不同應用與網站分散到三個優質節點上，且同一網站保持固定出口",
+        "firstAlive": "順序可用",
+        "firstAliveDescription": "按設定檔原有順序選用第一個可連通的節點",
+        "gaming": "遊戲低抖動",
+        "gamingDescription": "兼顧低延遲與低波動：每分鐘檢測一次節點延遲抖動",
+        "streaming": "流媒體模式",
+        "streamingDescription": "高速平穩、避免頻繁切線：同時檢測節點抖動以保證持續吞吐",
+        "checkInterval": "節點測速間隔",
+        "checkIntervalDefault": "$interval（當前目標的預設值）",
+        "jitterNote": "遊戲與流媒體模式會額外測量節點延遲抖動（每次測速會多發少量探測請求）。",
+        "manualNote": "當您在代理頁面手動點選具體節點後，系統將保持該節點，直至您再次在此處重新選擇自動目標。",
+        "balanceGroup": "自動",
+        "spreadNow": "多節點均衡"
       },
       "routing": {
         "title": "路由",
@@ -704,6 +1008,11 @@
               "other": "已新增 $n 個"
             },
             "title": "分享您的變更",
+            "bot": {
+              "where": "將這些應用包名打包為單個文件傳送至我們的 Telegram 機器人 $bot（無需 GitHub 帳號）。請先打開機器人會話，再點擊傳送檔案並在 Telegram 中選擇該機器人。",
+              "open": "打開機器人",
+              "send": "傳送檔案"
+            },
             "action": "在 GitHub 繼續"
           },
           "options": {
@@ -754,6 +1063,7 @@
           "other": "其他"
         },
         "resolveDestination": "解析目的地",
+        "resolveDestinationHint": "先解析域名，使 IP 規則（地區、區域網路）也作用於它們；稍慢一些",
         "ipv6Route": "IPv6",
         "ipv6RouteHelpTitle": "為什麼 IPv6 是關閉的？",
         "ipv6RouteTurnOnTitle": "開啟 IPv6？",
@@ -766,6 +1076,16 @@
           "ipv4OnlyDescription": "應用程式只使用 IPv4。IPv6 會立即被拒絕。",
           "preferIpv4Description": "IPv4 優先。僅在確認支援 IPv6 的代理上使用 IPv6。",
           "preferIpv6Description": "IPv6 優先，僅在確認支援 IPv6 的代理上使用。"
+        },
+        "blockQuic": "攔截 QUIC",
+        "blockQuicHelp": "QUIC（HTTP/3）執行在 UDP 之上。當代理節點本身走 TCP 傳輸（如 XHTTP、WebSocket 或 gRPC）時，在其中嵌套傳輸 QUIC 往往較慢，應用還會等待超時後才回退到 TCP。\n\n攔截 QUIC 可立即拒絕此類 UDP 請求，促使應用第一時間改用 TCP；直連流量不受影響，仍正常使用 QUIC。\n\n預設由訂閱配置決定。",
+        "blockQuicModes": {
+          "profile": "跟隨訂閱",
+          "on": "開啓",
+          "off": "關閉",
+          "profileDescription": "僅在訂閱配置要求攔截時攔截 QUIC。",
+          "onDescription": "拒絕經由代理轉發的 QUIC 流量，促使應用立即走 TCP。",
+          "offDescription": "允許 QUIC 經由代理轉發，忽略訂閱中的攔截聲明。"
         }
       },
       "dns": {
@@ -800,6 +1120,8 @@
           "router": "路由器"
         },
         "strictRoute": "嚴格路由",
+        "autoRedirect": "自動重定向（nftables）",
+        "autoRedirectHint": "提升 Linux 下的路由轉發性能；若本機同時執行其他 VPN（如 OpenVPN、WireGuard）且無法訪問其子網，請關閉此項。",
         "tunImplementation": "TUN 實現",
         "tunImplementations": {
           "sing15": "Sing 15",
@@ -1135,6 +1457,235 @@
           "conduitPairingId": "Conduit 配對 ID"
         }
       }
+    },
+    "leakTest": {
+      "title": "洩漏檢測",
+      "entry": "檢查連線洩漏",
+      "again": "重新檢測",
+      "hero": {
+        "running": "正在檢測當前連線安全性…",
+        "progress": "已完成 ${done} / ${total} 項檢測",
+        "safe": "未發現任何洩漏",
+        "safeMsg": "外部網站僅看到您的代理出口，真實網路已隱藏。",
+        "unsure": "有 1 項需留意確認",
+        "unsureMsg": "檢測到代理出口之外的伺服器回應，請查看下方詳情確認是否屬於您的本地網路。",
+        "leak": "檢測到連線洩漏",
+        "leakMsg": "外部網站可能探測到您的真實網路環境，請按下方提示修復。",
+        "unknown": "檢測未能全部完成",
+        "unknownMsg": "部分檢測伺服器未回應，請稍後重試。",
+        "disconnected": "連線後再執行檢測",
+        "disconnectedMsg": "洩漏檢測用於驗證代理開啓期間外部網站能夠獲知哪些網路特徵。",
+        "waiting": "正在等待隧道就緒…",
+        "localProxy": "開始檢測前還差一步",
+        "localProxyMsg": "Android 系統會將 Hiddify 自身排除在 VPN 隧道外，因此檢測請求需經由 Hiddify 本地混合連線埠發出。請允許在 VPN 執行期間保持本地代理連線埠開啓。",
+        "allowLocalProxy": "開啓連線埠並檢測"
+      },
+      "route": {
+        "you": "本機",
+        "proxy": "代理",
+        "sites": "目標網站"
+      },
+      "identity": {
+        "title": "外部網站看到的地址",
+        "throughProxy": "經由代理顯示的出口地址",
+        "withoutProxy": "您的真實本地公網地址",
+        "notFound": "未能獲取",
+        "hint": "點擊地址可顯示完整內容，長按可複製。",
+        "region": "推測您所在的地區",
+        "regionFrom": "依據您的${sources}"
+      },
+      "kind": {
+        "proxy": "您的代理",
+        "publicDns": "公共 DNS",
+        "yours": "您的真實網路",
+        "other": "非代理出口",
+        "yourCountry": "您所在國家/地區",
+        "configuredDns": "已配置 DNS"
+      },
+      "source": {
+        "network": "行動網路",
+        "sim": "SIM 卡歸屬",
+        "timeZone": "系統時區",
+        "setting": "地區選項",
+        "language": "系統語言"
+      },
+      "dns": {
+        "title": "DNS 解析",
+        "about": "DNS 負責將網站域名轉換為 IP 地址；任何應答 DNS 的伺服器都能看到您訪問過哪些網站域名。",
+        "checking": "正在檢測實際應答的 DNS 伺服器…",
+        "safe": "域名查詢已全部經由代理隧道完成",
+        "unsure": "存在代理出口以外的 DNS 伺服器參與應答",
+        "leak": "您的本地網路電信業者可以看到您訪問的網站域名",
+        "leakCountry": "位於您所在國家/地區的 DNS 伺服器可以看到您的訪問域名",
+        "unknown": "DNS 檢測伺服器未回應",
+        "servers": "實際應答的 DNS 伺服器",
+        "unsureTip": "如果 ${org} 是您的本地寬頻/移動電信業者，則說明存在 DNS 洩漏；若不是，則是代理節點選用的上游解析器，不會暴露您的真實身份。",
+        "leakTipProxy": "在僅代理/系統代理模式下，未接入代理的應用會直接向本地網路發起 DNS 解析。切換至 VPN（TUN）模式可接管所有應用的 DNS。",
+        "leakTipVpn": "域名解析繞過了代理隧道，請將遠端 DNS 修改為可靠的公共 DNS（例如 1.1.1.1）。",
+        "notAnswered": "您配置的遠端 DNS 伺服器未直接應答",
+        "notAnsweredTip": "${server} 未通過代理返回回應，Hiddify 已自動改用備用 DNS 完成解析（解析流量依然經過代理保護）。建議檢查該 DNS 地址或更換其他遠端 DNS。",
+        "yourServer": "已配置的遠端 DNS",
+        "answered": "已通過代理正常應答域名查詢",
+        "notAnsweredShort": "未回應，已由備用 DNS 接管",
+        "notFound": "未能查詢到該伺服器地址"
+      },
+      "webrtc": {
+        "title": "WebRTC",
+        "about": "瀏覽器使用 WebRTC 進行音視頻通話；即使開啓了代理，網頁仍可能通過 STUN 探測您的真實網卡公網地址。",
+        "checking": "正在通過 STUN 伺服器探測 WebRTC 暴露地址…",
+        "safe": "WebRTC 僅顯示您的代理出口地址",
+        "blocked": "UDP 出站已被阻斷，WebRTC 未暴露任何地址",
+        "blockedTip": "UDP 被阻斷期間，瀏覽器端網頁音視頻通話可能無法建立。",
+        "unsure": "WebRTC 顯示了非代理出口地址",
+        "leak": "WebRTC 暴露了您的真實公網地址",
+        "leakCountry": "WebRTC 暴露了位於您所在國家/地區的地址",
+        "noAnswer": "無回應",
+        "unsureTip": "如果 ${org} 是您的本地網路電信業者，則 WebRTC 已暴露您的真實網路。",
+        "leakTipProxy": "系統代理模式不會接管瀏覽器的原生 UDP 流量。請改用 VPN（TUN）模式，或在瀏覽器設定中禁用 WebRTC。",
+        "leakTipV6": "您的 IPv6 流量繞過了代理隧道。請在路由設定中啓用 IPv6 代理，或關閉裝置的 IPv6 網路。",
+        "leakTipVpn": "UDP 流量繞過了代理隧道。請在瀏覽器中關閉 WebRTC 或安裝防 WebRTC 洩漏擴充功能。"
+      },
+      "browser": {
+        "title": "Cookie 與瀏覽器指紋",
+        "verdict": "取決於您使用的瀏覽器，而非代理層",
+        "about": "即便更換了 IP 地址，網站仍可通過 Cookie 與瀏覽器軟硬件特徵指紋識別您的身份。代理無法替瀏覽器抹除指紋，但隱私瀏覽器可以。",
+        "tipPrivate": "訪問不希望關聯個人身份的網站時請使用無痕/隱私窗口。",
+        "tipCookies": "攔截第三方 Cookie 並開啓瀏覽器防追蹤保護。",
+        "browsers": "抗指紋追蹤的隱私瀏覽器",
+        "browsersAbout": "網站可根據窗口尺寸、時區、操作系統版本、字體庫以及 Canvas 渲染和音頻特徵區分不同裝置。以下瀏覽器通過兩種路線隱藏個體特徵：",
+        "randomOrder": "每次隨機排序展示，不分先後排名。",
+        "uniform": "千人一面（統一特徵）",
+        "randomized": "每站隨機（動態混淆）",
+        "mullvad": "Mullvad Browser：所有用戶呈現完全一致的標準窗口尺寸（信箱留白）、UTC 時區、統一系統版本號，並屏蔽 Canvas、音頻與字體指紋。與 Tor 項目合作開發但不走 Tor 網路，非常適合搭配代理使用。",
+        "tor": "Tor Browser：擁有與 Mullvad Browser 相同的統一抗指紋能力，流量經由 Tor 洋蔥網路傳輸。",
+        "librewolf": "LibreWolf：預設開啓抗指紋保護、信箱窗口留白與 UTC 時區的硬化版 Firefox，內置 uBlock Origin。",
+        "brave": "Brave：預設攔截追蹤器，並對不同網站動態隨機化 Canvas、音頻與字體指紋使跨站追蹤失效（但會報告真實窗口尺寸）。",
+        "extensions": "謹慎安裝瀏覽器擴充功能：擴充功能不僅能讀取網頁內容、Cookie 與鍵盤輸入，而且每多裝一個擴充功能都會讓您的瀏覽器特徵更獨特。建議僅保留瀏覽器自帶組件（如 Mullvad Browser 與 LibreWolf 內置的 uBlock Origin），不要安裝非完全信任的擴充功能。",
+        "tipTest": "線上測試您的瀏覽器在網站眼中的獨特程度。",
+        "test": "測試瀏覽器指紋"
+      },
+      "action": {
+        "useVpn": "切換為 VPN 模式",
+        "dnsSettings": "DNS 設定",
+        "routingSettings": "路由設定"
+      },
+      "details": {
+        "network": "所屬網路",
+        "range": "網段範圍",
+        "place": "地理位置",
+        "timeZone": "所在時區",
+        "registered": "註冊地：${country}"
+      },
+      "ipv6": {
+        "title": "IPv4 與 IPv6",
+        "about": "許多寬頻與移動網路同時支持 IPv4 和 IPv6。若代理僅接管 IPv4，IPv6 流量可能繞過隧道直接暴露真實地址。",
+        "checking": "正在分別檢測 IPv4 與 IPv6 出口地址…",
+        "safe": "IPv6 流量已正常經由代理轉發",
+        "none": "當前無 IPv6 出站連線，不存在 IPv6 洩漏風險",
+        "unsure": "IPv6 出站網路與 IPv4 代理出口不一致",
+        "leak": "IPv6 流量繞過了代理隧道",
+        "leakCountry": "IPv6 暴露了您所在國家/地區的地址",
+        "unknown": "IPv4 / IPv6 檢測伺服器未回應",
+        "unsureTip": "如果 ${org} 是您的本地電信業者，說明 IPv6 流量已繞過代理。請在路由設定中開啓 IPv6 代理，或在本機禁用 IPv6。",
+        "leakTip": "您的 IPv6 流量繞過了代理隧道。請在路由設定中開啓 IPv6 代理，或在本機禁用 IPv6。",
+        "noAnswer": "未出站",
+        "preferred": "優先協議",
+        "fallback": "回退協議"
+      },
+      "torrent": {
+        "title": "BT / Torrent 下載",
+        "about": "BT 客戶端會向 Tracker 與對等節點廣播本機監聽地址；即使瀏覽器走了代理，BT 軟體仍可能直連洩漏真實 IP。",
+        "idle": "可選：檢測您的 BT 下載客戶端",
+        "waiting": "正在等待 BT 客戶端向測試 Tracker 宣告地址…",
+        "safe": "BT 客戶端對外顯示的是代理出口地址",
+        "unsure": "BT 客戶端顯示了非代理出口地址",
+        "leak": "BT 客戶端暴露了您的真實公網地址",
+        "leakCountry": "BT 客戶端暴露了您所在國家/地區的地址",
+        "howTo": "將此磁力連結新增到您的 BT 客戶端中。它不會下載任何文件，僅由 ipleak.net 的測試 Tracker 記錄客戶端上報的 IP 地址，數秒內即可在此顯示結果。",
+        "start": "生成測試磁力連結",
+        "copy": "複製連結",
+        "open": "在 BT 軟體中打開",
+        "port": "連線埠 ${port}",
+        "unsureTip": "如果 ${org} 是您的本地網路電信業者，說明 BT 客戶端繞過了代理。",
+        "leakTip": "您的 BT 客戶端繞過了代理隧道。請啓用全局 VPN（TUN）模式，或在 BT 軟體設定中手動指定 Hiddify 本地 SOCKS5/HTTP 代理連線埠。",
+        "noAnswer": "ipleak.net 暫未回應，正在重試…"
+      },
+      "services": {
+        "title": "主流服務連通性",
+        "about": "模擬瀏覽器經由當前代理訪問各項線上服務，檢測是否可用以及服務識別出的所在國家/地區。點擊任一服務可查看詳細握手判定依據。",
+        "running": "已回應 ${done} / ${total}",
+        "summary": "${available} / ${total} 項可用"
+      },
+      "more": {
+        "title": "網站還能獲知的其他特徵",
+        "verdict": "由瀏覽器與系統權限決定",
+        "about": "除 IP 地址外，瀏覽器還會向網站暴露系統時區與首選語言，並可能請求定位權限。代理不會改變這些本地屬性。",
+        "timeZone": "系統時區",
+        "languages": "語言清單",
+        "unknown": "未知",
+        "mismatch": "您的系統時區位於 ${country}，但代理 IP 位於其他地區，網站可能借此識別出您正在使用代理。",
+        "tipLocation": "禁止瀏覽器獲取地理位置權限，或設為每次詢問。",
+        "test": "前往 ipleak.net 查看完整報告"
+      },
+      "copied": "已複製",
+      "privacy": "本檢測僅向 ipleak.net、bash.ws、ip.sb 以及 Google / Cloudflare 公共 STUN 伺服器發起探測，不會向 Hiddify 傳送任何資料。"
+    },
+    "killSwitch": {
+      "title": "防洩漏鎖網（KillSwitch）",
+      "subtitle": "即使 VPN 意外中斷也絕不洩漏真實流量",
+      "on": "已開啓",
+      "off": "已關閉",
+      "modeLocked": "防火牆防洩漏已啓用，連線模式已鎖定為 VPN（TUN）",
+      "stopHint": "防誤觸保護已啓用：請長按主頁連線按鈕中斷連線，或在防火牆設定中關閉“長按中斷連線保護”。",
+      "holdToStop": "長按中斷連線",
+      "tipBlocks": "嚴禁任何流量繞過 VPN 隧道",
+      "tipHold": "長按連線按鈕方可中斷連線",
+      "tipStrict": "鎖定 VPN 模式、嚴格路由並禁用本國/地區直連繞過",
+      "heroOn": "所有網路流量僅允許經由 VPN 隧道出入",
+      "heroOff": "開啓後可徹底阻斷隧道外的一切非授權流量",
+      "how": {
+        "title": "保護機制說明",
+        "vpn": "強制執行在啓用嚴格路由的 VPN（TUN）模式，接管所有應用流量。",
+        "region": "本國/地區網站同樣經由代理轉發，不再直連繞過。",
+        "drop": "在隧道建立期間以及意外掉線或核心異常退出時，自動阻斷直連流量以防洩漏。",
+        "hold": "必須長按主頁連線按鈕才能中斷連線連線，防止誤觸裸奔。"
+      },
+      "options": "保護選項",
+      "firewall": "系統級防火牆阻斷",
+      "firewallSubtitle": "寫入操作系統內核防火牆規則阻斷隧道外流量，即使核心程序崩潰依然生效。",
+      "firewallStatus": "防火牆狀態",
+      "firewallActive": "已生效：隧道外流量已被攔截",
+      "firewallInactive": "未生效",
+      "firewallUnknown": "待確認：連線一次後即可校驗",
+      "firewallCheck": "重新檢查",
+      "allowLan": "允許區域網路通信",
+      "allowLanSubtitle": "鎖網期間仍允許訪問本地打印機、NAS 與路由器。",
+      "hold": "長按中斷連線保護",
+      "holdSubtitle": "單擊連線按鈕、系統匣選單、通知列或快速設定磚均不會意外中斷連線 VPN，須長按連線按鈕中斷連線。",
+      "quick": "在快速設定中顯示",
+      "quickSubtitle": "開啓期間始終在快速設定面板中顯示。",
+      "alwaysOn": "始終開啓 VPN",
+      "alwaysOnSubtitle": "建議同時在 Android 系統設定中開啓“阻斷未通過 VPN 的連線”，使 Hiddify 未執行時也能保持鎖網。",
+      "leakTest": "執行洩漏檢測",
+      "leakTestSubtitle": "驗證網站當前能看到哪些網路資訊",
+      "warning": {
+        "title": "確認開啓防洩漏鎖網？",
+        "intro": "Hiddify 將確保所有網路位元組嚴格限制在 VPN 隧道內，這意味著：",
+        "noInternet": "當 VPN 掉線或無法連線時，裝置將暫時斷網，直至重新連上或手動關閉防火牆鎖網。",
+        "vpnMode": "啓用期間強制鎖定 VPN（TUN）模式，不可切換為僅代理。",
+        "admin": "桌面端需要管理員/Root 權限以維護系統內核防火牆規則。",
+        "region": "您所在地區的國內網站也將走代理轉發，訪問速度可能受節點影響。",
+        "hold": "中斷連線連線時需長按主頁連線按鈕。",
+        "confirm": "確認開啓",
+        "system": "Apple 系統網路擴充功能會將全部流量導入隧道並在掉線時自動阻斷，無需額外管理員權限。"
+      },
+      "bySystem": "由系統隧道接管",
+      "bySystemSubtitle": "Apple 系統網路擴充功能會將全部流量導入隧道並在掉線時自動阻斷，無需額外防火牆提權。",
+      "releaseFailed": {
+        "title": "系統防火牆規則仍處於啓用狀態",
+        "msg": "Hiddify 背景服務未回應，防火牆阻斷規則可能仍在攔截網路。您可在防火牆設定中點擊“緊急恢復網路”，或以管理員身份執行：HiddifyCli admin_bgservice killswitch release",
+        "ok": "知道了"
+      }
     }
   },
   "components": {
@@ -1349,9 +1900,103 @@
       "country": "國家",
       "tapToTest": "點擊測試",
       "error": "失敗原因",
+      "realityRejected": "伺服器拒絕了當前握手：節點連結可能已過期（公鑰、Short ID 或 SNI 已變更），請向服務商重新獲取最新訂閱，並檢查裝置系統時間是否準確。",
       "keepLoaded": "固定代理",
       "keepLoadedBody": "無論延遲多高，它都會和最快的代理一起保持載入並接受測試。",
-      "changeCountry": "變更國家"
+      "changeCountry": "變更國家",
+      "services": "服務解鎖檢測"
+    },
+    "serviceCheck": {
+      "title": "服務解鎖與出口檢測",
+      "subtitle": "檢測主流線上服務經由當前節點是否可用，以及各平台識別出的地區歸屬",
+      "checkAgain": "重新檢測",
+      "request": "申請新增檢測服務",
+      "failed": "檢測無法執行：${error}",
+      "seenAs": "出口識別為 ${ip}",
+      "categories": {
+        "ai": "AI 平台",
+        "streaming": "流媒體",
+        "social": "社交與搜索",
+        "ipReputation": "IP 純淨度"
+      },
+      "status": {
+        "checking": "檢測中…",
+        "available": "可用",
+        "partial": "部分可用",
+        "blocked": "受限/封鎖",
+        "unknown": "未知",
+        "failed": "無回應"
+      },
+      "services": {
+        "googleSearch": "Google 搜索",
+        "wikipediaEditing": "維基百科編輯",
+        "steam": "Steam 商店",
+        "ipType": "IP 屬性與風險"
+      },
+      "details": {
+        "originalsOnly": "僅支持 Netflix 自制劇",
+        "captcha": "觸發 Google 驗證碼（CAPTCHA）",
+        "editingBlocked": "當前 IP 被限制編輯維基百科",
+        "notOffered": "未在該國家/地區提供服務",
+        "challenge": "網站要求瀏覽器完成真人驗證挑戰",
+        "googlePlaces": "Google 搜索頁將該 IP 歸為 ${country}；Gemini 則按 IP 實際註冊地判定",
+        "offeredFrom": "訂閱起售價 ${price}",
+        "noPlan": "頁面未提供任何訂閱方案且未說明原因"
+      },
+      "sheet": {
+        "howChecked": "檢測原理說明",
+        "requests": "經由代理髮起的請求",
+        "noRequests": "本次檢測未發起網路請求",
+        "noAnswer": "無回應",
+        "time": "${ms} ms",
+        "error": "無回應：${error}",
+        "redirects": "重定向鏈路",
+        "location": "重定向至",
+        "found": "判定依據",
+        "answer": "回應摘要",
+        "copy": "複製檢測詳情",
+        "copied": "已複製",
+        "report": "回報誤判結果"
+      },
+      "about": {
+        "chatgpt": "請求 OpenAI 接口查詢當前出口所在國家是否受支持（不支持的地區會返回“unsupported_country”）；國家歸屬由 chatgpt.com 前置的 Cloudflare 節點判定。",
+        "claude": "訪問 claude.ai 且不自動跟隨跳轉：在未開放地區，服務端會跳轉至地區不可用提示頁；國家歸屬由 claude.ai 前置的 Cloudflare 判定。",
+        "gemini": "訪問 gemini.google.com（須不觸發驗證碼正常回應），查詢出口 IP 所屬國家並核對是否在 Google 官方 Gemini 支持地區清單中。Google 網頁有時會將 VPN 出口識別為用戶常駐國，僅供輔助參考。",
+        "grok": "訪問 grok.com，讀取 xAI 對當前出口 IP 的國家歸屬判定及頁面是否提示地區受限。",
+        "copilot": "訪問 copilot.microsoft.com 並讀取其共用的 Bing 服務對該出口 IP 的地區歸屬判定。",
+        "antigravity": "訪問 antigravity.google 並核對出口 IP 所屬國家是否在 Google Antigravity 支持清單中（實際可用性還受您登入的 Google 帳號歸屬地影響）。",
+        "netflix": "同時探測一部全球通用的 Netflix 自制劇與一部非自制授權片源（僅在住宅/非標記 IP 下可播），並從重定向地址提取解鎖地區；若僅前者可開則為“僅自制劇”。",
+        "youtubePremium": "訪問 youtube.com/premium 檢查是否展示可購買方案（價格與試用按鈕）；不開放地區會明確提示“您所在的國家/地區無法使用 YouTube Premium”。",
+        "spotify": "訪問 spotify.com/premium（不自動跟隨重定向），從跳轉目標地址讀取識別出的國家/地區。",
+        "primeVideo": "訪問 primevideo.com，讀取頁面識別的服務區屬及是否包含地區受限提示。",
+        "tiktok": "訪問 tiktok.com 並讀取頁面分配的運營地區代碼。",
+        "googleSearch": "發起 Google 搜索請求：若出口 IP 被視為自動化流量，Google 會攔截至 CAPTCHA 驗證碼頁或返回請求過多拒絕。",
+        "wikipediaEditing": "打開維基百科沙盒編輯頁，檢查當前出口 IP 是否因屬於公開代理或機房網段而被禁止編輯。",
+        "steam": "訪問 Steam 商店首頁，讀取其當前定價結算所使用的國家/地區。",
+        "ipType": "通過 ipquery.io 查詢出口 IP 的地理位置、網路類型（住宅、機房、VPN、代理或 Tor）及風控評分；若 ipquery.io 未回應則回退至 Cloudflare 國家識別。"
+      },
+      "address": {
+        "title": "各服務看到的出口地址",
+        "network": "自治網路",
+        "isp": "電信業者 / 組織",
+        "timeZone": "所在時區",
+        "coordinates": "經緯度坐標",
+        "risk": "風控風險分",
+        "riskLow": "低風險",
+        "riskMedium": "中等風險",
+        "riskHigh": "高風險",
+        "kinds": {
+          "residential": "原生住宅",
+          "datacenter": "資料中心 / 機房",
+          "vpn": "商業 VPN",
+          "proxy": "公共代理",
+          "tor": "Tor 出口",
+          "mobile": "行動網路"
+        },
+        "source": "資料來源：${source}",
+        "copy": "複製出口地址",
+        "copied": "出口地址已複製"
+      }
     },
     "windowClosing": {
       "askEachTime": "每次詢問",
@@ -1441,8 +2086,7 @@
         "bannerMsg": "描述發生了什麼，然後點擊繼續",
         "stop": "停止",
         "ended": "詳細日誌已結束。請從「回報問題」傳送報告。"
-      },
-      "send": "傳送報告"
+      }
     },
     "keepTop": {
       "title": "大型訂閱",
@@ -1456,6 +2100,10 @@
       "pickByHand": "自己選擇代理",
       "region": "地區",
       "anyRegion": "任何地區",
+      "kind": "協議篩選",
+      "anyKind": "任意協議",
+      "protocols": "代理協議",
+      "transports": "傳輸層",
       "keepAnswering": "保留有回應的",
       "keepingAnswering": "只執行有回應的",
       "answering": "有回應",
@@ -1495,6 +2143,8 @@
       "protocol": "協定",
       "country": "國家",
       "anyProtocol": "任意協定",
+      "transport": "傳輸方式",
+      "anyTransport": "任意傳輸方式",
       "anyCountry": "任意國家",
       "otherCountries": "其他"
     },
@@ -1595,7 +2245,32 @@
       "notFound": "未找到設定檔",
       "invalidConfig": "設定無效",
       "invalidUrl": "URL 無效",
-      "canceledByUser": "使用者已取消"
+      "canceledByUser": "使用者已取消",
+      "content": {
+        "empty": {
+          "title": "訂閱返回內容為空",
+          "why": "服務商訂閱伺服器在此連結上未返回任何資料。"
+        },
+        "html": {
+          "title": "該連結返回的是普通網頁",
+          "why": "伺服器返回了 HTML 網頁而非代理訂閱內容，連結可能有誤或需要網頁登入認證。"
+        },
+        "unreadable": {
+          "title": "未在訂閱中找到可用節點",
+          "why": "Hiddify 無法從返回內容中解析出任何有效的代理伺服器配置。"
+        },
+        "tips": [
+          "請向您的服務商重新獲取最新訂閱連結，並確保完整複製",
+          "該連結可能是其他專用客戶端格式，請向服務商索取兼容 Hiddify / Sing-box / Clash 的訂閱連結"
+        ],
+        "received": "實際接收內容",
+        "headers": "回應頭",
+        "body": "正文內容",
+        "noHeaders": "無 HTTP 回應頭（內容來自剪貼簿或本機檔案）",
+        "truncated": "前 $shown / 共 $total 位元組",
+        "copy": "複製接收內容",
+        "reason": "失敗原因"
+      }
     },
     "download": {
       "details": "詳細資訊",
@@ -1735,7 +2410,8 @@
       "unexpected": "意外失敗",
       "missingVpnPermission": "缺少 VPN 權限",
       "missingNotificationPermission": "缺少通知權限",
-      "core": "核心錯誤"
+      "core": "核心錯誤",
+      "serviceLost": "VPN 背景服務已停止"
     },
     "singbox": {
       "serviceNotRunning": "服務未運行",

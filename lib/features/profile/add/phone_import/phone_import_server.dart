@@ -93,11 +93,13 @@ class PhoneImportServer {
       _locked.complete();
     }
     for (final ev in snap.entries) {
+      final parsedAddr = InternetAddress.tryParse(ev.fromIp);
+      if (parsedAddr == null) continue;
       if (!_entries.isClosed) {
         _entries.add(
           PhoneEntry(
             text: ev.text,
-            from: InternetAddress(ev.fromIp),
+            from: parsedAddr,
             at: DateTime.fromMillisecondsSinceEpoch(ev.timestampMs),
           ),
         );

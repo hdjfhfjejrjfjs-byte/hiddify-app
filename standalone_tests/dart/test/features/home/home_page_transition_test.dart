@@ -80,6 +80,7 @@ void main() {
       addTearDown(connCtrl.close);
 
       final container = ProviderContainer(
+        retry: (_, _) => null,
         overrides: [
           sharedPreferencesProvider.overrideWith((_) => Future.value(prefs!)),
           translationsProvider.overrideWith((_) => Future.value(zh)),
@@ -138,6 +139,9 @@ void main() {
 
       expect(find.byType(ConnectionButton), findsOneWidget);
       expect(find.text(zh.connection.tapToConnect), findsWidgets);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 11));
     },
   );
 }

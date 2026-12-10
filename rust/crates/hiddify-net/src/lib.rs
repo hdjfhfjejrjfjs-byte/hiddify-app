@@ -41,7 +41,7 @@ pub fn is_url(input: &str) -> bool {
     static URL_RE: OnceLock<Regex> = OnceLock::new();
     let re = URL_RE.get_or_init(|| {
         Regex::new(
-            r"^(?:(?:https?|ftp)://)(?:\S+(?::\S*)?@)?(?:(?:[0-9]{1,3}\.){3}[0-9]{1,3}|(?:(?:[a-z\u{00a1}-\u{d7ff}\u{e000}-\u{10ffff}0-9]+-?)*[a-z\u{00a1}-\u{d7ff}\u{e000}-\u{10ffff}0-9]+)(?:\.(?:[a-z\u{00a1}-\u{d7ff}\u{e000}-\u{10ffff}0-9]+-?)*[a-z\u{00a1}-\u{d7ff}\u{e000}-\u{10ffff}0-9]+)*(?:\.(?:[a-z\u{00a1}-\u{d7ff}\u{e000}-\u{10ffff}]{2,})))(?::\d{2,5})?(?:/[^\s]*)?#?.*\z",
+            r"^(?:(?:https?|ftp)://)(?:\S+(?::\S*)?@)?(?:(?:[0-9]{1,3}\.){3}[0-9]{1,3}|(?:(?:[a-z\u{00a1}-\u{d7ff}\u{e000}-\u{10ffff}0-9]+-+)*[a-z\u{00a1}-\u{d7ff}\u{e000}-\u{10ffff}0-9]+)(?:\.(?:[a-z\u{00a1}-\u{d7ff}\u{e000}-\u{10ffff}0-9]+-+)*[a-z\u{00a1}-\u{d7ff}\u{e000}-\u{10ffff}0-9]+)*(?:\.(?:[a-z\u{00a1}-\u{d7ff}\u{e000}-\u{10ffff}]{2,})))(?::\d{2,5})?(?:/[^\s]*)?#?.*\z",
         )
         .expect("valid url regex")
     });

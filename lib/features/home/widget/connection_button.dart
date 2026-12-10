@@ -19,12 +19,12 @@ import 'package:hiddify/features/chain/overview/chain_mode_icon.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/home/widget/eclipse_button_painter.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/proxy/model/connection_health.dart';
 import 'package:hiddify/features/proxy/model/proxy_entity.dart';
-import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/gen/assets.gen.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -72,7 +72,7 @@ class ConnectionButton extends HookConsumerWidget {
     };
     // With the kill switch on, a tap does not stop the connection: only holding the button until
     // its ring fills does, so a stray tap never sends the traffic out unprotected.
-    final killSwitch = ref.watch(ConfigOptions.killSwitchHoldToStop);
+    final killSwitch = ref.watch(FirewallPreferences.holdToStopActive);
     final holdToStop = killSwitch && stop != null;
     final onTap = switch (status) {
       AsyncData(value: Disconnected()) || AsyncError() => () => _connect(ref),
@@ -526,9 +526,9 @@ class _ConnectionButton extends HookWidget {
                             onLongPress: onHold == null ? null : () {},
                             onFocusChange: (value) => focused.value = value,
                             focusColor: Colors.transparent,
-                            hoverColor: Colors.black.withValues(alpha: .05),
-                            highlightColor: Colors.black.withValues(alpha: .06),
-                            splashColor: Colors.black.withValues(alpha: .08),
+                            hoverColor: theme.colorScheme.onSurface.withValues(alpha: .05),
+                            highlightColor: theme.colorScheme.onSurface.withValues(alpha: .06),
+                            splashColor: theme.colorScheme.onSurface.withValues(alpha: .08),
                             child: useImage ? Padding(padding: const EdgeInsets.all(36), child: image.image()) : null,
                           ),
                         ),

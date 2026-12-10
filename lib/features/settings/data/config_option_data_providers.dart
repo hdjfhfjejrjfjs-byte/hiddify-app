@@ -1,4 +1,5 @@
 import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -10,6 +11,6 @@ ConfigOptionRepository configOptionRepository(Ref ref) {
   return ConfigOptionRepository(
     preferences: ref.watch(sharedPreferencesProvider).requireValue,
     getConfigOptions: () => ref.read(ConfigOptions.singboxConfigOptions),
-    killSwitch: () => ref.read(ConfigOptions.killSwitch),
+    killSwitch: () => ref.read(FirewallPreferences.isEnabled),
   );
 }

@@ -336,7 +336,6 @@ final class MacOSVPNController: NSObject, FlutterStreamHandler {
                 resources[name] = value.data
             }
             proto.providerConfiguration?["resources"] = resources
-            applyKillSwitch(proto, settingsJSON: arguments["settingsJSON"] as? String)
             manager.protocolConfiguration = proto
             manager.localizedDescription = "Hiddify VPN"
             manager.isEnabled = true
@@ -374,19 +373,6 @@ final class MacOSVPNController: NSObject, FlutterStreamHandler {
                 DispatchQueue.main.async { result(error.map { Self.flutterError($0) }) }
             }
         }
-    }
-
-    /// The kill switch, the way Apple provides one to a VPN app, in the Mac App Store build too:
-    /// with includeAllNetworks, macOS sends all traffic into the tunnel and drops it while the
-    /// tunnel is down, until the user disconnects; excludeLocalNetworks lets the local network
-    /// through when the user allows it. No firewall rule and no administrator rights.
-    private func applyKillSwitch(_ proto: NETunnelProviderProtocol, settingsJSON: String?) {
-        let settings = settingsJSON
-            .flatMap { $0.data(using: .utf8) }
-            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-        let on = settings["kill-switch"] as? Bool ?? false
-        proto.includeAllNetworks = on
-        proto.excludeLocalNetworks = on && (settings["kill-switch-allow-lan"] as? Bool ?? true)
     }
 
     private func stop(completion: @escaping (Error?) -> Void) {

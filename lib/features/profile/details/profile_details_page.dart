@@ -220,6 +220,7 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
                               ],
                               if (Platform.isWindows || Platform.isLinux)
                                 ListTile(
+                                  leading: const Icon(Icons.admin_panel_settings_outlined),
                                   title: Text(t.pages.profileDetails.form.adminPreference),
                                   subtitle: Text(switch (userOverride.adminPreference) {
                                     UserAdminPreference.unset => t.pages.profileDetails.form.adminPreferenceAskEachTime,
@@ -228,8 +229,43 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
                                     UserAdminPreference.preferNoAdmin =>
                                       t.pages.profileDetails.form.adminPreferencePreferNoAdmin,
                                   }),
+                                  onTap: () async {
+                                    final picked = await showDialog<UserAdminPreference>(
+                                      context: context,
+                                      builder: (dialogCtx) => SimpleDialog(
+                                        title: Text(t.pages.profileDetails.form.adminPreference),
+                                        children: [
+                                          for (final choice in UserAdminPreference.values)
+                                            ListTile(
+                                              leading: Icon(
+                                                userOverride.adminPreference == choice
+                                                    ? Icons.radio_button_checked_rounded
+                                                    : Icons.radio_button_off_rounded,
+                                                color: userOverride.adminPreference == choice
+                                                    ? Theme.of(dialogCtx).colorScheme.primary
+                                                    : null,
+                                              ),
+                                              title: Text(switch (choice) {
+                                                UserAdminPreference.unset =>
+                                                  t.pages.profileDetails.form.adminPreferenceAskEachTime,
+                                                UserAdminPreference.preferAdmin =>
+                                                  t.pages.profileDetails.form.adminPreferencePreferAdmin,
+                                                UserAdminPreference.preferNoAdmin =>
+                                                  t.pages.profileDetails.form.adminPreferencePreferNoAdmin,
+                                              }),
+                                              onTap: () => Navigator.of(dialogCtx).pop(choice),
+                                            ),
+                                        ],
+                                      ),
+                                    );
+                                    if (picked != null) {
+                                      ref
+                                          .read(profileDetailsNotifierProvider(id).notifier)
+                                          .setUserOverride(userOverride.copyWith(adminPreference: picked));
+                                    }
+                                  },
                                   trailing: userOverride.adminPreference == UserAdminPreference.unset
-                                      ? null
+                                      ? const Icon(Icons.chevron_right_rounded)
                                       : TextButton(
                                           onPressed: () => ref
                                               .read(profileDetailsNotifierProvider(id).notifier)

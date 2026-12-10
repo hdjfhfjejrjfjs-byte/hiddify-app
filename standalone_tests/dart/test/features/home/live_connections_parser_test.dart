@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/utils/geo_region_resolver.dart';
+import 'package:hiddify/core/utils/ip_network_utils.dart';
+import 'package:hiddify/features/blocklist/model/blocklist_models.dart';
 import 'package:hiddify/features/home/data/destination_geo_resolver.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
 import 'package:hiddify/features/home/notifier/quick_ip_blocklist_controller.dart';
@@ -687,7 +689,11 @@ void main() {
         (cidr: '198.52.10.5/32', rejection: null),
       );
 
-      // Synthetic FakeIPs must never be blocked by IP.
+      // Synthetic FakeIPs (IPv4 198.18.0.0/15 and IPv6 fc00::/18) must never be blocked by IP.
+      expect(isFakeIp('198.18.0.12'), isTrue);
+      expect(isFakeIp('fc00::12'), isTrue);
+      expect(isFakeIp('fc00:3fff:ffff::1'), isTrue);
+      expect(isFakeIp('fd00::1'), isFalse);
       expect(validateBlockableIp('198.18.0.12').rejection, QuickBlockIpStatus.fakeIp);
       expect(validateBlockableIp('198.19.255.1').rejection, QuickBlockIpStatus.fakeIp);
       expect(validateBlockableIp('fc00::12').rejection, QuickBlockIpStatus.fakeIp);
@@ -716,59 +722,48 @@ void main() {
       expect(normalizeSingleIpCidrEntry('not-an-ip'), isNull);
     });
 
-    test('creates, deduplicates, re-enables, and cleans up the IP Blocklist rule without mutating originals', () {
-      final created = buildQuickIpBlocklistRule('198.52.10.5/32');
-      expect(created.name, kQuickIpBlocklistRuleName);
-      expect(created.outbound, Outbound.block);
-      expect(created.enabled, isTrue);
-      expect(created.ipCidrs, ['198.52.10.5/32']);
-
-      // Deduplicates bare IP vs /32 and does not mutate existing instance.
-      final existingBare = Rule(
-        name: kQuickIpBlocklistRuleName,
-        enabled: true,
-        outbound: Outbound.block,
-        network: Network.all,
-        ipCidrs: ['198.52.10.5'],
+    test('QuickBlocklistState.resolveMatches matches IP, CIDR, domain, domainSuffix, and org/ASN entries cleanly', () {
+      final entries = <BlocklistEntry>[
+        const BlocklistEntry(
+          id: 'e-ip',
+          kind: BlocklistEntryKind.ip,
+          value: '198.52.10.5/32',
+          createdAtMs: 1,
+        ),
+        const BlocklistEntry(
+          id: 'e-cidr',
+          kind: BlocklistEntryKind.cidr,
+          value: '198.52.10.0/24',
+          createdAtMs: 2,
+        ),
+        const BlocklistEntry(
+          id: 'e-dom',
+          kind: BlocklistEntryKind.domain,
+          value: 'ads.example.com',
+          createdAtMs: 3,
+        ),
+        const BlocklistEntry(
+          id: 'e-suf',
+          kind: BlocklistEntryKind.domainSuffix,
+          value: 'tracker.org',
+          createdAtMs: 4,
+        ),
+      ];
+      final state = QuickBlocklistState(
+        quickBlockedCidrs: const {'198.52.10.5/32'},
+        quickBlockedSubnets: const {'198.52.10.0/24'},
+        quickBlockedDomains: const {'ads.example.com'},
+        quickBlockedSuffixes: const {'tracker.org'},
+        enabledEntries: entries,
       );
-      final dup = addCidrToQuickBlocklistRule(existingBare, '198.52.10.5/32');
-      expect(dup.added, isFalse);
-      expect(dup.updatedRule.ipCidrs, ['198.52.10.5']);
 
-      // Re-enables a disabled IP Blocklist rule even if the CIDR was already listed.
-      final disabled = Rule(
-        name: kQuickIpBlocklistRuleName,
-        enabled: false,
-        outbound: Outbound.block,
-        network: Network.all,
-        ipCidrs: ['198.52.10.5/32'],
+      final matches = state.resolveMatches(
+        destinationIp: '198.52.10.5',
+        host: 'sub.tracker.org',
       );
-      final reenabled = addCidrToQuickBlocklistRule(disabled, '198.52.10.5/32');
-      expect(reenabled.added, isTrue);
-      expect(reenabled.updatedRule.enabled, isTrue);
-      expect(disabled.enabled, isFalse);
-
-      // Removing last IP from a pure IP Blocklist rule requests deletion.
-      final deleted = removeCidrFromQuickBlocklistRule(created, '198.52.10.5/32');
-      expect(deleted.removed, isTrue);
-      expect(deleted.shouldDelete, isTrue);
-      expect(deleted.updatedRule, isNull);
-      expect(created.ipCidrs, ['198.52.10.5/32']);
-
-      // Removing an IP when other conditions exist preserves the rule.
-      final mixed = Rule(
-        name: kQuickIpBlocklistRuleName,
-        enabled: true,
-        outbound: Outbound.block,
-        network: Network.all,
-        ipCidrs: ['198.52.10.5/32'],
-        domains: ['ads.example.com'],
-      );
-      final kept = removeCidrFromQuickBlocklistRule(mixed, '198.52.10.5/32');
-      expect(kept.removed, isTrue);
-      expect(kept.shouldDelete, isFalse);
-      expect(kept.updatedRule?.ipCidrs, isEmpty);
-      expect(kept.updatedRule?.domains, ['ads.example.com']);
+      expect(matches.map((m) => m.entryId), containsAll(['e-ip', 'e-cidr', 'e-suf']));
+      expect(state.isIpCovered('198.52.10.99'), isTrue);
+      expect(state.isIpCovered('203.0.113.1'), isFalse);
     });
 
     test('extractQuickBlocklistState separates quick-blocklist from custom block rules and skips disabled/direct', () {
@@ -805,34 +800,19 @@ void main() {
       expect(state.isBlocked('203.0.113.77/32'), isFalse);
     });
 
-    test('validates, mutates, and projects quick Domain Blocklist independently of IP Blocklist', () {
+    test('validates quick Domain Blocklist inputs and detects mixed IP/Domain route rules', () {
       expect(validateBlockableDomain('API.GitHub.COM.').domain, 'api.github.com');
       expect(validateBlockableDomain('198.52.10.5').rejection, QuickBlockDomainStatus.invalidDomain);
       expect(validateBlockableDomain('localhost').rejection, QuickBlockDomainStatus.invalidDomain);
       expect(validateBlockableDomain('').rejection, QuickBlockDomainStatus.invalidDomain);
 
-      final created = buildQuickDomainBlocklistRule('ads.example.com');
-      expect(created.name, kQuickDomainBlocklistRuleName);
-      expect(created.outbound, Outbound.block);
-      expect(created.domains, ['ads.example.com']);
-      expect(created.ipCidrs, isEmpty);
-      expect(ruleMixesIpAndDomainConditions(created), isFalse);
-
-      final dup = addDomainToQuickBlocklistRule(created, 'ads.example.com');
-      expect(dup.added, isFalse);
-
-      final second = addDomainToQuickBlocklistRule(created, 'track.example.com');
-      expect(second.added, isTrue);
-      expect(second.updatedRule.domains, ['ads.example.com', 'track.example.com']);
-
-      final removedOne = removeDomainFromQuickBlocklistRule(second.updatedRule, 'ads.example.com');
-      expect(removedOne.removed, isTrue);
-      expect(removedOne.shouldDelete, isFalse);
-      expect(removedOne.updatedRule?.domains, ['track.example.com']);
-
-      final removedLast = removeDomainFromQuickBlocklistRule(removedOne.updatedRule!, 'track.example.com');
-      expect(removedLast.removed, isTrue);
-      expect(removedLast.shouldDelete, isTrue);
+      final pureDomainRule = Rule(
+        name: kQuickDomainBlocklistRuleName,
+        enabled: true,
+        outbound: Outbound.block,
+        domains: ['ads.example.com'],
+      );
+      expect(ruleMixesIpAndDomainConditions(pureDomainRule), isFalse);
 
       final mixed = Rule(
         name: 'Bad Mixed Rule',
@@ -844,7 +824,7 @@ void main() {
       expect(ruleMixesIpAndDomainConditions(mixed), isTrue);
 
       final state = extractQuickBlocklistState([
-        created,
+        pureDomainRule,
         Rule(
           name: 'Other Domain Block',
           enabled: true,

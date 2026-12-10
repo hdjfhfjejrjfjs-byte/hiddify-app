@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/features/profile/config_editor/config_editor_data.dart';
@@ -11,12 +12,17 @@ import 'package:hiddify/features/profile/config_editor/pages/proxy_editor_page.d
 import 'package:hiddify/features/profile/config_editor/pages/proxy_wizard_page.dart';
 import 'package:hiddify/features/profile/config_editor/widgets/config_editor.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
+
+String _readRepoAsset(String relPath) {
+  final direct = File(relPath);
+  if (direct.existsSync()) return direct.readAsStringSync();
+  return File('../../$relPath').readAsStringSync();
+}
 
 void main() {
   final data = ConfigEditorData(
-    ConfigSchema.decode(File('assets/config_editor/config_schema.json').readAsStringSync()),
-    FieldDocs.decode(File('assets/config_editor/config_field_docs.json').readAsStringSync()),
+    ConfigSchema.decode(_readRepoAsset('assets/config_editor/config_schema.json')),
+    FieldDocs.decode(_readRepoAsset('assets/config_editor/config_field_docs.json')),
   );
 
   Future<void> pump(WidgetTester tester, Widget child) async {

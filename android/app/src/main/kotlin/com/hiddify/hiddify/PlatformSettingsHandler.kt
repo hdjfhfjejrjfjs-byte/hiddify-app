@@ -1,24 +1,17 @@
 package com.hiddify.hiddify
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.telephony.TelephonyManager
-import android.util.Base64
-import com.google.gson.Gson
-import com.google.gson.annotations.SerializedName
 import com.hiddify.hiddify.Application.Companion.packageManager
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -27,11 +20,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
 import io.flutter.plugin.common.StandardMethodCodec
-import com.hiddify.hiddify.utils.answer
 import com.hiddify.hiddify.utils.answerNow
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.launch
-import java.io.ByteArrayOutputStream
 import java.util.TimeZone
 
 
@@ -50,13 +39,10 @@ class PlatformSettingsHandler : FlutterPlugin, MethodChannel.MethodCallHandler, 
         const val channelName = "com.hiddify.app/platform"
 
         const val REQUEST_IGNORE_BATTERY_OPTIMIZATIONS = 44
-        val gson = Gson()
 
         enum class Trigger(val method: String) {
             IsIgnoringBatteryOptimizations("is_ignoring_battery_optimizations"),
             RequestIgnoreBatteryOptimizations("request_ignore_battery_optimizations"),
-            GetInstalledPackages("get_installed_packages"),
-            GetPackagesIcon("get_package_icon"),
             IsTelevision("is_television"),
             SupportedAbis("supported_abis"),
             OsVersion("os_version"),
@@ -120,12 +106,6 @@ class PlatformSettingsHandler : FlutterPlugin, MethodChannel.MethodCallHandler, 
         return false
     }
 
-    data class AppItem(
-        @SerializedName("package-name") val packageName: String,
-        @SerializedName("name") val name: String,
-        @SerializedName("is-system-app") val isSystemApp: Boolean
-    )
-
     @SuppressLint("BatteryLife")
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -173,68 +153,6 @@ class PlatformSettingsHandler : FlutterPlugin, MethodChannel.MethodCallHandler, 
                             }
                         }
                         failed?.error(call.method, e.message ?: e.toString(), null)
-                    }
-                }
-            }
-
-            Trigger.GetInstalledPackages.method -> {
-                GlobalScope.launch {
-                    result.answer(call.method) {
-                        val flag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                            PackageManager.GET_PERMISSIONS or PackageManager.MATCH_UNINSTALLED_PACKAGES
-                        } else {
-                            @Suppress("DEPRECATION")
-                            PackageManager.GET_PERMISSIONS or PackageManager.GET_UNINSTALLED_PACKAGES
-                        }
-                        val installedPackages =
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                packageManager.getInstalledPackages(
-                                    PackageManager.PackageInfoFlags.of(
-                                        flag.toLong()
-                                    )
-                                )
-                            } else {
-                                @Suppress("DEPRECATION")
-                                packageManager.getInstalledPackages(flag)
-                            }
-                        val list = mutableListOf<AppItem>()
-                        installedPackages.forEach {
-                            if (it.packageName != Application.application.packageName &&
-                                (it.requestedPermissions?.contains(Manifest.permission.INTERNET) == true
-                                        || it.packageName == "android")
-                            ) {
-                                list.add(
-                                    AppItem(
-                                        it.packageName,
-                                        it.applicationInfo?.loadLabel(packageManager).toString(),
-                                        (it.applicationInfo?.flags?.and(ApplicationInfo.FLAG_SYSTEM) == 1)
-                                    )
-                                )
-                            }
-                        }
-                        list.sortBy { it.name }
-                        gson.toJson(list)
-                    }
-                }
-            }
-
-            Trigger.GetPackagesIcon.method -> {
-                result.answerNow(call.method) {
-                    val args = call.arguments as Map<*, *>
-                    val packageName = args["packageName"] as String
-                    val drawable = packageManager.getApplicationIcon(packageName)
-                    val width = drawable.intrinsicWidth.coerceAtLeast(1)
-                    val height = drawable.intrinsicHeight.coerceAtLeast(1)
-                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                    try {
-                        val canvas = Canvas(bitmap)
-                        drawable.setBounds(0, 0, canvas.width, canvas.height)
-                        drawable.draw(canvas)
-                        val byteArrayOutputStream = ByteArrayOutputStream()
-                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, byteArrayOutputStream)
-                        Base64.encodeToString(byteArrayOutputStream.toByteArray(), Base64.NO_WRAP)
-                    } finally {
-                        bitmap.recycle()
                     }
                 }
             }
@@ -329,16 +247,6 @@ class PlatformSettingsHandler : FlutterPlugin, MethodChannel.MethodCallHandler, 
                     // a failure is answered too: unanswered, the update stayed on "Starting the
                     // installer..." for good (no installer on the ROM, a file it could not share)
                 }.onFailure { result.error("install_apk", it.message ?: it.toString(), null) }
-            }
-
-            Trigger.OpenVpnSettings.method -> {
-                result.runCatching {
-                    val context = activity ?: Application.application
-                    val intent = Intent(android.provider.Settings.ACTION_VPN_SETTINGS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(intent)
-                    success(true)
-                }.onFailure { result.error("open_vpn_settings", it.message ?: it.toString(), null) }
             }
 
             Trigger.GetVpnLockdownStatus.method -> {

@@ -134,8 +134,12 @@ public class MethodHandler: NSObject, FlutterPlugin {
                 }
             }
         case "stop":
-            VPNManager.shared.disconnect()
-            replyOnMain(true)
+            MobileCancelStart()
+            Task {
+                await VPNManager.shared.disconnectAndWait()
+                SharedLogMirror.shared.syncNow()
+                await mainResult(true)
+            }
         case "set_always_on":
             guard let on = call.arguments as? Bool else {
                 replyOnMain(FlutterError(code: "INVALID_ARGS", message: nil, details: nil))
@@ -150,10 +154,16 @@ public class MethodHandler: NSObject, FlutterPlugin {
                 replyOnMain(FlutterError(code: "INVALID_ARGS", message: nil, details: nil))
                 return
             }
-            if let includeAll = (args["includeAllNetworks"] as? NSNumber)?.boolValue ?? (args["includeAllNetworks"] as? Bool) {
+            if let includeAll = (args["includeAllNetworks"] as? NSNumber)?.boolValue
+                ?? (args["includeAllNetworks"] as? Bool)
+                ?? (args["on"] as? NSNumber)?.boolValue
+                ?? (args["on"] as? Bool) {
                 VPNConfig.shared.includeAllNetworks = includeAll
             }
-            if let excludeLocal = (args["excludeLocalNetworks"] as? NSNumber)?.boolValue ?? (args["excludeLocalNetworks"] as? Bool) {
+            if let excludeLocal = (args["excludeLocalNetworks"] as? NSNumber)?.boolValue
+                ?? (args["excludeLocalNetworks"] as? Bool)
+                ?? (args["allowLan"] as? NSNumber)?.boolValue
+                ?? (args["allowLan"] as? Bool) {
                 VPNConfig.shared.excludeLocalNetworks = excludeLocal
             }
             if let enforceRoutes = (args["enforceRoutes"] as? NSNumber)?.boolValue ?? (args["enforceRoutes"] as? Bool) {
@@ -163,6 +173,7 @@ public class MethodHandler: NSObject, FlutterPlugin {
                 if let strictAlwaysOn = (args["strictAlwaysOn"] as? NSNumber)?.boolValue ?? (args["strictAlwaysOn"] as? Bool) {
                     await VPNManager.shared.setAlwaysOn(strictAlwaysOn)
                 }
+                await VPNManager.shared.syncTunnelPreferences()
                 await mainResult(true)
             }
         case "reset":

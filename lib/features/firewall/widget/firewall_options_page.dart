@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/widget/section_header.dart';
 import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
@@ -46,146 +47,155 @@ Future<bool> confirmStrictKillSwitchDialog(BuildContext context, Translations t)
   return confirmed == true;
 }
 
+Future<void> selectFirewallMode(
+  BuildContext context,
+  WidgetRef ref,
+  KillSwitchMode target,
+  Translations t,
+) async {
+  final current = ref.read(FirewallPreferences.mode);
+  if (current == target) return;
+  if (target == KillSwitchMode.strict) {
+    final ok = await confirmStrictKillSwitchDialog(context, t);
+    if (!ok || !context.mounted) return;
+  }
+  final status = ref.read(firewallNotifierProvider);
+  final isConnected = ref.read(connectionNotifierProvider).value?.isRunning == true;
+  final needsElevate =
+      target == KillSwitchMode.strict ||
+      (target == KillSwitchMode.soft && isConnected) ||
+      (target == KillSwitchMode.off && (status.active || status.installedInKernel));
+  await ref
+      .read(firewallNotifierProvider.notifier)
+      .setMode(target, elevateIfNeeded: needsElevate);
+}
+
+Future<void> showAddFirewallEntryDialog({
+  required BuildContext context,
+  required Translations t,
+  required String title,
+  required String hint,
+  required Future<bool> Function(String) onSubmit,
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (_) => _AddFirewallEntryDialog(
+      t: t,
+      title: title,
+      hint: hint,
+      onSubmit: onSubmit,
+    ),
+  );
+}
+
+Future<void> showFirewallRulePreviewSheet(
+  BuildContext context,
+  WidgetRef ref,
+  Translations t,
+) async {
+  final preview = await ref.read(firewallNotifierProvider.notifier).previewCurrentRules();
+  if (!context.mounted) return;
+  final theme = Theme.of(context);
+  final scheme = theme.colorScheme;
+
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    useSafeArea: true,
+    builder: (ctx) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.72,
+      minChildSize: 0.4,
+      maxChildSize: 0.94,
+      builder: (ctx, scrollController) => ListView(
+        controller: scrollController,
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        children: [
+          Row(
+            children: [
+              Icon(Icons.terminal_rounded, color: scheme.primary),
+              const Gap(8),
+              Expanded(
+                child: Text(
+                  '${t.pages.settings.firewall.inspectRules} · ${preview.backend.displayLabel}',
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+              IconButton(
+                tooltip: MaterialLocalizations.of(ctx).copyButtonLabel,
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: preview.renderedScript));
+                },
+              ),
+            ],
+          ),
+          const Gap(8),
+          for (final anchor in preview.anchors)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            anchor.enabled ? Icons.check_circle_rounded : Icons.remove_circle_outline_rounded,
+                            size: 15,
+                            color: anchor.enabled ? scheme.primary : scheme.onSurfaceVariant,
+                          ),
+                          const Gap(6),
+                          Expanded(
+                            child: Text(
+                              anchor.name,
+                              style: theme.textTheme.labelLarge?.copyWith(fontFamily: 'monospace'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Gap(2),
+                      Text(anchor.description, style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          if (preview.renderedScript.isNotEmpty) ...[
+            const Gap(8),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: SelectableText(
+                  preview.renderedScript,
+                  style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace', height: 1.35),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
 class FirewallOptionsPage extends ConsumerWidget {
   const FirewallOptionsPage({super.key, this.embedded = false});
 
   final bool embedded;
 
   static const _platformChannel = MethodChannel('com.hiddify.app/platform');
-
-  Future<void> _selectMode(BuildContext context, WidgetRef ref, KillSwitchMode target, Translations t) async {
-    final current = ref.read(FirewallPreferences.mode);
-    if (current == target) return;
-    if (target == KillSwitchMode.strict) {
-      final ok = await confirmStrictKillSwitchDialog(context, t);
-      if (!ok || !context.mounted) return;
-    }
-    final status = ref.read(firewallNotifierProvider);
-    final isConnected = ref.read(connectionNotifierProvider).value?.isRunning == true;
-    final needsElevate =
-        target == KillSwitchMode.strict ||
-        (target == KillSwitchMode.soft && isConnected) ||
-        (target == KillSwitchMode.off && (status.active || status.installedInKernel));
-    await ref
-        .read(firewallNotifierProvider.notifier)
-        .setMode(target, elevateIfNeeded: needsElevate);
-  }
-
-  Future<void> _showAddEntryDialog({
-    required BuildContext context,
-    required Translations t,
-    required String title,
-    required String hint,
-    required Future<bool> Function(String) onSubmit,
-  }) {
-    return showDialog<void>(
-      context: context,
-      builder: (_) => _AddFirewallEntryDialog(
-        t: t,
-        title: title,
-        hint: hint,
-        onSubmit: onSubmit,
-      ),
-    );
-  }
-
-  Future<void> _showRulePreviewSheet(BuildContext context, WidgetRef ref, Translations t) async {
-    final preview = await ref.read(firewallNotifierProvider.notifier).previewCurrentRules();
-    if (!context.mounted) return;
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.72,
-        minChildSize: 0.4,
-        maxChildSize: 0.94,
-        builder: (ctx, scrollController) => ListView(
-          controller: scrollController,
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          children: [
-            Row(
-              children: [
-                Icon(Icons.terminal_rounded, color: scheme.primary),
-                const Gap(8),
-                Expanded(
-                  child: Text(
-                    '${t.pages.settings.firewall.inspectRules} · ${preview.backend.displayLabel}',
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                IconButton(
-                  tooltip: MaterialLocalizations.of(ctx).copyButtonLabel,
-                  icon: const Icon(Icons.copy_rounded, size: 18),
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: preview.renderedScript));
-                  },
-                ),
-              ],
-            ),
-            const Gap(8),
-            for (final anchor in preview.anchors)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              anchor.enabled ? Icons.check_circle_rounded : Icons.remove_circle_outline_rounded,
-                              size: 15,
-                              color: anchor.enabled ? scheme.primary : scheme.onSurfaceVariant,
-                            ),
-                            const Gap(6),
-                            Expanded(
-                              child: Text(
-                                anchor.name,
-                                style: theme.textTheme.labelLarge?.copyWith(fontFamily: 'monospace'),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Gap(2),
-                        Text(anchor.description, style: theme.textTheme.bodySmall),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            if (preview.renderedScript.isNotEmpty) ...[
-              const Gap(8),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: SelectableText(
-                    preview.renderedScript,
-                    style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace', height: 1.35),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -199,6 +209,7 @@ class FirewallOptionsPage extends ConsumerWidget {
     final allowLan = ref.watch(FirewallPreferences.allowLan);
     final blockIpv6 = ref.watch(FirewallPreferences.blockIpv6);
     final dnsProtection = ref.watch(FirewallPreferences.dnsLeakProtection);
+    final holdToStop = ref.watch(FirewallPreferences.holdToStop);
     final allowedCidrs = ref.watch(FirewallPreferences.allowedCidrs);
     final allowedDns = ref.watch(FirewallPreferences.allowedDns);
     final globalBlocklist = ref.watch(blocklistNotifierProvider);
@@ -363,7 +374,7 @@ class FirewallOptionsPage extends ConsumerWidget {
                           key: const ValueKey('firewall_inspect_rules_btn'),
                           icon: const Icon(Icons.code_rounded, size: 16),
                           label: Text(text.inspectRules),
-                          onPressed: () => _showRulePreviewSheet(context, ref, t),
+                          onPressed: () => showFirewallRulePreviewSheet(context, ref, t),
                         ),
                       if (!isAndroidBackend && (mode.isEnabled || status.active || status.installedInKernel))
                         OutlinedButton.icon(
@@ -373,11 +384,7 @@ class FirewallOptionsPage extends ConsumerWidget {
                           label: Text(text.emergencyReset),
                           onPressed: () async {
                             await ref.read(firewallNotifierProvider.notifier).emergencyReset();
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(text.emergencyResetDone)),
-                              );
-                            }
+                            ref.read(inAppNotificationControllerProvider).showSuccessToast(text.emergencyResetDone);
                           },
                         ),
                       if (isAndroidBackend) ...[
@@ -417,7 +424,7 @@ class FirewallOptionsPage extends ConsumerWidget {
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   key: ValueKey('firewall_mode_card_${candidate.key}'),
-                  onTap: () => _selectMode(context, ref, candidate, t),
+                  onTap: () => selectFirewallMode(context, ref, candidate, t),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     child: Row(
@@ -481,12 +488,20 @@ class FirewallOptionsPage extends ConsumerWidget {
             value: dnsProtection,
             onChanged: ref.read(firewallNotifierProvider.notifier).setDnsLeakProtection,
           ),
+          SwitchListTile.adaptive(
+            key: const ValueKey('firewall_switch_hold_to_stop'),
+            secondary: const Icon(Icons.touch_app_rounded),
+            title: Text(t.pages.killSwitch.hold),
+            subtitle: Text(t.pages.killSwitch.holdSubtitle),
+            value: holdToStop,
+            onChanged: ref.read(firewallNotifierProvider.notifier).setHoldToStop,
+          ),
         ],
 
         // 4. Exceptions & Custom CIDR / DNS Lists (Desktop Host Firewall Backends)
         if (isHostFirewall) ...[
           SectionHeader(text.exceptionsSection),
-          _ExceptionChipSection(
+          FirewallExceptionChipSection(
             sectionKey: const ValueKey('firewall_allowed_cidrs_section'),
             icon: Icons.alt_route_rounded,
             title: text.allowedCidrs,
@@ -494,7 +509,7 @@ class FirewallOptionsPage extends ConsumerWidget {
             emptyLabel: text.noneConfigured,
             addLabel: text.addEntry,
             items: allowedCidrs,
-            onAddPressed: () => _showAddEntryDialog(
+            onAddPressed: () => showAddFirewallEntryDialog(
               context: context,
               t: t,
               title: text.allowedCidrs,
@@ -503,7 +518,7 @@ class FirewallOptionsPage extends ConsumerWidget {
             ),
             onRemove: ref.read(firewallNotifierProvider.notifier).removeAllowedCidr,
           ),
-          _ExceptionChipSection(
+          FirewallExceptionChipSection(
             sectionKey: const ValueKey('firewall_allowed_dns_section'),
             icon: Icons.manage_search_rounded,
             title: text.allowedDns,
@@ -511,7 +526,7 @@ class FirewallOptionsPage extends ConsumerWidget {
             emptyLabel: text.noneConfigured,
             addLabel: text.addEntry,
             items: allowedDns,
-            onAddPressed: () => _showAddEntryDialog(
+            onAddPressed: () => showAddFirewallEntryDialog(
               context: context,
               t: t,
               title: text.allowedDns,
@@ -675,8 +690,9 @@ class _AddFirewallEntryDialogState extends State<_AddFirewallEntryDialog> {
   }
 }
 
-class _ExceptionChipSection extends StatelessWidget {
-  const _ExceptionChipSection({
+class FirewallExceptionChipSection extends StatelessWidget {
+  const FirewallExceptionChipSection({
+    super.key,
     required this.sectionKey,
     required this.icon,
     required this.title,
@@ -686,6 +702,8 @@ class _ExceptionChipSection extends StatelessWidget {
     required this.items,
     required this.onAddPressed,
     required this.onRemove,
+    this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+    this.chipsStartInset = 32,
   });
 
   final Key sectionKey;
@@ -697,6 +715,8 @@ class _ExceptionChipSection extends StatelessWidget {
   final List<String> items;
   final VoidCallback onAddPressed;
   final Future<void> Function(String) onRemove;
+  final EdgeInsetsGeometry padding;
+  final double chipsStartInset;
 
   @override
   Widget build(BuildContext context) {
@@ -705,7 +725,7 @@ class _ExceptionChipSection extends StatelessWidget {
 
     return Padding(
       key: sectionKey,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      padding: padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -731,7 +751,7 @@ class _ExceptionChipSection extends StatelessWidget {
           ),
           const Gap(6),
           Padding(
-            padding: const EdgeInsetsDirectional.only(start: 32),
+            padding: EdgeInsetsDirectional.only(start: chipsStartInset),
             child: items.isEmpty
                 ? Text(
                     emptyLabel,

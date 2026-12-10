@@ -147,9 +147,9 @@ void main() {
     WidgetTester tester, {
     ConnectionStatus initialConnection = const Disconnected(),
     List<ProfileProxy> offlineProxies = const [
-      (tag: '🇯🇵 Tokyo 01 § 0', type: 'vless'),
-      (tag: '🇩🇪 Frankfurt 02 § 1', type: 'trojan'),
-      (tag: 'Home Server', type: 'vmess'),
+      (tag: '🇯🇵 Tokyo 01 § 0', type: 'vless', transport: null),
+      (tag: '🇩🇪 Frankfurt 02 § 1', type: 'trojan', transport: null),
+      (tag: 'Home Server', type: 'vmess', transport: null),
     ],
     OutboundGroup? liveGroup,
     bool showSleepingProxies = true,
@@ -162,6 +162,7 @@ void main() {
     fakeKeepTop = _FakeKeepTopNotifier();
 
     container = ProviderContainer(
+      retry: (_, _) => null,
       overrides: [
         proxyRepositoryProvider.overrideWithValue(repository),
         inAppNotificationControllerProvider.overrideWithValue(_FakeNotifications()),
@@ -269,7 +270,7 @@ void main() {
     await pumpPage(
       tester,
       initialConnection: const Connected(),
-      offlineProxies: [for (var i = 0; i < 30; i++) (tag: 'node-$i', type: 'vless')],
+      offlineProxies: [for (var i = 0; i < 30; i++) (tag: 'node-$i', type: 'vless', transport: null)],
       liveGroup: OutboundGroup(
         tag: 'select',
         selected: 'jp-1',
@@ -335,9 +336,10 @@ void main() {
 
   testWidgets('ProxyInfoDialog renders offline proxy cleanly without offering live tests', (tester) async {
     SharedPreferences.setMockInitialValues({'haptic_feedback': false});
-    final offline = offlineProxyToOutboundInfo((tag: '🇯🇵 Tokyo 01 § 0', type: 'vless'));
+    final offline = offlineProxyToOutboundInfo((tag: '🇯🇵 Tokyo 01 § 0', type: 'vless', transport: null));
     final dialogConnController = StreamController<ConnectionStatus>.broadcast();
     final dialogContainer = ProviderContainer(
+      retry: (_, _) => null,
       overrides: [
         translationsProvider.overrideWith((ref) => AppLocale.en.build()),
         activeProfileProvider.overrideWith(() => _FakeActiveProfile(_activeProfile)),

@@ -7,7 +7,6 @@ import 'package:hiddify/core/model/region.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/theme/app_theme.dart';
 import 'package:hiddify/core/theme/app_theme_mode.dart';
-import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/notifier/origin_geo_notifier.dart';
@@ -458,7 +457,7 @@ void main() {
   });
 
   test('buildMapRouteHops resolves Extra Security, Unblocker (Psiphon fallback), and multi-level detours', () {
-    final origin = OriginGeoInfo(
+    const origin = OriginGeoInfo(
       ip: '113.88.10.2',
       countryCode: 'CN',
       city: 'Shenzhen',

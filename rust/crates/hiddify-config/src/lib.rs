@@ -54,8 +54,19 @@ pub const ALLOWED_OVERRIDE_CONFIGS: &[&str] = &[
     "keep-tags",
 ];
 
-const NOT_PROXY_TYPES: &[&str] = &["block", "selector", "urltest", "custom", "dns"];
-const BUILTIN_PROXY_TAGS: &[&str] = &["direct", "bypass", "block", "select", "lowest"];
+const NOT_PROXY_TYPES: &[&str] = &[
+    "block",
+    "selector",
+    "urltest",
+    "roundrobin",
+    "balancer",
+    "fallback",
+    "bridge",
+    "custom",
+    "dns",
+    "hinvalid",
+];
+const BUILTIN_PROXY_TAGS: &[&str] = &["direct", "bypass", "block", "select", "lowest", "balance"];
 
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -294,11 +305,25 @@ pub fn editable_config(content: &str) -> EditableConfig {
                 continue;
             }
             let t_str = t_val.as_str().unwrap_or("");
-            if matches!(t_str, "selector" | "urltest" | "dns" | "block") {
+            if matches!(
+                t_str,
+                "selector"
+                    | "urltest"
+                    | "roundrobin"
+                    | "balancer"
+                    | "fallback"
+                    | "bridge"
+                    | "dns"
+                    | "block"
+            ) {
                 continue;
             }
             let tag_str = out_map.get("tag").and_then(Value::as_str).unwrap_or("");
-            if matches!(tag_str, "direct" | "bypass" | "direct-fragment") {
+            if matches!(
+                tag_str,
+                "direct" | "bypass" | "direct-fragment" | "select" | "lowest" | "balance"
+            ) || tag_str.contains("§hide§")
+            {
                 continue;
             }
             outbounds.push(outbound);

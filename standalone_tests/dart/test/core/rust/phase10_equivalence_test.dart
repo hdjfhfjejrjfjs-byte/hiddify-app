@@ -27,7 +27,7 @@ void main() {
     final firstOut = _asMap(outs[0]);
     expect(firstOut['type'], 'vless');
     expect(firstOut['tag'], 'MyNode § 0');
-    expect(_asMap(firstOut['tls'])['alpn'], 'http/1.1');
+    expect(_asMap(firstOut['tls'])['alpn'], ['http/1.1']);
     final exp = _asMap(vlessJson['experimental']);
     final mon = _asMap(exp['monitoring']);
     expect(_asMap(mon['ipv6_declared'])['MyNode § 0'], isTrue);
@@ -52,7 +52,7 @@ void main() {
     final wgJson = _asMap(jsonDecode(wg['content'] as String));
     final ep = _asMap(_asList(wgJson['endpoints'])[0]);
     expect(ep['type'], 'wireguard');
-    expect(_asMap(_asList(ep['peers'])[0])['reserved'], 'AQID');
+    expect(_asMap(_asList(ep['peers'])[0])['reserved'], [1, 2, 3]);
   });
 
   test('Phase 10 parseConfigOffline normalizes JSONC sing-box, Clash YAML, and Xray JSON', () {
@@ -79,7 +79,7 @@ void main() {
     expect(_asMap(sbOuts[1])['detour'], 'Dup');
     expect(sbEps, hasLength(1));
     expect(_asMap(sbEps[0])['type'], 'wireguard');
-    expect(_asMap(sbEps[0])['address'], '10.0.0.2/32');
+    expect(_asMap(sbEps[0])['address'], ['10.0.0.2/32']);
 
     // 2. Clash YAML with AmneziaWG options
     const clashYaml = '''
@@ -106,7 +106,7 @@ proxies:
     expect(clashEp['type'], 'awg');
     expect(_asMap(clashEp['awg'])['jc'], 4);
     final clashPeer = _asMap(_asList(clashEp['peers'])[0]);
-    expect(clashPeer['allowed_ips'], '0.0.0.0/0');
+    expect(clashPeer['allowed_ips'], ['0.0.0.0/0']);
     expect(clashPeer['persistent_keepalive_interval'], 25);
 
     // 3. Xray JSON with WS Host header & dialMode finalmask

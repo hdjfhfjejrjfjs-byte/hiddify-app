@@ -12,6 +12,7 @@ import 'package:hiddify/core/router/dialog/widgets/admin_bg_service_dialogs.dart
 import 'package:hiddify/core/utils/exception_handler.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
+import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/data/profile_path_resolver.dart';
@@ -188,7 +189,7 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
           final choice = await dialogs.showVpnAdminBgService();
           _vpnChoiceShown = true;
           // the kill switch keeps VPN mode: no system proxy instead
-          if (choice == VpnAdminBgDialogResult.switchToSystemProxy && !ref.read(ConfigOptions.killSwitch)) {
+          if (choice == VpnAdminBgDialogResult.switchToSystemProxy && !ref.read(FirewallPreferences.isEnabled)) {
             return _switchToSystemProxy(profile);
           }
           if (choice != VpnAdminBgDialogResult.connectWithAdmin) {

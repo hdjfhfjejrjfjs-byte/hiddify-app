@@ -5,6 +5,7 @@ import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/environment.dart';
 import 'package:hiddify/core/widget/section_header.dart';
 import 'package:hiddify/features/common/qr_code_dialog.dart';
+import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/settings/widget/lan_sharing_tile.dart';
 import 'package:hiddify/features/settings/widget/preference_tile.dart';
@@ -23,7 +24,7 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
     final t = ref.watch(translationsProvider).requireValue;
     final text = t.pages.settings.inbound;
     final mode = ref.watch(ConfigOptions.serviceMode);
-    final killSwitch = ref.watch(ConfigOptions.killSwitch);
+    final killSwitch = ref.watch(FirewallPreferences.isEnabled);
     final vpn = mode == ServiceMode.tun || mode == ServiceMode.router;
     final shared = ref.watch(ConfigOptions.allowConnectionFromLan);
     final localAuth = ref.watch(ConfigOptions.localProxyAuth);

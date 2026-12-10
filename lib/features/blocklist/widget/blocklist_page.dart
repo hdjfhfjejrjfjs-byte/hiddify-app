@@ -4,12 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/blocklist/data/blocklist_cache_service.dart';
 import 'package:hiddify/features/blocklist/model/blocklist_models.dart';
 import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
+import 'package:hiddify/features/blocklist/notifier/quick_blocklist_controller.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
-import 'package:hiddify/features/home/notifier/quick_ip_blocklist_controller.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Dedicated Global Blocklist management page.
@@ -100,16 +101,12 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
     );
 
     if (result != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            text.batchImportResult(
-              added: result.addedCount,
-              dup: result.duplicateCount,
-              invalid: result.invalidCount,
-              guarded: result.guardrailBlockedCount,
-            ),
-          ),
+      ref.read(inAppNotificationControllerProvider).showInfoToast(
+        text.batchImportResult(
+          added: result.addedCount,
+          dup: result.duplicateCount,
+          invalid: result.invalidCount,
+          guarded: result.guardrailBlockedCount,
         ),
       );
     }
@@ -121,8 +118,8 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
     final exported = ref.read(blocklistNotifierProvider.notifier).exportBatchText();
     await Clipboard.setData(ClipboardData(text: exported));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(text.batchExportCopied(count: state.entries.length))),
+    ref.read(inAppNotificationControllerProvider).showSuccessToast(
+      text.batchExportCopied(count: state.entries.length),
     );
   }
 
@@ -214,6 +211,20 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (widget.embedded) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            text.title,
+                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        ...actions,
+                      ],
+                    ),
+                    const Gap(6),
+                  ],
                   // Summary + Rejection Mode Card
                   DecoratedBox(
                     decoration: BoxDecoration(
@@ -807,12 +818,8 @@ class _AddBlocklistEntryDialogState extends ConsumerState<_AddBlocklistEntryDial
                   if (!context.mounted) return;
                   if (res.added) {
                     if (res.exemptedProtectedTargets.isNotEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            text.exemptNotice(targets: res.exemptedProtectedTargets.join(', ')),
-                          ),
-                        ),
+                      ref.read(inAppNotificationControllerProvider).showInfoToast(
+                        text.exemptNotice(targets: res.exemptedProtectedTargets.join(', ')),
                       );
                     }
                     Navigator.of(context).pop();
@@ -946,28 +953,24 @@ class _RecentBlockedEventsCard extends ConsumerWidget {
       if (removed <= 0 || !context.mounted) return;
       final first = matches.first;
       final label = '${kindShortLabel(first.kind)}: ${first.displayTarget}';
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(text.unblockedEntryToast(target: label)),
-            action: SnackBarAction(
-              label: t.pages.home.map.live.blockIpUndo,
-              onPressed: () {
-                final notifier = ref.read(blocklistNotifierProvider.notifier);
-                for (final m in matches) {
-                  unawaited(
-                    notifier.addEntry(
-                      rawInput: m.value,
-                      forcedKind: m.kind,
-                      note: m.note,
-                    ),
-                  );
-                }
-              },
-            ),
-          ),
-        );
+      ref.read(inAppNotificationControllerProvider).showInfoToast(
+        text.unblockedEntryToast(target: label),
+        action: (
+          label: t.pages.home.map.live.blockIpUndo,
+          onPressed: () {
+            final notifier = ref.read(blocklistNotifierProvider.notifier);
+            for (final m in matches) {
+              unawaited(
+                notifier.addEntry(
+                  rawInput: m.value,
+                  forcedKind: m.kind,
+                  note: m.note,
+                ),
+              );
+            }
+          },
+        ),
+      );
     }
 
     return DecoratedBox(

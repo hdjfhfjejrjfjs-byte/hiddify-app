@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/router/deep_linking/url_protocol/windows_protocol.dart';
 import 'package:hiddify/core/rust/hiddify_rust.dart';
 import 'package:hiddify/core/utils/process_cpu_time.dart';
-import 'package:hiddify/features/proxy/model/ip_info_entity.dart';
 
 Future<Map<String, dynamic>> _lookupIpInIsolate(Map<String, dynamic> request) =>
     Isolate.run(() => hiddifyRust.require(hiddifyRust.lookupIpInfo(request), 'lookupIpInfo'));
@@ -87,11 +86,11 @@ void main() {
       'timeoutMs': 5000,
     });
     expect(outcome['ok'], isTrue);
-    final info = IpInfo.fromRustMap(outcome['info'] as Map<String, dynamic>);
-    expect(info.ip, '203.0.113.7');
-    expect(info.countryCode, 'JP');
-    expect(info.asn, 'AS2516');
-    expect(info.org, 'KDDI');
+    final info = outcome['info'] as Map<String, dynamic>;
+    expect(info['ip'], '203.0.113.7');
+    expect(info['countryCode'], 'JP');
+    expect(info['asn'], 'AS2516');
+    expect(info['org'], 'KDDI');
   });
 
   test('fetchLatestRelease selects highest eligible release via Rust FFI', () async {

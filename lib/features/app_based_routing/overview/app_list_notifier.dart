@@ -67,7 +67,8 @@ class AppList extends _$AppList with AppLogger {
     final t = ref.read(translationsProvider).requireValue;
     try {
       final input = await Clipboard.getData(Clipboard.kTextPlain).then((value) => value?.text);
-      await _importJson(input!);
+      if (input == null || input.trim().isEmpty) return false;
+      await _importJson(input);
       ref.read(inAppNotificationControllerProvider).showSuccessToast(t.common.msg.import.success);
       return true;
     } catch (e, st) {
@@ -85,9 +86,9 @@ class AppList extends _$AppList with AppLogger {
         allowedExtensions: ['json'],
         withData: true,
       ))?.files.singleOrNull;
-      if (picked == null) throw Exception('no file picked');
+      if (picked == null) return false;
       final bytes = picked.bytes ?? await File(picked.path!).readAsBytes();
-      await _importJson(jsonDecode(utf8.decode(bytes)).toString());
+      await _importJson(utf8.decode(bytes));
       ref.read(inAppNotificationControllerProvider).showSuccessToast(t.common.msg.import.success);
       return true;
     } catch (e, st) {
@@ -118,7 +119,7 @@ class AppList extends _$AppList with AppLogger {
     final t = ref.read(translationsProvider).requireValue;
     try {
       final json = await _exportJson();
-      final bytes = utf8.encode(jsonEncode(json));
+      final bytes = utf8.encode(json);
       final outputFile = await FilePicker.platform.saveFile(fileName: 'app-based routing.json', bytes: bytes);
       if (outputFile == null) return false;
       if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {

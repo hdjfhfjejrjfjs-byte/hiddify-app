@@ -12,6 +12,7 @@ import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/region.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
@@ -914,8 +915,23 @@ class _Actions {
     label: Text(t.pages.leakTest.action.useVpn),
   );
 
-  static Widget open(BuildContext context, {required String route, required String label, required IconData icon}) =>
-      OutlinedButton.icon(onPressed: () => context.goNamed(route), icon: Icon(icon, size: 18), label: Text(label));
+  static Widget open(
+    BuildContext context, {
+    required String mobileRoute,
+    required String desktopSection,
+    required String label,
+    required IconData icon,
+  }) => OutlinedButton.icon(
+    onPressed: () {
+      if (Breakpoint(context).isMobile()) {
+        context.goNamed(mobileRoute);
+      } else {
+        context.goNamed('settings', queryParameters: {'section': desktopSection});
+      }
+    },
+    icon: Icon(icon, size: 18),
+    label: Text(label),
+  );
 }
 
 class _DnsCard extends ConsumerWidget {
@@ -937,7 +953,8 @@ class _DnsCard extends ConsumerWidget {
     final configuredName = LeakTestService.dnsHost(configuredAddress ?? '') ?? configuredAddress ?? '';
     final dnsSettings = _Actions.open(
       context,
-      route: 'dnsOptions',
+      mobileRoute: 'dnsOptions',
+      desktopSection: 'dns',
       label: t.pages.leakTest.action.dnsSettings,
       icon: Icons.dns_rounded,
     );
@@ -1053,7 +1070,8 @@ class _WebRtcCard extends ConsumerWidget {
               if (v6Only)
                 _Actions.open(
                   context,
-                  route: 'routingOptions',
+                  mobileRoute: 'routingOptions',
+                  desktopSection: 'routing',
                   label: t.pages.leakTest.action.routingSettings,
                   icon: Icons.route_rounded,
                 ),
@@ -1087,7 +1105,8 @@ class _IpVersionsCard extends ConsumerWidget {
     final v6 = families?.v6;
     final routing = _Actions.open(
       context,
-      route: 'routingOptions',
+      mobileRoute: 'routingOptions',
+      desktopSection: 'routing',
       label: t.pages.leakTest.action.routingSettings,
       icon: Icons.route_rounded,
     );

@@ -127,7 +127,7 @@ void main() {
   );
 
   test(
-    'ProxyRepositoryImpl.getCurrentIpInfo on real HiddifyCoreService + NativeCancelToken does not capture unsendables',
+    'ProxyRepositoryImpl + NativeHttpClient.get with NativeCancelToken do not capture unsendables',
     () async {
       final ipServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => ipServer.close(force: true));
@@ -137,15 +137,18 @@ void main() {
         await req.response.close();
       });
 
-      final repo = ProxyRepositoryImpl(singbox: coreService, client: httpClient);
+      final repo = ProxyRepositoryImpl(singbox: coreService);
+      expect(repo.singbox, same(coreService));
+
       final token = NativeCancelToken();
-      final res = await repo
-          .getCurrentIpInfo(token, customIpInfoUrl: 'http://127.0.0.1:${ipServer.port}/ip')
-          .run();
-      expect(res.isRight(), isTrue, reason: 'getCurrentIpInfo failed: $res');
-      final info = res.getOrElse((f) => throw StateError('unexpected left: $f'));
-      expect(info.ip, '198.51.100.7');
-      expect(info.countryCode, 'US');
+      final res = await httpClient.get<String>(
+        'http://127.0.0.1:${ipServer.port}/ip',
+        cancelToken: token,
+      );
+      expect(res.statusCode, 200);
+      final decoded = jsonDecode(res.data) as Map<String, dynamic>;
+      expect(decoded['ip'], '198.51.100.7');
+      expect(decoded['country_code'], 'US');
     },
   );
 }

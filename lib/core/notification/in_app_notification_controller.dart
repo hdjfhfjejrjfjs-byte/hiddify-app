@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -76,7 +77,7 @@ void showAppSnackBar(
                 constraints: const BoxConstraints(minHeight: 36),
                 child: Row(
                   children: [
-                    Icon(type._icon, color: type._color, size: 24),
+                    Icon(type._icon, color: type._colorFor(context), size: 24),
                     const SizedBox(width: 10),
                     Expanded(
                       // room above and below a text of several lines; one line still fits in 36
@@ -169,9 +170,15 @@ extension NotificationTypeX on NotificationType {
     NotificationType.info => Icons.info_outline_rounded,
   };
 
-  Color get _color => switch (this) {
-    NotificationType.success => const Color(0xFF32BC32),
-    NotificationType.error => const Color(0xFFFF3A30),
-    NotificationType.info => const Color(0xFF47AFFF),
-  };
+  Color _colorFor(BuildContext context) {
+    final inverseSurface = Theme.of(context).colorScheme.inverseSurface;
+    final palette = ThemeData.estimateBrightnessForColor(inverseSurface) == Brightness.dark
+        ? AppSemanticColors.dark
+        : AppSemanticColors.light;
+    return switch (this) {
+      NotificationType.success => palette.success,
+      NotificationType.error => palette.danger,
+      NotificationType.info => palette.info,
+    };
+  }
 }

@@ -12,7 +12,9 @@ import 'package:humanizer/humanizer.dart';
 /// page (#2522). It replaces the default proxy and balancer strategy settings of the routing page
 /// and the URL test interval of the general page.
 class AutoSelectPage extends ConsumerWidget {
-  const AutoSelectPage({super.key});
+  const AutoSelectPage({super.key, this.embedded = false});
+
+  final bool embedded;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -20,41 +22,43 @@ class AutoSelectPage extends ConsumerWidget {
     final a = t.pages.settings.autoSelect;
     final theme = Theme.of(context);
     final mode = ref.watch(ConfigOptions.defaultProxy);
+    final list = ListView(
+      children: [
+        _Header(a.goal),
+        RadioGroup<DefaultProxy>(
+          groupValue: mode,
+          onChanged: (value) async {
+            if (value == null) return;
+            await ref.read(mainOutboundsNotifierProvider.notifier).chooseAutoMode(value);
+          },
+          child: Column(
+            children: [
+              for (final choice in DefaultProxy.values)
+                RadioListTile<DefaultProxy>.adaptive(
+                  value: choice,
+                  secondary: Icon(choice.icon),
+                  title: Text(choice.present(t)),
+                  subtitle: Text(choice.describe(t)),
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Text(a.manualNote, style: theme.textTheme.bodySmall),
+        ),
+        const Divider(),
+        const _CheckIntervalTile(),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Text(a.jitterNote, style: theme.textTheme.bodySmall),
+        ),
+      ],
+    );
+    if (embedded) return list;
     return Scaffold(
       appBar: AppBar(title: Text(a.title)),
-      body: ListView(
-        children: [
-          _Header(a.goal),
-          RadioGroup<DefaultProxy>(
-            groupValue: mode,
-            onChanged: (value) async {
-              if (value == null) return;
-              await ref.read(mainOutboundsNotifierProvider.notifier).chooseAutoMode(value);
-            },
-            child: Column(
-              children: [
-                for (final choice in DefaultProxy.values)
-                  RadioListTile<DefaultProxy>.adaptive(
-                    value: choice,
-                    secondary: Icon(choice.icon),
-                    title: Text(choice.present(t)),
-                    subtitle: Text(choice.describe(t)),
-                  ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Text(a.manualNote, style: theme.textTheme.bodySmall),
-          ),
-          const Divider(),
-          const _CheckIntervalTile(),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Text(a.jitterNote, style: theme.textTheme.bodySmall),
-          ),
-        ],
-      ),
+      body: list,
     );
   }
 }

@@ -85,7 +85,11 @@ class _SubscriptionFilterBar extends ConsumerWidget {
 
     final keepTop = profile.keepTop;
     final isFiltering =
-        profile.keepTags.isNotEmpty || keepTop == keepTopAnswering || (keepTop > 0 && totalCount > keepTop);
+        profile.keepTags.isNotEmpty ||
+        profile.keepsKinds ||
+        (profile.userOverride?.keepTopCountries?.isNotEmpty ?? false) ||
+        keepTop == keepTopAnswering ||
+        (keepTop > 0 && totalCount > keepTop);
 
     final (Widget statusIndicator, String subtitle, Color subtitleColor) = isConnected
         ? (

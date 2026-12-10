@@ -121,19 +121,36 @@ class VPNManager: ObservableObject {
         try await manager.saveToPreferences()
         try await manager.loadFromPreferences()
     }
-    private func applyKillSwitch(on: Bool, allowLan: Bool) {
-        guard let proto = manager.protocolConfiguration else { return }
-        proto.includeAllNetworks = on
-        proto.excludeLocalNetworks = on && allowLan
-    }
-
-    func setKillSwitch(on: Bool, allowLan: Bool) async {
+    func syncTunnelPreferences() async {
         guard loaded else { return }
-        applyKillSwitch(on: on, allowLan: allowLan)
+        var changed = false
+        if let proto = manager.protocolConfiguration as? NETunnelProviderProtocol {
+            let includeAll = VPNConfig.shared.includeAllNetworks
+            let excludeLocal = includeAll ? VPNConfig.shared.excludeLocalNetworks : false
+            let enforce = includeAll ? VPNConfig.shared.enforceRoutes : false
+            if proto.includeAllNetworks != includeAll {
+                proto.includeAllNetworks = includeAll
+                changed = true
+            }
+            if proto.excludeLocalNetworks != excludeLocal {
+                proto.excludeLocalNetworks = excludeLocal
+                changed = true
+            }
+            if #available(iOS 14.2, *), proto.enforceRoutes != enforce {
+                proto.enforceRoutes = enforce
+                changed = true
+            }
+        }
+        if !VPNConfig.shared.alwaysOn && manager.isOnDemandEnabled {
+            applyOnDemand(false)
+            changed = true
+        }
+        guard changed else { return }
         do {
             try await manager.saveToPreferences()
+            try await manager.loadFromPreferences()
         } catch {
-            print(error.localizedDescription)
+            NSLog("hiddify: failed to persist tunnel preferences: \(error.localizedDescription)")
         }
     }
 
@@ -225,6 +242,20 @@ class VPNManager: ObservableObject {
         }
 
         manager.connection.stopVPNTunnel()
+    }
+
+    func disconnectAndWait(timeoutSeconds: Double = 6.0) async {
+        await MainActor.run {
+            self.disconnect()
+        }
+        let maxIterations = Int((timeoutSeconds / 0.05).rounded())
+        for _ in 0..<maxIterations {
+            let current = await MainActor.run { self.manager.connection.status }
+            if current == .disconnected || current == .invalid {
+                break
+            }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
     }
 
     /// Status map matching StatusEventHandler / Dart `CoreStatus.fromEvent`.

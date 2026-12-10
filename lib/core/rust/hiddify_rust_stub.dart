@@ -204,6 +204,8 @@ class HiddifyRustNative {
     required String text,
     bool decodeBase64First = false,
     String userAgent = '',
+    String? hwidBase,
+    bool hwidPerHost = true,
     int proxyPort = 0,
     String proxySecret = '',
     int timeoutMs = 15000,

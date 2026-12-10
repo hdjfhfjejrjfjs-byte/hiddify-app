@@ -6,12 +6,12 @@ import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/profile/notifier/profiles_update_notifier.dart';
 import 'package:hiddify/features/profile/notifier/profiles_update_run.dart';
 import 'package:hiddify/features/profile/overview/profiles_notifier.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-const _success = Color(0xFF32BC32);
 const _motion = Duration(milliseconds: 350);
 
 /// Updates every subscription, with its progress in a dialog the user can send to the background.
@@ -149,12 +149,13 @@ class _ProgressRing extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final successColor = AppSemanticColors.of(context).success;
     final failed = run.failures.isNotEmpty;
     final color = !run.finished
         ? scheme.primary
         : failed
         ? scheme.error
-        : _success;
+        : successColor;
     final progress = run.total == 0 ? (run.finished ? 1.0 : null) : run.done / run.total;
 
     return SizedBox.square(
@@ -223,6 +224,7 @@ class _Steps extends ConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final items = run.items ?? const [];
     final theme = Theme.of(context);
+    final successColor = AppSemanticColors.of(context).success;
     return ListView.builder(
       shrinkWrap: true,
       itemCount: items.length,
@@ -231,7 +233,7 @@ class _Steps extends ConsumerWidget {
         final (status, color) = switch (item.step) {
           ProfileUpdateStep.waiting => (t.pages.profiles.updateAll.waiting, theme.colorScheme.outline),
           ProfileUpdateStep.updating => (t.pages.profiles.updateAll.updating, theme.colorScheme.primary),
-          ProfileUpdateStep.updated => (t.pages.profiles.updateAll.updated, _success),
+          ProfileUpdateStep.updated => (t.pages.profiles.updateAll.updated, successColor),
           ProfileUpdateStep.failed => (t.presentShortError(item.error!), theme.colorScheme.error),
         };
         return AnimatedOpacity(
@@ -298,6 +300,7 @@ class _Summary extends HookConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final strings = t.pages.profiles.updateAll;
     final theme = Theme.of(context);
+    final successColor = AppSemanticColors.of(context).success;
     final localizations = MaterialLocalizations.of(context);
     final failures = run.failures.toList();
     final stale = run.stale(_isStale);
@@ -329,7 +332,12 @@ class _Summary extends HookConsumerWidget {
         children: [
           Row(
             children: [
-              _Stat(count: run.updated, label: strings.stat.updated, icon: Icons.cloud_done_rounded, color: _success),
+              _Stat(
+                count: run.updated,
+                label: strings.stat.updated,
+                icon: Icons.cloud_done_rounded,
+                color: successColor,
+              ),
               const SizedBox(width: 8),
               _Stat(
                 count: run.localCount,
@@ -350,7 +358,7 @@ class _Summary extends HookConsumerWidget {
           if (run.total == 0)
             _Note(icon: Icons.inbox_rounded, text: strings.none)
           else if (failures.isEmpty)
-            _Note(icon: Icons.auto_awesome_rounded, text: strings.allGood, color: _success),
+            _Note(icon: Icons.auto_awesome_rounded, text: strings.allGood, color: successColor),
           if (run.localCount > 0)
             _Note(
               icon: Icons.link_off_rounded,
@@ -582,12 +590,16 @@ class _Pill extends ConsumerWidget {
     final strings = t.pages.profiles.updateAll;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final inverseSemantic =
+        ThemeData.estimateBrightnessForColor(scheme.inverseSurface) == Brightness.dark
+            ? AppSemanticColors.dark
+            : AppSemanticColors.light;
     final failed = run.failures.length;
     final color = !run.finished
-        ? scheme.primary
+        ? scheme.inversePrimary
         : failed > 0
-        ? scheme.error
-        : _success;
+        ? inverseSemantic.danger
+        : inverseSemantic.success;
 
     return Material(
       color: scheme.inverseSurface,

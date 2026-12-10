@@ -5,9 +5,15 @@ import 'package:hiddify/features/profile/config_editor/model/config_document.dar
 import 'package:hiddify/features/profile/config_editor/model/config_schema.dart';
 import 'package:hiddify/features/profile/config_editor/model/field_docs.dart';
 
+String _readRepoAsset(String relPath) {
+  final direct = File(relPath);
+  if (direct.existsSync()) return direct.readAsStringSync();
+  return File('../../$relPath').readAsStringSync();
+}
+
 void main() {
-  final schema = ConfigSchema.decode(File('assets/config_editor/config_schema.json').readAsStringSync());
-  final docs = FieldDocs.decode(File('assets/config_editor/config_field_docs.json').readAsStringSync());
+  final schema = ConfigSchema.decode(_readRepoAsset('assets/config_editor/config_schema.json'));
+  final docs = FieldDocs.decode(_readRepoAsset('assets/config_editor/config_field_docs.json'));
   PathSegment seg(String name, [String? variant]) => (name: name, variant: variant);
 
   group('schema', () {

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/features/profile/config_editor/config_editor_data.dart';
 import 'package:hiddify/features/profile/config_editor/model/config_document.dart';
 import 'package:hiddify/features/profile/config_editor/model/config_schema.dart';
@@ -33,6 +34,15 @@ class ConfigEditor extends HookConsumerWidget {
     final s = t.pages.configEditor;
     final data = ref.watch(configEditorDataProvider);
     final document = useState(useMemoized(() => ConfigDocument.tryParse(json) ?? ConfigDocument.empty()));
+    useEffect(() {
+      if (json != document.value.encode()) {
+        final parsed = ConfigDocument.tryParse(json);
+        if (parsed != null) {
+          document.value = parsed;
+        }
+      }
+      return null;
+    }, [json]);
     final query = useState('');
     final searching = useState(false);
     final edits = useState(0);
@@ -69,22 +79,16 @@ class ConfigEditor extends HookConsumerWidget {
     void remove(ConfigItemKind kind, int index) {
       final removed = doc.removeAt(kind, index);
       commit();
-      final messenger = ScaffoldMessenger.of(context);
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Text(s.removed(name: removed['tag'] as String? ?? removed['type'] as String? ?? '')),
-            action: SnackBarAction(
-              label: t.common.undo,
-              onPressed: () {
-                doc.insert(kind, index, removed);
-                commit();
-              },
-            ),
-          ),
-        );
+      ref.read(inAppNotificationControllerProvider).showInfoToast(
+        s.removed(name: removed['tag'] as String? ?? removed['type'] as String? ?? ''),
+        action: (
+          label: t.common.undo,
+          onPressed: () {
+            doc.insert(kind, index, removed);
+            commit();
+          },
+        ),
+      );
     }
 
     Future<void> add() async {
@@ -422,11 +426,15 @@ class _ConfigJsonPage extends HookWidget {
   @override
   Widget build(BuildContext context) {
     final latest = useRef(json);
+    final isValid = useState(ConfigDocument.tryParse(json) != null);
     return Scaffold(
       appBar: AppBar(
         title: Text(t.pages.configEditor.jsonTitle),
         actions: [
-          FilledButton(onPressed: () => Navigator.of(context).pop(latest.value), child: Text(t.common.done)),
+          FilledButton(
+            onPressed: isValid.value ? () => Navigator.of(context).pop(latest.value) : null,
+            child: Text(t.common.done),
+          ),
           const Gap(12),
         ],
       ),
@@ -435,7 +443,13 @@ class _ConfigJsonPage extends HookWidget {
         expandedObjects: const ['outbounds', 'endpoints'],
         enableHorizontalScroll: true,
         onChanged: (value) {
-          if (value is Map) latest.value = const JsonEncoder.withIndent('  ').convert(value);
+          if (value is Map) {
+            final encoded = const JsonEncoder.withIndent('  ').convert(value);
+            latest.value = encoded;
+            isValid.value = ConfigDocument.tryParse(encoded) != null;
+          } else {
+            isValid.value = false;
+          }
         },
       ),
     );

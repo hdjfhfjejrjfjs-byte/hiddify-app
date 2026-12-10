@@ -4,7 +4,7 @@ import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
-import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Whether [uri] is a tap on a home screen widget: `hiddify://widget/<action>`.
@@ -34,7 +34,7 @@ String homeWidgetLinkLocation(Ref ref, Uri uri) {
         final wanted = action == 'connect' ? status is Disconnected : status.isRunning || status is Connecting;
         if (!wanted) return;
         // the kill switch stops only by holding the button
-        if (action == 'disconnect' && ref.read(ConfigOptions.killSwitchHoldToStop)) return _killSwitchHint(ref);
+        if (action == 'disconnect' && ref.read(FirewallPreferences.holdToStopActive)) return _killSwitchHint(ref);
         await ref.read(connectionNotifierProvider.notifier).toggleConnection();
     }
   });

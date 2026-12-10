@@ -275,33 +275,6 @@ class KeepTopDialog extends HookConsumerWidget {
   }
 }
 
-/// In the proxy list's action bar, of a big profile, or one that runs only some of its proxies:
-/// opens the keep top dialog.
-class KeepTopAction extends ConsumerWidget {
-  const KeepTopAction({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final t = ref.watch(translationsProvider).requireValue;
-    final profile = ref.watch(activeProfileProvider).value;
-    if (profile == null) return const SizedBox.shrink();
-    final total = ref.watch(profileProxyCountProvider(profile.id)).value ?? 0;
-    final keepTop = profile.keepTop;
-    final keeping =
-        profile.keepTags.isNotEmpty ||
-        profile.keepsKinds ||
-        keepTop == keepTopAnswering ||
-        (keepTop > 0 && total > keepTop);
-    if (!keeping && !profile.offersKeepTop(total)) return const SizedBox.shrink();
-    return IconButton(
-      tooltip: t.dialogs.keepTop.howMany,
-      isSelected: keeping,
-      icon: const Icon(Icons.filter_alt_outlined),
-      selectedIcon: const Icon(Icons.filter_alt_rounded),
-      onPressed: () => ref.read(keepTopNotifierProvider.notifier).choose(profile, total),
-    );
-  }
-}
 /// Under the proxies in use: the fold that shows, or hides, the [count] proxies keep top left at
 /// rest. They stay in the profile; a tap on one selects it, which loads it and tests it.
 class RestingProxiesHeader extends ConsumerWidget {

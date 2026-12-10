@@ -123,7 +123,10 @@ class HiddifyCoreService with InfraLogger {
           : null;
 
       final trimmed = rawContent.trimLeft();
-      final maybeProtected = trimmed.startsWith('henc://') || trimmed.startsWith('hiddify-enc:');
+      final maybeProtected =
+          trimmed.startsWith('henc://') ||
+          trimmed.startsWith('hiddify-enc:') ||
+          rawContent.contains('"_hiddify_enc_header"');
       if (!maybeProtected) {
         final normalized = await _normalizeConfigInIsolate(rawContent, prevContent);
         if (normalized.ok && tempPath.isNotEmpty) {
@@ -215,10 +218,24 @@ class HiddifyCoreService with InfraLogger {
   TaskEither<String, String> generateFullConfigByPath(String path) {
     return TaskEither(() async {
       final rawContent = await File(path).readAsString();
-      final normalized = await _normalizeConfigInIsolate(rawContent, null);
-      if (!normalized.ok) return left(normalized.error);
+      final trimmed = rawContent.trimLeft();
+      final maybeProtected =
+          trimmed.startsWith('henc://') ||
+          trimmed.startsWith('hiddify-enc:') ||
+          rawContent.contains('"_hiddify_enc_header"');
+      String contentToParse = rawContent;
+      if (!maybeProtected) {
+        final normalized = await _normalizeConfigInIsolate(rawContent, null);
+        if (!normalized.ok) return left(normalized.error);
+        contentToParse = normalized.content;
+      }
       final response = await core.fgClient.parse(
-        ParseRequest(content: normalized.content, configPath: path, debug: false),
+        ParseRequest(
+          content: maybeProtected ? '' : contentToParse,
+          tempPath: maybeProtected ? path : '',
+          configPath: path,
+          debug: false,
+        ),
       );
       if (response.responseCode != ResponseCode.OK) return left("${response.responseCode} ${response.message}");
       return right(response.content);

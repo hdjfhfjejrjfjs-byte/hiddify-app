@@ -288,7 +288,7 @@ enum ChainMode {
 
   // A stored mode that is no longer selectable falls back to [fallback].
   static ChainMode fromStored(String name, ChainMode fallback) {
-    final mode = ChainMode.values.asNameMap()[name];
+    final mode = ChainMode.values.asNameMap()[name] ?? ChainMode.fromKey(name);
     return mode != null && selectable.contains(mode) ? mode : fallback;
   }
 

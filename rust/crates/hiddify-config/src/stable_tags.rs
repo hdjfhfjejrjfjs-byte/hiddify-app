@@ -17,6 +17,7 @@ const PREDEFINED_OUTBOUND_TAGS: &[&str] = &[
     "bypass §hide§",
     "select",
     "lowest",
+    "balance",
     "direct-fragment §hide§",
     "extra-security §hide§",
     "unblocker §hide§",
@@ -50,7 +51,19 @@ pub fn is_user_proxy(tag: &str, typ: &str) -> bool {
     if tag.contains("§hide§") {
         return false;
     }
-    !matches!(typ, "block" | "selector" | "urltest" | "custom" | "dns")
+    !matches!(
+        typ,
+        "block"
+            | "selector"
+            | "urltest"
+            | "roundrobin"
+            | "balancer"
+            | "fallback"
+            | "bridge"
+            | "custom"
+            | "dns"
+            | "hinvalid"
+    )
 }
 
 /// Extracts `ProxyItem` entries from a sing-box JSON tree (`outbounds` then `endpoints`).

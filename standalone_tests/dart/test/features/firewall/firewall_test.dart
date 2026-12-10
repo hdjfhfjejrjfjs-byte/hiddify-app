@@ -13,6 +13,7 @@ import 'package:hiddify/core/theme/app_theme_mode.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/firewall/data/firewall_repository.dart';
 import 'package:hiddify/features/firewall/model/firewall_models.dart';
 import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
@@ -493,4 +494,137 @@ void main() {
       await connCtrl.close();
     });
   }
+
+  testWidgets('FirewallQuickSection opens inline Firewall settings in Quick Settings bottom sheet without navigating away', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'kill_switch_mode': 'soft',
+      'global_blocklist_migrated_v1': true,
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final connCtrl = StreamController<ConnectionStatus>.broadcast();
+    final fakeRepo = _FakeFirewallRepository();
+    final builtTranslations = (await tester.runAsync(AppLocale.zhCn.build))!;
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+        translationsProvider.overrideWith((_) => Future.value(builtTranslations)),
+        appDirectoriesProvider.overrideWith(() => _StubAppDirectories(tempDir)),
+        connectionNotifierProvider.overrideWith(() => _ControllableConnectionNotifier(connCtrl)),
+        mainOutboundsNotifierProvider.overrideWith(_EmptyMainOutbounds.new),
+        activeProfileProvider.overrideWith(_StubActiveProfile.new),
+        firewallRepositoryProvider.overrideWithValue(fakeRepo),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(sharedPreferencesProvider.future);
+    await container.read(translationsProvider.future);
+    await container.read(appDirectoriesProvider.future);
+
+    var quickSheetPopped = false;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme(AppThemeMode.dark, 'zh-CN').darkTheme(null),
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => Center(
+                child: FilledButton(
+                  key: const ValueKey('open_quick_sheet_btn'),
+                  onPressed: () {
+                    showModalBottomSheet<void>(
+                      context: ctx,
+                      isScrollControlled: true,
+                      builder: (_) => const SizedBox(
+                        height: 540,
+                        child: SingleChildScrollView(
+                          key: ValueKey('quick_sheet_scroll'),
+                          child: FirewallQuickSection(),
+                        ),
+                      ),
+                    ).whenComplete(() => quickSheetPopped = true);
+                  },
+                  child: const Text('Open Quick Settings'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    connCtrl.add(const Disconnected());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('open_quick_sheet_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('quick_firewall_settings_panel')), findsNothing);
+
+    // Tap the settings entry button -> expands inline inside the bottom sheet without popping it
+    await tester.tap(find.byKey(const ValueKey('quick_settings_open_firewall_btn')));
+    await tester.pumpAndSettle();
+    expect(quickSheetPopped, isFalse);
+    expect(find.byKey(const ValueKey('quick_firewall_settings_panel')), findsOneWidget);
+
+    // Toggle Allow LAN & Block IPv6 inline
+    final initialAllowLan = container.read(FirewallPreferences.allowLan);
+    await tester.tap(find.byKey(const ValueKey('quick_firewall_switch_allow_lan')));
+    await tester.pumpAndSettle();
+    expect(container.read(FirewallPreferences.allowLan), !initialAllowLan);
+    expect(quickSheetPopped, isFalse);
+
+    final initialBlockIpv6 = container.read(FirewallPreferences.blockIpv6);
+    await tester.tap(find.byKey(const ValueKey('quick_firewall_switch_block_ipv6')));
+    await tester.pumpAndSettle();
+    expect(container.read(FirewallPreferences.blockIpv6), !initialBlockIpv6);
+
+    // Add a custom whitelist CIDR inline
+    final cidrSection = find.byKey(const ValueKey('quick_firewall_allowed_cidrs_section'));
+    await tester.ensureVisible(cidrSection);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: cidrSection, matching: find.byType(TextButton)));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('firewall_exception_input')), '10.88.0.0/16');
+    await tester.tap(find.byKey(const ValueKey('firewall_exception_save_btn')));
+    await tester.pumpAndSettle();
+    expect(container.read(FirewallPreferences.allowedCidrs), contains('10.88.0.0/16'));
+    expect(find.text('10.88.0.0/16'), findsOneWidget);
+    expect(quickSheetPopped, isFalse);
+
+    // Open rule preview sheet right over Quick Settings and close it -> Quick Settings stays open
+    final inspectBtn = find.byKey(const ValueKey('quick_firewall_inspect_rules_btn'));
+    await tester.ensureVisible(inspectBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(inspectBtn);
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.terminal_rounded), findsOneWidget);
+    Navigator.of(tester.element(find.byIcon(Icons.terminal_rounded))).pop();
+    await tester.pumpAndSettle();
+    expect(quickSheetPopped, isFalse);
+    expect(find.byKey(const ValueKey('quick_firewall_settings_panel')), findsOneWidget);
+
+    // Open Global Blocklist sheet right over Quick Settings and close it -> Quick Settings stays open
+    final blocklistBtn = find.byKey(const ValueKey('quick_firewall_open_blocklist_btn'));
+    await tester.ensureVisible(blocklistBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(blocklistBtn);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('blocklist_scroll_view')), findsOneWidget);
+    Navigator.of(tester.element(find.byKey(const ValueKey('blocklist_scroll_view')))).pop();
+    await tester.pumpAndSettle();
+    expect(quickSheetPopped, isFalse);
+
+    // Tap settings button again -> collapses inline panel while keeping Quick Settings open
+    final toggleBtn = find.byKey(const ValueKey('quick_settings_open_firewall_btn'));
+    await tester.ensureVisible(toggleBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(toggleBtn);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('quick_firewall_settings_panel')), findsNothing);
+    expect(quickSheetPopped, isFalse);
+
+    await connCtrl.close();
+  });
 }

@@ -37,6 +37,7 @@ import HiddifyCore
         register(PlatformMethodHandler.name) { PlatformMethodHandler.register(with: $0) }
         register(StatusEventHandler.name) { StatusEventHandler.register(with: $0) }
         register(AlertsEventHandler.name) { AlertsEventHandler.register(with: $0) }
+        register(WidgetMethodHandler.name) { WidgetMethodHandler.register(with: $0) }
     }
 }
 

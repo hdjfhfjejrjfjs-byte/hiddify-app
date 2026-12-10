@@ -5,10 +5,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:hiddify/core/directories/directories_provider.dart';
+import 'package:hiddify/core/utils/ip_network_utils.dart';
 import 'package:hiddify/features/blocklist/model/blocklist_models.dart';
-import 'package:hiddify/features/home/data/destination_geo_resolver.dart';
-import 'package:hiddify/features/home/model/live_connection_models.dart';
-import 'package:hiddify/features/home/notifier/origin_geo_notifier.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Canonicalizes a company / organization string for case-insensitive matching while stripping
@@ -235,6 +233,7 @@ class BlocklistCacheService {
     this.maxDomains = 512,
     this.maxGeoPrefixes = 1024,
     this.maxAsns = 128,
+    this.maxOrgs = 512,
     this.domainTtl = const Duration(days: 3),
     this.geoTtl = const Duration(days: 7),
     this.asnTtl = const Duration(days: 3),
@@ -247,6 +246,7 @@ class BlocklistCacheService {
   final int maxDomains;
   final int maxGeoPrefixes;
   final int maxAsns;
+  final int maxOrgs;
   final Duration domainTtl;
   final Duration geoTtl;
   final Duration asnTtl;
@@ -256,9 +256,11 @@ class BlocklistCacheService {
   final Map<String, String> _ipToDomain = {};
   final LinkedHashMap<String, ({DestinationGeo geo, int updatedAtMs})> _prefixGeo = LinkedHashMap();
   final LinkedHashMap<String, CachedAsnPrefixesEntry> _asnPrefixes = LinkedHashMap();
-  final Map<String, CachedOrgIntelEntry> _orgIntel = {};
+  final LinkedHashMap<String, CachedOrgIntelEntry> _orgIntel = LinkedHashMap();
 
   Timer? _persistDebounce;
+  Future<void>? _writeChain;
+  int _writeSeq = 0;
   bool _dirty = false;
   bool _disposed = false;
   int _lastRefreshCompletedMs = 0;
@@ -293,7 +295,7 @@ class BlocklistCacheService {
             }
           }
         }
-        _trimLinkedMap(_domainToIps, maxDomains);
+        _trimDomainMap();
       }
 
       final geoCutoff = nowMs - geoTtl.inMilliseconds;
@@ -330,10 +332,11 @@ class BlocklistCacheService {
       if (rawOrgs is Map) {
         for (final entry in rawOrgs.entries) {
           final parsed = CachedOrgIntelEntry.fromJson('${entry.key}', entry.value);
-          if (parsed != null) {
+          if (parsed != null && (parsed.updatedAtMs == 0 || parsed.updatedAtMs >= geoCutoff)) {
             _orgIntel[parsed.companyKey] = parsed;
           }
         }
+        _trimLinkedMap(_orgIntel, maxOrgs);
       }
     } catch (_) {
       // Ignore corrupt cache file; fresh entries will overwrite it cleanly.
@@ -343,6 +346,20 @@ class BlocklistCacheService {
   static void _trimLinkedMap<K, V>(LinkedHashMap<K, V> map, int limit) {
     while (map.length > limit) {
       map.remove(map.keys.first);
+    }
+  }
+
+  void _trimDomainMap() {
+    while (_domainToIps.length > maxDomains) {
+      final oldestKey = _domainToIps.keys.first;
+      final evicted = _domainToIps.remove(oldestKey);
+      if (evicted != null) {
+        for (final ip in evicted.ips) {
+          if (_ipToDomain[ip] == oldestKey) {
+            _ipToDomain.remove(ip);
+          }
+        }
+      }
     }
   }
 
@@ -403,13 +420,20 @@ class BlocklistCacheService {
 
     final prev = _domainToIps[dom];
     final changed = prev == null || !listEquals(prev.ips, cleanIps);
+    if (prev != null) {
+      for (final oldIp in prev.ips) {
+        if (!cleanIps.contains(oldIp) && _ipToDomain[oldIp] == dom) {
+          _ipToDomain.remove(oldIp);
+        }
+      }
+    }
     _domainToIps.remove(dom);
     _domainToIps[dom] = CachedDomainIpsEntry(
       domain: dom,
       ips: List.unmodifiable(cleanIps),
       updatedAtMs: _nowMs(),
     );
-    _trimLinkedMap(_domainToIps, maxDomains);
+    _trimDomainMap();
     for (final ip in cleanIps) {
       _ipToDomain[ip] = dom;
     }
@@ -546,6 +570,7 @@ class BlocklistCacheService {
     }
 
     if (prev == null || changed) {
+      _orgIntel.remove(key);
       _orgIntel[key] = CachedOrgIntelEntry(
         companyKey: key,
         displayName: prev?.displayName ?? org.trim(),
@@ -553,6 +578,7 @@ class BlocklistCacheService {
         learnedCidrs: List.unmodifiable(learnedCidrs),
         updatedAtMs: _nowMs(),
       );
+      _trimLinkedMap(_orgIntel, maxOrgs);
       _markDirty();
     }
     return changed;
@@ -650,20 +676,32 @@ class BlocklistCacheService {
           for (final e in _orgIntel.entries) e.key: e.value.toJson(),
         },
       };
-      final tmp = File('${f.path}.tmp');
       final encoded = jsonEncode(payload);
       if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) {
         if (!f.parent.existsSync()) {
           f.parent.createSync(recursive: true);
         }
+        final tmp = File('${f.path}.tmp');
         tmp.writeAsStringSync(encoded);
         tmp.renameSync(f.path);
       } else {
-        if (!f.parent.existsSync()) {
-          await f.parent.create(recursive: true);
-        }
-        await tmp.writeAsString(encoded);
-        await tmp.rename(f.path);
+        final seq = ++_writeSeq;
+        final nextWrite = (_writeChain ?? Future<void>.value()).then((_) async {
+          final tmp = File('${f.path}.$seq.tmp');
+          try {
+            if (!f.parent.existsSync()) {
+              await f.parent.create(recursive: true);
+            }
+            await tmp.writeAsString(encoded);
+            await tmp.rename(f.path);
+          } catch (_) {
+            try {
+              if (tmp.existsSync()) await tmp.delete();
+            } catch (_) {}
+          }
+        });
+        _writeChain = nextWrite;
+        await nextWrite;
       }
     } catch (_) {
       // Best-effort disk cache write.
@@ -693,30 +731,6 @@ typedef BlockedDomainIpsFetcher = Future<List<String>?> Function(
   required String proxyPassword,
 });
 
-HttpClient _createTunnelHttpClient({
-  required bool useSystemProxy,
-  required int mixedPort,
-  required bool localProxyAuth,
-  required String proxyPassword,
-  Duration timeout = const Duration(seconds: 6),
-}) {
-  final client = HttpClient()..connectionTimeout = timeout;
-  if (useSystemProxy && mixedPort > 0) {
-    client.findProxy = (_) => 'PROXY 127.0.0.1:$mixedPort';
-    if (localProxyAuth && proxyPassword.isNotEmpty) {
-      client.addProxyCredentials(
-        '127.0.0.1',
-        mixedPort,
-        '',
-        HttpClientBasicCredentials('hiddify', proxyPassword),
-      );
-    }
-  }
-  return client;
-}
-
-/// Fetches authoritative announced IPv4 & IPv6 BGP prefixes for [rawAsn] (`AS15169`) from
-/// RIPEstat's global BGP database (`stat.ripe.net`), routed through the active VPN/proxy tunnel.
 Future<List<String>?> fetchRemoteAsnPrefixes(
   String rawAsn, {
   required bool useSystemProxy,
@@ -728,7 +742,7 @@ Future<List<String>?> fetchRemoteAsnPrefixes(
   final asn = normalizeAsnTag(rawAsn);
   if (asn.isEmpty) return null;
 
-  final client = _createTunnelHttpClient(
+  final client = SharedTunnelHttpClientPool.acquire(
     useSystemProxy: useSystemProxy,
     mixedPort: mixedPort,
     localProxyAuth: localProxyAuth,
@@ -769,8 +783,6 @@ Future<List<String>?> fetchRemoteAsnPrefixes(
     return out.isEmpty ? null : out;
   } catch (_) {
     return null;
-  } finally {
-    client.close(force: true);
   }
 }
 
@@ -787,7 +799,7 @@ Future<List<String>?> fetchBlockedDomainIpsOverTunnel(
   final dom = normalizeBlocklistDomain(rawDomain);
   if (dom == null) return null;
 
-  final client = _createTunnelHttpClient(
+  final client = SharedTunnelHttpClientPool.acquire(
     useSystemProxy: useSystemProxy,
     mixedPort: mixedPort,
     localProxyAuth: localProxyAuth,
@@ -795,37 +807,33 @@ Future<List<String>?> fetchBlockedDomainIpsOverTunnel(
     timeout: const Duration(seconds: 4),
   );
   final ips = <String>[];
-  try {
-    for (final qtype in const ['A', 'AAAA']) {
-      try {
-        final uri = Uri.parse(
-          'https://cloudflare-dns.com/dns-query?name=${Uri.encodeQueryComponent(dom)}&type=$qtype',
-        );
-        final req = await client.getUrl(uri).timeout(const Duration(seconds: 4));
-        req.headers.set(HttpHeaders.acceptHeader, 'application/dns-json');
-        req.headers.set(HttpHeaders.userAgentHeader, 'Hiddify');
-        final res = await req.close().timeout(const Duration(seconds: 4));
-        if (res.statusCode != HttpStatus.ok) {
-          await res.drain<void>();
-          continue;
-        }
-        final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 4));
-        final decoded = jsonDecode(body);
-        if (decoded is Map && decoded['Answer'] is List) {
-          for (final ans in decoded['Answer'] as List) {
-            if (ans is! Map) continue;
-            final data = normalizeDestinationIp('${ans['data'] ?? ''}');
-            if (_isCacheableResolvedIp(data) && !ips.contains(data)) {
-              ips.add(data);
-            }
+  for (final qtype in const ['A', 'AAAA']) {
+    try {
+      final uri = Uri.parse(
+        'https://cloudflare-dns.com/dns-query?name=${Uri.encodeQueryComponent(dom)}&type=$qtype',
+      );
+      final req = await client.getUrl(uri).timeout(const Duration(seconds: 4));
+      req.headers.set(HttpHeaders.acceptHeader, 'application/dns-json');
+      req.headers.set(HttpHeaders.userAgentHeader, 'Hiddify');
+      final res = await req.close().timeout(const Duration(seconds: 4));
+      if (res.statusCode != HttpStatus.ok) {
+        await res.drain<void>();
+        continue;
+      }
+      final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 4));
+      final decoded = jsonDecode(body);
+      if (decoded is Map && decoded['Answer'] is List) {
+        for (final ans in decoded['Answer'] as List) {
+          if (ans is! Map) continue;
+          final data = normalizeDestinationIp('${ans['data'] ?? ''}');
+          if (_isCacheableResolvedIp(data) && !ips.contains(data)) {
+            ips.add(data);
           }
         }
-      } catch (_) {}
-    }
-    return ips.isEmpty ? null : ips;
-  } finally {
-    client.close(force: true);
+      }
+    } catch (_) {}
   }
+  return ips.isEmpty ? null : ips;
 }
 
 final asnPrefixesFetcherProvider = Provider<AsnPrefixesFetcher>((ref) {
@@ -856,21 +864,11 @@ final blockedDomainIpsFetcherProvider = Provider<BlockedDomainIpsFetcher>((ref) 
   return fetchBlockedDomainIpsOverTunnel;
 });
 
-/// Singleton persistent blocklist cache service automatically linked with `DestinationGeoResolver`.
+/// Singleton persistent blocklist cache service.
 final blocklistCacheServiceProvider = Provider<BlocklistCacheService>((ref) {
   final dirs = ref.watch(appDirectoriesProvider).value;
   final file = dirs == null ? null : File('${dirs.baseDir.path}/blocklist_cache.json');
   final cache = BlocklistCacheService(file: file);
-
-  final geoResolver = ref.read(destinationGeoResolverProvider);
-  geoResolver.hydrateFromDisk(cache.exportWarmGeoPrefixes());
-  geoResolver.onResolvedCacheEntry = cache.recordGeoPrefix;
-
-  ref.onDispose(() {
-    if (geoResolver.onResolvedCacheEntry == cache.recordGeoPrefix) {
-      geoResolver.onResolvedCacheEntry = null;
-    }
-    cache.dispose();
-  });
+  ref.onDispose(cache.dispose);
   return cache;
 });

@@ -104,7 +104,7 @@ OutboundInfo _outbound({
 void main() {
   group('offlineProxyToOutboundInfo', () {
     test('populates countryCode from tag without fabricating an IP address', () {
-      final info = offlineProxyToOutboundInfo((tag: '🇯🇵 Tokyo 01 § 0', type: 'vless'));
+      final info = offlineProxyToOutboundInfo((tag: '🇯🇵 Tokyo 01 § 0', type: 'vless', transport: null));
       expect(info.tag, '🇯🇵 Tokyo 01 § 0');
       expect(info.tagDisplay, '🇯🇵 Tokyo 01');
       expect(info.type, 'VLESS');
@@ -113,7 +113,7 @@ void main() {
     });
 
     test('leaves ipinfo countryCode empty when tag has no country', () {
-      final info = offlineProxyToOutboundInfo((tag: 'Home Server', type: 'trojan'));
+      final info = offlineProxyToOutboundInfo((tag: 'Home Server', type: 'trojan', transport: null));
       expect(info.tagDisplay, 'Home Server');
       expect(info.type, 'Trojan');
       expect(info.ipinfo.countryCode, isEmpty);
@@ -271,13 +271,13 @@ void main() {
 
       await container.read(proxiesOverviewNotifierProvider.notifier).connectAndSelectProxy('node-b');
       expect(container.read(pendingProxySelectionProvider), (profileId: 'p1', outboundTag: 'node-b'));
-      expect(container.read(connectionNotifierProvider).valueOrNull, isA<Connecting>());
+      expect(container.read(connectionNotifierProvider).value, isA<Connecting>());
 
       // Tap a different node while still connecting.
       await container.read(proxiesOverviewNotifierProvider.notifier).connectAndSelectProxy('node-c');
       expect(container.read(pendingProxySelectionProvider), (profileId: 'p1', outboundTag: 'node-c'));
       expect(fakeConnection.disconnectCalls, 0);
-      expect(container.read(connectionNotifierProvider).valueOrNull, isA<Connecting>());
+      expect(container.read(connectionNotifierProvider).value, isA<Connecting>());
 
       connectionController.add(const Connected());
       await Future<void>.delayed(Duration.zero);
@@ -313,7 +313,7 @@ void main() {
       );
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
-      expect(container.read(proxiesOverviewNotifierProvider).valueOrNull, isNotNull);
+      expect(container.read(proxiesOverviewNotifierProvider).value, isNotNull);
 
       await container.read(proxiesOverviewNotifierProvider.notifier).connectAndSelectProxy('node-b');
       expect(fakeConnection.mayConnectCalls, 0);

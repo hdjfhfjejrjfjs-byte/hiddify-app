@@ -3,7 +3,7 @@ name = "hiddify-ray2sing"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Pure-Rust share-link, WireGuard, OpenVPN, WARP, MASQUE, DNS-tunnel, and Xray URI converter to sing-box JSON (100% equivalent to hiddify/ray2sing)."
+description = "Unified share-link, WireGuard, OpenVPN, WARP, MASQUE, DNS-tunnel, and Xray URI converter facade backed by hiddify-config-conv."
 
 [lib]
 name = "hiddify_ray2sing"
@@ -14,10 +14,5 @@ name = "hiddify-ray2sing"
 path = "src/bin/hiddify-ray2sing.rs"
 
 [dependencies]
-base64.workspace = true
-der.workspace = true
-percent-encoding.workspace = true
-regex.workspace = true
+hiddify-config-conv = { path = "../../../hiddify-core/rust/crates/hiddify-config-conv" }
 serde_json.workspace = true
-sha2.workspace = true
-spki.workspace = true

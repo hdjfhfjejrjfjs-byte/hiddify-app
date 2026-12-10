@@ -106,6 +106,8 @@ class ProfileParser with InfraLogger {
   static Future<({String status, String? text, String? error})> _expandLinksInIsolate({
     required String text,
     required String userAgent,
+    required String? hwidBase,
+    required bool hwidPerHost,
     required int proxyPort,
     required String proxySecret,
     required int cancelTaskId,
@@ -114,6 +116,8 @@ class ProfileParser with InfraLogger {
       hiddifyRust.expandLinksNative(
         text: text,
         userAgent: userAgent,
+        hwidBase: hwidBase,
+        hwidPerHost: hwidPerHost,
         proxyPort: proxyPort,
         proxySecret: proxySecret,
         cancelTaskId: cancelTaskId,
@@ -127,10 +131,13 @@ class ProfileParser with InfraLogger {
     required String tempFilePath,
     required UserOverride? userOverride,
   }) => TaskEither.tryCatch(() async {
+    final identity = await _readIdentity();
     final result = await _prepareLocalInIsolate({
       'content': content,
       'tempFilePath': tempFilePath,
-      'userAgent': _httpClient.userAgent,
+      'userAgent': identity.userAgent,
+      if (identity.hwidBase != null) 'hwidBase': identity.hwidBase,
+      'hwidPerHost': identity.hwidPerHost,
       'proxyPort': _httpClient.port,
       'proxySecret': _httpClient.secret,
       'timeoutMs': 15000,
@@ -313,6 +320,8 @@ class ProfileParser with InfraLogger {
               'headers': hdrs,
               'tempFilePath': tempFilePath,
               'userAgent': userAgent,
+              if (identity.hwidBase != null) 'hwidBase': identity.hwidBase,
+              'hwidPerHost': identity.hwidPerHost,
               'proxyPort': proxyPort,
               'proxySecret': proxySecret,
               'timeoutMs': 15000,
@@ -334,6 +343,8 @@ class ProfileParser with InfraLogger {
         'url': link,
         'tempFilePath': tempFilePath,
         'userAgent': userAgent,
+        if (identity.hwidBase != null) 'hwidBase': identity.hwidBase,
+        'hwidPerHost': identity.hwidPerHost,
         'proxyPort': proxyPort,
         'proxySecret': proxySecret,
         'coreTimeoutMs': 30000,
@@ -404,7 +415,7 @@ class ProfileParser with InfraLogger {
   /// Replaces every subscription link line in [text] with the content it points to via native Rust.
   Future<String> expandLinks(String text, NativeCancelToken cancelToken) async {
     if (cancelToken.isCancelled) throw _innerCancelled;
-    final userAgent = _httpClient.userAgent;
+    final identity = await _readIdentity();
     final proxyPort = _httpClient.port;
     final proxySecret = _httpClient.secret;
     final taskId = hiddifyRust.require(hiddifyRust.createTask(), 'createTask');
@@ -412,7 +423,9 @@ class ProfileParser with InfraLogger {
     try {
       final res = await _expandLinksInIsolate(
         text: text,
-        userAgent: userAgent,
+        userAgent: identity.userAgent,
+        hwidBase: identity.hwidBase,
+        hwidPerHost: identity.hwidPerHost,
         proxyPort: proxyPort,
         proxySecret: proxySecret,
         cancelTaskId: taskId,

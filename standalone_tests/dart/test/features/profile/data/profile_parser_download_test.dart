@@ -248,7 +248,7 @@ void main() {
   });
 
   test('a link inside a subscription is downloaded with them too', () async {
-    final text = await parser(null, identity: panelIdentity).expandLinks(url('/ok'), CancelToken());
+    final text = await parser(null, identity: panelIdentity).expandLinks(url('/ok'), NativeCancelToken());
     expect(text, 'vless://direct');
     expect(directHeaders?.value('user-agent'), 'Custom/2');
     expect(directHeaders?.value('x-hwid'), hwid);

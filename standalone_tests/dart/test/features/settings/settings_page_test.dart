@@ -37,6 +37,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
 
     final container = ProviderContainer(
+      retry: (_, _) => null,
       overrides: [
         sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
         translationsProvider.overrideWith((_) => AppLocale.en.build()),
@@ -48,11 +49,12 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    await container.read(sharedPreferencesProvider.future);
-    await container.read(translationsProvider.future);
-    await container.read(hasAnyProfileProvider.future);
-    // Prime hasAnyProfile stream
+    container.listen(sharedPreferencesProvider, (_, _) {});
+    container.listen(translationsProvider, (_, _) {});
     container.listen(hasAnyProfileProvider, (_, _) {});
+    await tester.runAsync(() => container.read(sharedPreferencesProvider.future));
+    await tester.runAsync(() => container.read(translationsProvider.future));
+    await tester.runAsync(() => container.read(hasAnyProfileProvider.future));
     await tester.pump();
 
     final router = GoRouter(
@@ -112,8 +114,18 @@ void main() {
     expect(find.byKey(const ValueKey('settings_reset_tunnel_tile')), findsOneWidget);
     expect(find.byKey(const ValueKey('settings_mobile_tile_general')), findsOneWidget);
     expect(find.byKey(const ValueKey('settings_mobile_tile_chain')), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('settings_mobile_tile_profiles')),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.byKey(const ValueKey('settings_mobile_tile_profiles')), findsOneWidget);
 
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('settings_mobile_tile_general')),
+      -120,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.byKey(const ValueKey('settings_mobile_tile_general')));
     await tester.pumpAndSettle();
     expect(find.text('GENERAL_SUB'), findsOneWidget);
@@ -130,6 +142,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final container = ProviderContainer(
+      retry: (_, _) => null,
       overrides: [
         sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
         translationsProvider.overrideWith((_) => AppLocale.en.build()),
@@ -140,9 +153,12 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    await container.read(sharedPreferencesProvider.future);
-    await container.read(translationsProvider.future);
-    await container.read(hasAnyProfileProvider.future);
+    container.listen(sharedPreferencesProvider, (_, _) {});
+    container.listen(translationsProvider, (_, _) {});
+    container.listen(hasAnyProfileProvider, (_, _) {});
+    await tester.runAsync(() => container.read(sharedPreferencesProvider.future));
+    await tester.runAsync(() => container.read(translationsProvider.future));
+    await tester.runAsync(() => container.read(hasAnyProfileProvider.future));
 
     await tester.pumpWidget(
       UncontrolledProviderScope(

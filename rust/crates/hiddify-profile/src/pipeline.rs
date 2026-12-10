@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::thread;
 
 use hiddify_net::cancel::{ensure_task, finish_task, is_cancelled};
-use hiddify_net::fetch_url::{fetch_url_ext, FetchHttpHeader, FetchUrlError, FetchUrlRequest};
+use hiddify_net::fetch_url::{fetch_url_with_hwid, FetchHttpHeader, FetchUrlError, FetchUrlRequest};
 use hiddify_net::is_url;
 use hiddify_net::proxy_dial::LocalHttpProxySpec;
 use indexmap::IndexMap;
@@ -59,6 +59,10 @@ pub struct PriorCoreFailure {
     pub detail: String,
 }
 
+fn default_hwid_per_host() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteProfileAttemptRequest {
@@ -66,6 +70,10 @@ pub struct RemoteProfileAttemptRequest {
     pub temp_file_path: String,
     #[serde(default)]
     pub user_agent: String,
+    #[serde(default)]
+    pub hwid_base: Option<String>,
+    #[serde(default = "default_hwid_per_host")]
+    pub hwid_per_host: bool,
     #[serde(default)]
     pub proxy_port: u16,
     #[serde(default)]
@@ -103,6 +111,10 @@ pub struct LocalProfilePrepareRequest {
     #[serde(default)]
     pub user_agent: String,
     #[serde(default)]
+    pub hwid_base: Option<String>,
+    #[serde(default = "default_hwid_per_host")]
+    pub hwid_per_host: bool,
+    #[serde(default)]
     pub proxy_port: u16,
     #[serde(default)]
     pub proxy_secret: String,
@@ -122,6 +134,10 @@ pub struct ExpandLinksRequest {
     pub decode_base64_first: bool,
     #[serde(default)]
     pub user_agent: String,
+    #[serde(default)]
+    pub hwid_base: Option<String>,
+    #[serde(default = "default_hwid_per_host")]
+    pub hwid_per_host: bool,
     #[serde(default)]
     pub proxy_port: u16,
     #[serde(default)]
@@ -254,12 +270,14 @@ pub fn expand_links_native(req: &ExpandLinksRequest) -> Result<String, String> {
                     user_agent: req.user_agent.clone(),
                     timeout_ms,
                 };
-                let body_str = match fetch_url_ext(
+                let body_str = match fetch_url_with_hwid(
                     &fetch_req,
                     Some(&proxy),
                     true,
                     req.cancel_task_id,
                     None,
+                    req.hwid_base.as_deref(),
+                    req.hwid_per_host,
                 ) {
                     Ok(out)
                         if out.error == FetchUrlError::None
@@ -287,11 +305,14 @@ pub fn expand_links_native(req: &ExpandLinksRequest) -> Result<String, String> {
 /// Processes already-downloaded bytes + headers (e.g. from direct fetch or a unit-test `CoreFetch` mock):
 /// populates headers, expands inner links concurrently, writes `temp_file_path` once, and resolves metadata.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub fn finalize_downloaded_remote_bytes(
     raw_bytes: &[u8],
     headers: &[FetchHttpHeader],
     temp_file_path: &str,
     user_agent: &str,
+    hwid_base: Option<&str>,
+    hwid_per_host: bool,
     proxy_port: u16,
     proxy_secret: &str,
     timeout_ms: i32,
@@ -307,6 +328,8 @@ pub fn finalize_downloaded_remote_bytes(
         text: decoded_trimmed.clone(),
         decode_base64_first: false,
         user_agent: user_agent.to_string(),
+        hwid_base: hwid_base.map(ToString::to_string),
+        hwid_per_host,
         proxy_port,
         proxy_secret: proxy_secret.to_string(),
         timeout_ms,
@@ -403,7 +426,7 @@ pub fn fetch_and_prepare_remote_attempt(
         } else {
             DEFAULT_CORE_FETCH_TIMEOUT_MS
         };
-        match fetch_url_ext(
+        match fetch_url_with_hwid(
             &FetchUrlRequest {
                 url: link.to_string(),
                 user_agent: req.user_agent.clone(),
@@ -413,6 +436,8 @@ pub fn fetch_and_prepare_remote_attempt(
             false,
             task_id,
             None,
+            req.hwid_base.as_deref(),
+            req.hwid_per_host,
         ) {
             Err(msg) if msg == "cancelled" || is_cancelled(task_id) => {
                 return finish(RemoteProfileAttemptResult {
@@ -434,6 +459,8 @@ pub fn fetch_and_prepare_remote_attempt(
                         &rs.headers,
                         &req.temp_file_path,
                         &req.user_agent,
+                        req.hwid_base.as_deref(),
+                        req.hwid_per_host,
                         req.proxy_port,
                         &req.proxy_secret,
                         req.app_timeout_ms,
@@ -466,7 +493,7 @@ pub fn fetch_and_prepare_remote_attempt(
         secret: req.proxy_secret.clone(),
     };
 
-    match fetch_url_ext(
+    match fetch_url_with_hwid(
         &FetchUrlRequest {
             url: link.to_string(),
             user_agent: req.user_agent.clone(),
@@ -476,6 +503,8 @@ pub fn fetch_and_prepare_remote_attempt(
         true,
         task_id,
         None,
+        req.hwid_base.as_deref(),
+        req.hwid_per_host,
     ) {
         Err(msg) if msg == "cancelled" || is_cancelled(task_id) => {
             return finish(RemoteProfileAttemptResult {
@@ -499,6 +528,8 @@ pub fn fetch_and_prepare_remote_attempt(
                     &rs.headers,
                     &req.temp_file_path,
                     &req.user_agent,
+                    req.hwid_base.as_deref(),
+                    req.hwid_per_host,
                     req.proxy_port,
                     &req.proxy_secret,
                     app_timeout,
@@ -574,6 +605,8 @@ pub fn prepare_local_profile(req: &LocalProfilePrepareRequest) -> RemoteProfileA
         text: decoded.clone(),
         decode_base64_first: false,
         user_agent: req.user_agent.clone(),
+        hwid_base: req.hwid_base.clone(),
+        hwid_per_host: req.hwid_per_host,
         proxy_port: req.proxy_port,
         proxy_secret: req.proxy_secret.clone(),
         timeout_ms: req.timeout_ms,

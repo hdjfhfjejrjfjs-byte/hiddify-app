@@ -60,12 +60,15 @@ class LeakTestNotifier extends Notifier<LeakTestState> with AppLogger {
   /// the port listens.
   Future<void> openLocalProxy() async {
     await ref.read(ConfigOptions.localProxyInVpn.notifier).update(true);
+    if (!ref.mounted) return;
     state = const LeakTestState(running: true);
     final service = ref.read(leakTestServiceProvider);
     for (var i = 0; i < 40; i++) {
+      if (!ref.mounted) return;
       if (await service.localProxy() != null) break;
       await Future<void>.delayed(const Duration(milliseconds: 500));
     }
+    if (!ref.mounted) return;
     await run();
   }
 
@@ -328,9 +331,10 @@ class TorrentLeakNotifier extends Notifier<TorrentLeakState> with AppLogger {
           ),
         );
       }
+      if (cancel.isCancelled || !ref.mounted) return;
       if (state.hash == hash) state = TorrentLeakState(hash: hash, peers: peers);
     } catch (e) {
-      if (cancel.isCancelled) return;
+      if (cancel.isCancelled || !ref.mounted) return;
       loggy.debug('torrent check: no answer', e);
       if (state.hash == hash) state = TorrentLeakState(hash: hash, peers: state.peers, error: true);
     } finally {

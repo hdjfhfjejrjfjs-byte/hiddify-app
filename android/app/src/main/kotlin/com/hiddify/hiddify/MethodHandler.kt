@@ -34,8 +34,8 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
             Start("start"),
             Stop("stop"),
             Restart("restart"),
+            Reset("reset"),
             GetGrpcServerPublicKey("get_grpc_server_public_key"),
-
         }
     }
 
@@ -156,6 +156,24 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
                                 }
                             }
                         }
+                        true
+                    }
+                }
+            }
+
+            Trigger.Reset.method -> {
+                scope.launch {
+                    result.answer(call.method) {
+                        val mainActivity = MainActivity.instance
+                        if (mainActivity != null && mainActivity.serviceStatus.value != Status.Stopped) {
+                            BoxService.stop()
+                            var i = 0
+                            while (mainActivity.serviceStatus.value != Status.Stopped && i < 50) {
+                                delay(200)
+                                i++
+                            }
+                        }
+                        com.hiddify.hiddify.bg.KillSwitch.release()
                         true
                     }
                 }

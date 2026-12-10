@@ -3,16 +3,17 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:hiddify/core/directories/directories_provider.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/core/utils/ip_network_utils.dart';
 import 'package:hiddify/features/blocklist/data/blocklist_cache_service.dart';
+import 'package:hiddify/features/blocklist/data/clash_blocklist_client.dart';
 import 'package:hiddify/features/blocklist/model/blocklist_models.dart';
+import 'package:hiddify/features/blocklist/notifier/quick_blocklist_controller.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/firewall/data/firewall_repository.dart';
-import 'package:hiddify/features/home/data/clash_connections_client.dart';
-import 'package:hiddify/features/home/notifier/origin_geo_notifier.dart';
-import 'package:hiddify/features/home/notifier/quick_ip_blocklist_controller.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
@@ -55,9 +56,18 @@ class BlocklistNotifier extends Notifier<GlobalBlocklistState> with AppLogger {
   Timer? _postStartRefreshTimer;
   Set<String> _extraProtectedEndpointIps = const <String>{};
 
+  static bool _isServicesBindingReady() {
+    try {
+      ServicesBinding.instance;
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+
   @override
   GlobalBlocklistState build() {
-    final dirs = ref.watch(appDirectoriesProvider).value;
+    final dirs = _isServicesBindingReady() ? ref.watch(appDirectoriesProvider).value : null;
     _file = dirs == null ? null : File('${dirs.baseDir.path}/blocklist.json');
     final cache = ref.watch(blocklistCacheServiceProvider);
 
@@ -65,6 +75,10 @@ class BlocklistNotifier extends Notifier<GlobalBlocklistState> with AppLogger {
       _postStartRefreshTimer?.cancel();
       _postStartRefreshTimer = null;
     });
+
+    if (dirs == null) {
+      return GlobalBlocklistState.empty;
+    }
 
     var initial = GlobalBlocklistState.empty;
     final f = _file;
@@ -552,63 +566,71 @@ class BlocklistNotifier extends Notifier<GlobalBlocklistState> with AppLogger {
       final protected = await collectProtectedTargets();
       if (!ref.mounted) return;
 
+      final running = ref.read(serviceRunningProvider);
       final mode = ref.read(ConfigOptions.serviceMode);
       final isTun = mode == ServiceMode.tun || mode == ServiceMode.router;
-      final useSystemProxy = ref.read(serviceRunningProvider) && !isTun && ref.read(ConfigOptions.enableMixedPort);
+      final enableMixed = ref.read(ConfigOptions.enableMixedPort);
       final mixedPort = ref.read(ConfigOptions.mixedPort);
+      final localProxyOpen = isTun
+          ? (enableMixed && ref.read(ConfigOptions.localProxyInVpn) && mixedPort > 0)
+          : (enableMixed && mixedPort > 0);
+      final canRouteThroughTunnel = running && (Platform.isAndroid ? localProxyOpen : (isTun || localProxyOpen));
+      final useSystemProxy = Platform.isAndroid ? localProxyOpen : (!isTun && localProxyOpen);
       final localProxyAuth = ref.read(ConfigOptions.localProxyAuth);
       final proxyPassword = ref.read(ConfigOptions.lanSharingPassword);
 
-      // 2. Refresh enabled `domain` entries -> latest resolved IPs over tunnel
-      final domFetcher = ref.read(blockedDomainIpsFetcherProvider);
-      final domainsToRefresh = <String>[
-        for (final e in state.entries)
-          if (e.enabled &&
-              e.kind == BlocklistEntryKind.domain &&
-              (force || !cache.isDomainCacheFresh(e.value)))
-            e.value,
-      ];
-      for (final dom in domainsToRefresh) {
-        if (!ref.mounted) return;
-        final ips = await domFetcher(
-          dom,
-          useSystemProxy: useSystemProxy,
-          mixedPort: mixedPort,
-          localProxyAuth: localProxyAuth,
-          proxyPassword: proxyPassword,
-        );
-        if (ips != null && ips.isNotEmpty) {
-          cache.recordDomainIps(dom, ips);
+      // 2. Refresh enabled `domain` entries -> latest resolved IPs strictly over the active tunnel
+      if (canRouteThroughTunnel) {
+        final domFetcher = ref.read(blockedDomainIpsFetcherProvider);
+        final domainsToRefresh = <String>[
+          for (final e in state.entries)
+            if (e.enabled &&
+                e.kind == BlocklistEntryKind.domain &&
+                (force || !cache.isDomainCacheFresh(e.value)))
+              e.value,
+        ];
+        for (final dom in domainsToRefresh) {
+          if (!ref.mounted) return;
+          final ips = await domFetcher(
+            dom,
+            useSystemProxy: useSystemProxy,
+            mixedPort: mixedPort,
+            localProxyAuth: localProxyAuth,
+            proxyPassword: proxyPassword,
+          );
+          if (ips != null && ips.isNotEmpty) {
+            cache.recordDomainIps(dom, ips);
+          }
         }
-      }
 
-      // 3. Refresh enabled `asn` & `org` entries -> BGP announced CIDR prefixes
-      final asnsToRefresh = <String>{};
-      for (final e in state.entries) {
-        if (!e.enabled || !e.kind.isCompanyLike) continue;
-        if (e.kind == BlocklistEntryKind.asn) {
-          asnsToRefresh.add(e.value);
-        } else {
-          final hintAsn = normalizeAsnTag(e.note);
-          if (hintAsn.isNotEmpty) asnsToRefresh.add(hintAsn);
-          final resolved = cache.resolveCompiledCompanyTargets(org: e.value, asn: hintAsn);
-          asnsToRefresh.addAll(resolved.asns);
+        // 3. Refresh enabled `asn` & `org` entries -> BGP announced CIDR prefixes over the active tunnel
+        final asnsToRefresh = <String>{};
+        for (final e in state.entries) {
+          if (!e.enabled || !e.kind.isCompanyLike) continue;
+          if (e.kind == BlocklistEntryKind.asn) {
+            asnsToRefresh.add(e.value);
+          } else {
+            final hintAsn = normalizeAsnTag(e.note);
+            if (hintAsn.isNotEmpty) asnsToRefresh.add(hintAsn);
+            final resolved = cache.resolveCompiledCompanyTargets(org: e.value, asn: hintAsn);
+            asnsToRefresh.addAll(resolved.asns);
+          }
         }
-      }
 
-      final asnFetcher = ref.read(asnPrefixesFetcherProvider);
-      for (final asn in asnsToRefresh) {
-        if (!ref.mounted) return;
-        if (!force && cache.isAsnCacheFresh(asn)) continue;
-        final cidrs = await asnFetcher(
-          asn,
-          useSystemProxy: useSystemProxy,
-          mixedPort: mixedPort,
-          localProxyAuth: localProxyAuth,
-          proxyPassword: proxyPassword,
-        );
-        if (cidrs != null && cidrs.isNotEmpty) {
-          cache.recordAsnPrefixes(rawAsn: asn, rawCidrs: cidrs);
+        final asnFetcher = ref.read(asnPrefixesFetcherProvider);
+        for (final asn in asnsToRefresh) {
+          if (!ref.mounted) return;
+          if (!force && cache.isAsnCacheFresh(asn)) continue;
+          final cidrs = await asnFetcher(
+            asn,
+            useSystemProxy: useSystemProxy,
+            mixedPort: mixedPort,
+            localProxyAuth: localProxyAuth,
+            proxyPassword: proxyPassword,
+          );
+          if (cidrs != null && cidrs.isNotEmpty) {
+            cache.recordAsnPrefixes(rawAsn: asn, rawCidrs: cidrs);
+          }
         }
       }
 
