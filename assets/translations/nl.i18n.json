@@ -277,14 +277,8 @@
       "updateSubscriptions": "Abonnementen bijwerken",
       "share": {
         "title": "Profiel delen",
-        "scanHint": "Scan dit met Hiddify op een ander apparaat om dit profiel toe te voegen",
-        "link": "Abonnementslink",
-        "config": "Configuratie",
-        "configHint": "De volledige JSON waarmee dit profiel draait, inclusief je instellingen",
         "configFailed": "De configuratie kon niet worden opgebouwd",
         "copy": "Kopiëren",
-        "shareFile": "Delen",
-        "saveFile": "Opslaan",
         "tooLargeToCopy": "Te groot voor het klembord: deel of bewaar het als bestand",
         "toTv": {
           "button": "Naar tv sturen",
@@ -1175,8 +1169,7 @@
         "bannerMsg": "Beschrijf wat er gebeurde en druk op Doorgaan",
         "stop": "Stoppen",
         "ended": "Uitgebreide logs gestopt. Stuur het rapport via ‘Probleem melden’."
-      },
-      "send": "Rapport versturen"
+      }
     },
     "keepTop": {
       "title": "Een groot abonnement",

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:isolate';
 
 import 'package:hiddify/core/localization/translations.dart';
@@ -5,11 +6,13 @@ import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/rust/hiddify_rust.dart';
+import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/data/profile_repository.dart';
 import 'package:hiddify/features/profile/details/profile_details_state.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/model/profile_failure.dart';
+import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -114,8 +117,16 @@ class ProfileDetailsNotifier extends _$ProfileDetailsNotifier with AppLogger {
                     );
                 return false;
               },
-              (r) {
+              (r) async {
                 ref.read(inAppNotificationControllerProvider).showSuccessToast(t.pages.profiles.msg.update.success);
+                if (ref.mounted &&
+                    ref.read(serviceRunningProvider) &&
+                    ref.read(activeProfileProvider).value?.id == value.profile.id) {
+                  final active = await ref.read(activeProfileProvider.future);
+                  if (ref.mounted) {
+                    unawaited(ref.read(connectionNotifierProvider.notifier).reconnect(active));
+                  }
+                }
                 return true;
               },
             );

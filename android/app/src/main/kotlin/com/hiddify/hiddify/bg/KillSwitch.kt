@@ -22,6 +22,10 @@ object KillSwitch {
     /** The tile, the notification and the widget open the app instead of stopping. */
     val holdToStop: Boolean get() = Settings.killSwitch && Settings.killSwitchHold
 
+    fun release() {
+        VPNService.activeInstance?.releaseBlock()
+    }
+
     fun openAppIntent(context: Context): Intent =
         Intent(Intent.ACTION_VIEW, Uri.parse("hiddify://widget/killswitch"), context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

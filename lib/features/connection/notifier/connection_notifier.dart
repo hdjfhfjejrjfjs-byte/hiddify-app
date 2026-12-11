@@ -18,6 +18,8 @@ import 'package:hiddify/features/profile/data/profile_path_resolver.dart';
 import 'package:hiddify/features/profile/data/profile_repository.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
+import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
+import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/features/window/notifier/window_notifier.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
@@ -91,6 +93,9 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
       } else {
         // every new connection starts its minutes and its download from zero
         _stopStoreReviewWatch();
+        if (next case AsyncData(value: Disconnected())) {
+          ref.read(runtimeChainStatusProvider.notifier).apply(null);
+        }
       }
     });
 
@@ -159,8 +164,16 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
   }
 
   Future<void> mayConnect() async {
-    if (state case AsyncData(:final value)) {
-      if (value case Disconnected()) await _connect();
+    final canStart = switch (state) {
+      AsyncError() => true,
+      AsyncData(value: Disconnected()) => true,
+      _ => false,
+    };
+    if (!canStart) return;
+    await ref.read(Preferences.startedByUser.notifier).update(true);
+    final failure = await _connect();
+    if (failure != null && ref.mounted && ref.read(pendingProxySelectionProvider) != null) {
+      ref.read(pendingProxySelectionProvider.notifier).clear();
     }
   }
 

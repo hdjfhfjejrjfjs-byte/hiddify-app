@@ -351,7 +351,8 @@ fn handle_single_client(
         DaemonCommand::Apply(mut policy) => {
             policy.working_dir = wd_str;
             policy.elevate_if_needed = false;
-            policy.in_helper_process = true;
+            policy.in_helper_process = false;
+            policy.in_daemon_process = true;
             crate::apply_policy(&policy)
         }
         DaemonCommand::Disable => crate::disable_in_daemon(&wd_str),

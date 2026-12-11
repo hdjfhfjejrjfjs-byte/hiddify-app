@@ -69,6 +69,18 @@ class SettingsPage extends HookConsumerWidget {
     ConfigOptionSection.subscription => _SettingsCat.subscription,
   };
 
+  static ConfigOptionSection _sectionFromCat(_SettingsCat cat) => switch (cat) {
+    _SettingsCat.general => ConfigOptionSection.general,
+    _SettingsCat.chain => ConfigOptionSection.warp,
+    _SettingsCat.routing => ConfigOptionSection.routing,
+    _SettingsCat.autoSelect => ConfigOptionSection.autoSelect,
+    _SettingsCat.dns => ConfigOptionSection.dns,
+    _SettingsCat.inbound => ConfigOptionSection.inbound,
+    _SettingsCat.firewall => ConfigOptionSection.firewall,
+    _SettingsCat.tls => ConfigOptionSection.fragment,
+    _SettingsCat.subscription => ConfigOptionSection.subscription,
+  };
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
@@ -84,6 +96,20 @@ class SettingsPage extends HookConsumerWidget {
       }
       return null;
     }, [section]);
+
+    void selectCategory(_SettingsCat cat) {
+      selectedCat.value = cat;
+      final router = GoRouter.maybeOf(context);
+      if (router != null && (section != null || routeRule != null)) {
+        final nextSec = _sectionFromCat(cat);
+        router.goNamed(
+          'settings',
+          queryParameters: {
+            if (nextSec != ConfigOptionSection.general) 'section': nextSec.name,
+          },
+        );
+      }
+    }
 
     final categories = <_SettingsCatItem>[
       _SettingsCatItem(
@@ -154,7 +180,7 @@ class SettingsPage extends HookConsumerWidget {
           .read(dialogNotifierProvider.notifier)
           .showConfirmation(
             title: t.pages.settings.resetTunnel,
-            message: t.pages.settings.resetTunnel,
+            message: t.pages.settings.resetTunnelMsg,
             icon: Icons.autorenew_rounded,
             positiveBtnTxt: t.common.reset,
             isDestructive: true,
@@ -327,7 +353,7 @@ class SettingsPage extends HookConsumerWidget {
                           color: active ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
                         ),
                         label: Text(item.title),
-                        onSelected: (_) => selectedCat.value = item.cat,
+                        onSelected: (_) => selectCategory(item.cat),
                       );
                     },
                   ),
@@ -372,7 +398,7 @@ class SettingsPage extends HookConsumerWidget {
                                 borderRadius: BorderRadius.circular(12),
                                 clipBehavior: Clip.antiAlias,
                                 child: InkWell(
-                                  onTap: () => selectedCat.value = item.cat,
+                                  onTap: () => selectCategory(item.cat),
                                   child: SizedBox(
                                     height: 44,
                                     child: Padding(

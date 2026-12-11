@@ -55,11 +55,16 @@ Future<void> selectFirewallMode(
 ) async {
   final current = ref.read(FirewallPreferences.mode);
   if (current == target) return;
-  if (target == KillSwitchMode.strict) {
+  final status = ref.read(firewallNotifierProvider);
+  final isHostFirewall =
+      status.backend != FirewallBackendKind.iosNetworkExtension &&
+      status.backend != FirewallBackendKind.macosNetworkExtension &&
+      status.backend != FirewallBackendKind.androidVpnLockdown &&
+      !PlatformUtils.isAndroid;
+  if (target == KillSwitchMode.strict && isHostFirewall) {
     final ok = await confirmStrictKillSwitchDialog(context, t);
     if (!ok || !context.mounted) return;
   }
-  final status = ref.read(firewallNotifierProvider);
   final isConnected = ref.read(connectionNotifierProvider).value?.isRunning == true;
   final needsElevate =
       target == KillSwitchMode.strict ||
@@ -418,9 +423,16 @@ class FirewallOptionsPage extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: Material(
                 color: mode == candidate
-                    ? scheme.secondaryContainer.withValues(alpha: 0.72)
-                    : scheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(14),
+                    ? scheme.secondaryContainer.withValues(alpha: 0.78)
+                    : scheme.surfaceContainer,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(
+                    color: mode == candidate
+                        ? scheme.primary.withValues(alpha: 0.55)
+                        : scheme.outlineVariant.withValues(alpha: 0.50),
+                  ),
+                ),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   key: ValueKey('firewall_mode_card_${candidate.key}'),
@@ -539,8 +551,11 @@ class FirewallOptionsPage extends ConsumerWidget {
             key: const ValueKey('firewall_blocked_cidrs_section'),
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
             child: Material(
-              color: scheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(14),
+              color: scheme.surfaceContainer,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.50)),
+              ),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 key: const ValueKey('firewall_open_blocklist_btn'),

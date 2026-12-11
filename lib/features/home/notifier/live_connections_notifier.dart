@@ -194,6 +194,12 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
       _syncPolling(triggerImmediate: true);
     });
 
+    ref.listen<String>(ConfigOptions.clashApiSecret, (_, _) {
+      _unauthorizedLatched = false;
+      _consecutiveFailures = 0;
+      _syncPolling(triggerImmediate: true);
+    });
+
     // Keep fetcher & closer alive for the notifier's lifetime so keep-alive HttpClient is reused.
     ref.watch(clashConnectionsFetcherProvider);
     ref.watch(clashConnectionCloserProvider);
@@ -426,7 +432,7 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
   }) {
     final activeCard = ref.read(activeProxyCardProvider);
     final fallbackActive = ref.read(activeProxyNotifierProvider).value;
-    final chainStatus = ref.read(ConfigOptions.chainStatus);
+    final chainStatus = ref.read(effectiveChainStatusProvider);
     final exitOutbound =
         (chainStatus == ChainStatus.extraSecurity && activeCard?.hop != null)
             ? activeCard!.hop
@@ -446,7 +452,7 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
         if (conn.host.isNotEmpty &&
             conn.destinationIp.isNotEmpty &&
             !isFakeIp(conn.destinationIp, dnsMode: conn.dnsMode)) {
-          cache.recordDomainIps(conn.host, [conn.destinationIp]);
+          cache.observeLiveDomainIp(conn.host, conn.destinationIp);
         }
       }
     }
@@ -506,7 +512,7 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
       final localProxyOpen = isTun
           ? (enableMixed && ref.read(ConfigOptions.localProxyInVpn) && mixedPort > 0)
           : (enableMixed && mixedPort > 0);
-      final canRouteThroughTunnel = Platform.isAndroid ? localProxyOpen : (isTun || localProxyOpen);
+      final canRouteThroughTunnel = isTun || localProxyOpen;
       if (allowRemote && canRouteThroughTunnel) {
         _geoResolver.resume();
         final localProxyAuth = ref.read(ConfigOptions.localProxyAuth);

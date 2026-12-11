@@ -9,6 +9,7 @@ import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/model/region.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/core/widget/shimmer_skeleton.dart';
 import 'package:hiddify/features/app_based_routing/data/auto_selection_repository.dart';
 import 'package:hiddify/features/app_based_routing/model/per_app_proxy_mode.dart';
@@ -17,6 +18,7 @@ import 'package:hiddify/features/app_based_routing/overview/app_based_routing_no
 import 'package:hiddify/features/app_based_routing/overview/app_list_notifier.dart';
 import 'package:hiddify/features/app_based_routing/overview/auto_selection_notifier.dart';
 import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
+import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/proxy/active/ip_widget.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/route_rules/widget/rule_tile.dart';
@@ -151,7 +153,10 @@ class _GlobalBlocklistEntryTile extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       child: Material(
         color: scheme.errorContainer.withValues(alpha: 0.22),
-        borderRadius: BorderRadius.circular(14),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: scheme.error.withValues(alpha: 0.28)),
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: const ValueKey('routing_open_blocklist_tile'),
@@ -206,51 +211,60 @@ class _RegionChip extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
     final theme = Theme.of(context);
-    final region = ref.watch(ConfigOptions.region);
+    final killSwitch = ref.watch(FirewallPreferences.isEnabled);
+    final region = killSwitch ? Region.other : ref.watch(ConfigOptions.region);
     final colorScheme = theme.colorScheme;
     // a popup menu, so back closes it and not the page
-    return PopupMenuButton<Region>(
-      tooltip: region.presentName(t),
-      position: PopupMenuPosition.under,
-      borderRadius: _radius,
-      onSelected: ref.read(ConfigOptions.region.notifier).update,
-      itemBuilder: (_) => [
-        for (final option in Region.values)
-          PopupMenuItem(
-            value: option,
-            child: Row(
-              children: [
-                _RegionFlag(option),
-                const Gap(12),
-                Expanded(child: Text(option.presentName(t))),
-                if (option == region) const Icon(Icons.check_rounded),
-              ],
+    return Opacity(
+      opacity: killSwitch ? 0.55 : 1.0,
+      child: PopupMenuButton<Region>(
+        enabled: !killSwitch,
+        tooltip: killSwitch ? t.pages.killSwitch.tipStrict : region.presentName(t),
+        position: PopupMenuPosition.under,
+        borderRadius: _radius,
+        onSelected: ref.read(ConfigOptions.region.notifier).update,
+        itemBuilder: (_) => [
+          for (final option in Region.values)
+            PopupMenuItem(
+              value: option,
+              child: Row(
+                children: [
+                  _RegionFlag(option),
+                  const Gap(12),
+                  Expanded(child: Text(option.presentName(t))),
+                  if (option == region) const Icon(Icons.check_rounded),
+                ],
+              ),
             ),
+        ],
+        child: Container(
+          height: 32,
+          decoration: BoxDecoration(
+            border: Border.all(color: colorScheme.outline),
+            borderRadius: _radius,
           ),
-      ],
-      child: Container(
-        height: 32,
-        decoration: BoxDecoration(
-          border: Border.all(color: colorScheme.outline),
-          borderRadius: _radius,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // as tall as the chip: its outer corners follow the line's, its inner ones meet the word
-            _RegionFlag(
-              region,
-              size: 30,
-              borderRadius: const BorderRadiusDirectional.horizontal(start: Radius.circular(7)),
-            ),
-            const Gap(8),
-            Text(
-              t.pages.settings.routing.region,
-              style: theme.textTheme.labelLarge?.copyWith(color: colorScheme.onSurface),
-            ),
-            Icon(Icons.arrow_drop_down_rounded, size: 20, color: colorScheme.onSurfaceVariant),
-            const Gap(4),
-          ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // as tall as the chip: its outer corners follow the line's, its inner ones meet the word
+              _RegionFlag(
+                region,
+                size: 30,
+                borderRadius: const BorderRadiusDirectional.horizontal(start: Radius.circular(7)),
+              ),
+              const Gap(8),
+              Text(
+                t.pages.settings.routing.region,
+                style: theme.textTheme.labelLarge?.copyWith(color: colorScheme.onSurface),
+              ),
+              Icon(
+                killSwitch ? Icons.lock_outline_rounded : Icons.arrow_drop_down_rounded,
+                size: killSwitch ? 16 : 20,
+                color: colorScheme.onSurfaceVariant,
+              ),
+              const Gap(4),
+            ],
+          ),
         ),
       ),
     );
@@ -613,7 +627,13 @@ class _PinnedOptions extends ConsumerWidget {
           title: Text(t.pages.settings.autoSelect.title),
           subtitle: Text(ref.watch(ConfigOptions.defaultProxy).present(t)),
           trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => context.goNamed('autoSelect'),
+          onTap: () {
+            if (Breakpoint(context).isMobile()) {
+              context.goNamed('autoSelect');
+            } else {
+              context.goNamed('settings', queryParameters: const {'section': 'autoSelect'});
+            }
+          },
         ),
         divider,
         SwitchListTile.adaptive(

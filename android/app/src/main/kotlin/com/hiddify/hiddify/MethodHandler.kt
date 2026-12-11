@@ -165,8 +165,8 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
                 scope.launch {
                     result.answer(call.method) {
                         val mainActivity = MainActivity.instance
+                        BoxService.stop()
                         if (mainActivity != null && mainActivity.serviceStatus.value != Status.Stopped) {
-                            BoxService.stop()
                             var i = 0
                             while (mainActivity.serviceStatus.value != Status.Stopped && i < 50) {
                                 delay(200)

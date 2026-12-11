@@ -157,6 +157,11 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
     final filteredHubs = snapshot.hubs.where((h) {
       if (_routeFilter != null && h.routeKind != _routeFilter) return false;
       if (_destinationCountryFilter != null && h.countryCode != _destinationCountryFilter) return false;
+      if (_destinationCityFilter != null &&
+          _destinationCityFilter!.isNotEmpty &&
+          h.city.toLowerCase() != _destinationCityFilter!.toLowerCase()) {
+        return false;
+      }
       if (_outboundTagFilter != null &&
           _outboundTagFilter!.isNotEmpty &&
           h.outboundTag != _outboundTagFilter) {
@@ -621,7 +626,7 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                             _outboundTagFilter = null;
                           }),
                         ),
-                        if (snapshot.blockCount > 0) ...[
+                        if (snapshot.blockCount > 0 || _routeFilter == LiveRouteKind.block) ...[
                           const Gap(6),
                           FilterChip(
                             visualDensity: VisualDensity.compact,
@@ -830,7 +835,7 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
             left: 0,
             top: 30,
             bottom: 0,
-            width: 12,
+            width: 6,
             child: LiveSheetSideResizeHandle(
               handleKey: const ValueKey('live_sheet_left_resize_handle'),
               alignLeft: true,
@@ -847,7 +852,7 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
             right: 0,
             top: 30,
             bottom: 0,
-            width: 12,
+            width: 6,
             child: LiveSheetSideResizeHandle(
               handleKey: const ValueKey('live_sheet_right_resize_handle'),
               alignLeft: false,

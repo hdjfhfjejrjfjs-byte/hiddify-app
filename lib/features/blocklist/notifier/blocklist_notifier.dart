@@ -574,7 +574,7 @@ class BlocklistNotifier extends Notifier<GlobalBlocklistState> with AppLogger {
       final localProxyOpen = isTun
           ? (enableMixed && ref.read(ConfigOptions.localProxyInVpn) && mixedPort > 0)
           : (enableMixed && mixedPort > 0);
-      final canRouteThroughTunnel = running && (Platform.isAndroid ? localProxyOpen : (isTun || localProxyOpen));
+      final canRouteThroughTunnel = running && (isTun || localProxyOpen);
       final useSystemProxy = Platform.isAndroid ? localProxyOpen : (!isTun && localProxyOpen);
       final localProxyAuth = ref.read(ConfigOptions.localProxyAuth);
       final proxyPassword = ref.read(ConfigOptions.lanSharingPassword);

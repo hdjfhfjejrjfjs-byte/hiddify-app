@@ -43,7 +43,9 @@ ProfileProtection protectionOfContent(String content) {
     break;
   }
   final head = content.trimLeft();
-  if (head.startsWith('{') && head.contains('"_enc"')) return ProfileProtection.fields;
+  if (head.startsWith('{') && (head.contains('"_hiddify_enc_header"') || head.contains('"_enc"'))) {
+    return ProfileProtection.fields;
+  }
   return ProfileProtection.none;
 }
 

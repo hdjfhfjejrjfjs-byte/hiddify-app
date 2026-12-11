@@ -605,17 +605,6 @@ void main() {
     expect(quickSheetPopped, isFalse);
     expect(find.byKey(const ValueKey('quick_firewall_settings_panel')), findsOneWidget);
 
-    // Open Global Blocklist sheet right over Quick Settings and close it -> Quick Settings stays open
-    final blocklistBtn = find.byKey(const ValueKey('quick_firewall_open_blocklist_btn'));
-    await tester.ensureVisible(blocklistBtn);
-    await tester.pumpAndSettle();
-    await tester.tap(blocklistBtn);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('blocklist_scroll_view')), findsOneWidget);
-    Navigator.of(tester.element(find.byKey(const ValueKey('blocklist_scroll_view')))).pop();
-    await tester.pumpAndSettle();
-    expect(quickSheetPopped, isFalse);
-
     // Tap settings button again -> collapses inline panel while keeping Quick Settings open
     final toggleBtn = find.byKey(const ValueKey('quick_settings_open_firewall_btn'));
     await tester.ensureVisible(toggleBtn);
@@ -625,6 +614,66 @@ void main() {
     expect(find.byKey(const ValueKey('quick_firewall_settings_panel')), findsNothing);
     expect(quickSheetPopped, isFalse);
 
-    await connCtrl.close();
+    // Re-expand and tap Global Blocklist -> closes Quick Settings sheet and navigates directly to BlocklistPage
+    await tester.tap(toggleBtn);
+    await tester.pumpAndSettle();
+    final blocklistBtn = find.byKey(const ValueKey('quick_firewall_open_blocklist_btn'));
+    await tester.ensureVisible(blocklistBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(blocklistBtn);
+    await tester.pumpAndSettle();
+    expect(quickSheetPopped, isTrue);
+    expect(find.byKey(const ValueKey('blocklist_scroll_view')), findsOneWidget);
+    Navigator.of(tester.element(find.byKey(const ValueKey('blocklist_scroll_view')))).pop();
+    await tester.pumpAndSettle();
+
+    addTearDown(() => unawaited(connCtrl.close()));
+  });
+
+  testWidgets('Apple NetworkExtension backend switches to Strict mode without host-firewall lockdown confirmation dialog', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final connCtrl = StreamController<ConnectionStatus>.broadcast();
+    final fakeRepo = _FakeFirewallRepository(
+      simulatedBackend: FirewallBackendKind.macosNetworkExtension,
+    );
+    final builtTranslations = (await tester.runAsync(AppLocale.en.build))!;
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+        translationsProvider.overrideWith((_) => Future.value(builtTranslations)),
+        appDirectoriesProvider.overrideWith(() => _StubAppDirectories(tempDir)),
+        connectionNotifierProvider.overrideWith(() => _ControllableConnectionNotifier(connCtrl)),
+        mainOutboundsNotifierProvider.overrideWith(_EmptyMainOutbounds.new),
+        activeProfileProvider.overrideWith(_StubActiveProfile.new),
+        firewallRepositoryProvider.overrideWithValue(fakeRepo),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(sharedPreferencesProvider.future);
+    await container.read(translationsProvider.future);
+    await container.read(appDirectoriesProvider.future);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme(AppThemeMode.light, 'en').lightTheme(null),
+          home: const FirewallOptionsPage(),
+        ),
+      ),
+    );
+    connCtrl.add(const Disconnected());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('firewall_mode_card_strict')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('firewall_strict_confirm_dialog')), findsNothing);
+    expect(container.read(FirewallPreferences.mode), KillSwitchMode.strict);
+
+    addTearDown(() => unawaited(connCtrl.close()));
   });
 }

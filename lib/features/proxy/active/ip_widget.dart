@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -81,6 +83,8 @@ class IPCountryFlag extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
+    final flagSize = size >= 32 ? size - 8 : math.max(1.0, size * 0.86);
+    final orgSize = math.max(8.0, size * 0.42);
     return Semantics(
       label: t.pages.proxies.ipInfo.country,
       child: Padding(
@@ -98,14 +102,14 @@ class IPCountryFlag extends HookConsumerWidget {
                     // shared by every tile, so the clip was what each one paid for
                     ClipRRect(
                       borderRadius: BorderRadius.circular(radius),
-                      child: countryFlag(countryCode!, size: size - 8, shape: null),
+                      child: countryFlag(countryCode!, size: flagSize, shape: null),
                     ),
                     if (organization != null)
                       Positioned.directional(
                         textDirection: Directionality.of(context),
                         bottom: 0,
                         end: 0,
-                        child: OrganisationFlag(organization: organization!, size: size / 2.5),
+                        child: OrganisationFlag(organization: organization!, size: orgSize),
                       ),
                   ],
                 ),
@@ -166,20 +170,25 @@ class OrganisationFlag extends HookConsumerWidget {
 
   // Function to create flag widget with icon and color
   Widget getFlagWidget({
+    required BuildContext context,
     required Widget widget,
     required String organization,
     required double size,
     required String label,
     required Color color,
   }) {
+    final borderColor = Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.6);
     return Semantics(
       label: "$label $organization",
       child: Container(
         width: size,
         height: size,
-
-        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(100)),
-        // padding: const ,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+          border: Border.all(color: borderColor, width: 0.75),
+        ),
         child: widget,
       ),
     );
@@ -188,13 +197,15 @@ class OrganisationFlag extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
+    final iconSize = math.max(4.0, size * 0.62);
     for (final entry in organizationData.entries) {
       if (organization.toLowerCase().contains(entry.key)) {
         return getFlagWidget(
+          context: context,
           widget: SvgPicture.asset(
             entry.value.asset,
-            width: size - 6,
-            height: size - 6,
+            width: iconSize,
+            height: iconSize,
             colorFilter: const ColorFilter.mode(Colors.white, BlendMode.srcIn),
           ),
           color: entry.value.color,

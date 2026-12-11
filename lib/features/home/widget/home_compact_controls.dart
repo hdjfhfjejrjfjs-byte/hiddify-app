@@ -215,48 +215,57 @@ class HomeTopBarConnectedAction extends ConsumerWidget {
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 4),
-            child: Tooltip(
-              message: t.connection.disconnect,
-              child: Semantics(
-                button: true,
-                label: t.connection.disconnect,
-                child: Material(
-                  color: danger.withValues(alpha: 0.20),
-                  shape: const StadiumBorder(),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    key: const ValueKey('home_topbar_disconnect_btn'),
-                    onTap: ref.watch(FirewallPreferences.holdToStopActive)
-                        ? () => ref.read(inAppNotificationControllerProvider).showInfoToast(t.pages.killSwitch.stopHint)
-                        : () => ref.read(connectionNotifierProvider.notifier).toggleConnection(),
-                    child: SizedBox(
-                      height: 26,
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: compactDisconnect ? 8 : 10),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.power_settings_new_rounded, size: 14, color: danger),
-                            if (!compactDisconnect) ...[
-                              const Gap(4),
-                              Text(
-                                t.connection.disconnect,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: danger,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ],
+          Builder(
+            builder: (context) {
+              final holdToStop = ref.watch(FirewallPreferences.holdToStopActive);
+              final disconnectHint = holdToStop ? t.pages.killSwitch.holdToStop : t.connection.disconnect;
+              return Padding(
+                padding: const EdgeInsetsDirectional.only(end: 4),
+                child: Tooltip(
+                  message: disconnectHint,
+                  child: Semantics(
+                    button: true,
+                    label: disconnectHint,
+                    child: Material(
+                      color: danger.withValues(alpha: 0.20),
+                      shape: const StadiumBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: const ValueKey('home_topbar_disconnect_btn'),
+                        onTap: holdToStop
+                            ? () => ref.read(inAppNotificationControllerProvider).showInfoToast(t.pages.killSwitch.stopHint)
+                            : () => ref.read(connectionNotifierProvider.notifier).toggleConnection(),
+                        onLongPress: holdToStop
+                            ? () => ref.read(connectionNotifierProvider.notifier).toggleConnection()
+                            : null,
+                        child: SizedBox(
+                          height: 26,
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: compactDisconnect ? 8 : 10),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.power_settings_new_rounded, size: 14, color: danger),
+                                if (!compactDisconnect) ...[
+                                  const Gap(4),
+                                  Text(
+                                    t.connection.disconnect,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: danger,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ],
       ),
@@ -277,7 +286,7 @@ class HomeQuickSettingsIconButton extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final semantic = AppSemanticColors.of(context);
     final serviceMode = ref.watch(ConfigOptions.serviceMode);
-    final chainStatus = ref.watch(ConfigOptions.chainStatus);
+    final chainStatus = ref.watch(effectiveChainStatusProvider);
     final lanSharing = ref.watch(ConfigOptions.allowConnectionFromLan);
     final killSwitchMode = ref.watch(FirewallPreferences.mode);
     final androidLockdown =

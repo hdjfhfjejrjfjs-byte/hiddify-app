@@ -9,6 +9,8 @@ import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
+import 'package:hiddify/core/utils/geo_region_resolver.dart';
+import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/keep_top/country_names.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_tags_dialog.dart';
@@ -1439,7 +1441,13 @@ class _CountryPill extends HookConsumerWidget {
     final query = useTextEditingController();
     useListenable(query);
     final counts = {for (final (code, n) in available) code: n};
-    String nameOf(String code) => countryNames[code] ?? code;
+    final langCode = t.$meta.locale.languageCode;
+    String nameOf(String code) => localizedCountryLabel(
+      code,
+      langCode: langCode,
+      mapData: WorldVectorMapData.cached,
+    );
+    String englishNameOf(String code) => countryNames[code] ?? code;
     final q = query.text.trim().toLowerCase();
     // the profile's countries by how many proxies (as given), then the preferred ones, then every
     // other by name
@@ -1459,7 +1467,10 @@ class _CountryPill extends HookConsumerWidget {
         : order
               .where(
                 (code) =>
-                    code.toLowerCase() == q || nameOf(code).toLowerCase().contains(q) || (q == 'uk' && code == 'GB'),
+                    code.toLowerCase() == q ||
+                    nameOf(code).toLowerCase().contains(q) ||
+                    englishNameOf(code).toLowerCase().contains(q) ||
+                    (q == 'uk' && code == 'GB'),
               )
               .take(_found)
               .toList();

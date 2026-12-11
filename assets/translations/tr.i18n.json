@@ -277,14 +277,8 @@
       "updateSubscriptions": "Abonelikleri güncelle",
       "share": {
         "title": "Profili paylaş",
-        "scanHint": "Bu profili eklemek için başka bir cihazda Hiddify ile tarayın",
-        "link": "Abonelik bağlantısı",
-        "config": "Yapılandırma",
-        "configHint": "Bu profilin çalıştığı tam JSON, ayarlarınız dahil",
         "configFailed": "Yapılandırma oluşturulamadı",
         "copy": "Kopyala",
-        "shareFile": "Paylaş",
-        "saveFile": "Kaydet",
         "tooLargeToCopy": "Pano için çok büyük: dosya olarak paylaşın veya kaydedin",
         "toTv": {
           "button": "TV'ye gönder",
@@ -1175,8 +1169,7 @@
         "bannerMsg": "Ne olduğunu anlatın ve Devam et'e basın",
         "stop": "Durdur",
         "ended": "Ayrıntılı günlükler bitti. Raporu “Sorun bildir” üzerinden gönderin."
-      },
-      "send": "Raporu gönder"
+      }
     },
     "keepTop": {
       "title": "Büyük bir abonelik",

@@ -173,6 +173,10 @@ class CoreInterface {
     bool strictAlwaysOn = false,
   }) async => false;
 
+  /// Marks that the next `reconnect` must tear down and recreate the OS tunnel interface
+  /// (e.g. Android `VpnService.Builder` per-app split-tunneling changes).
+  void requestTunnelRestart() {}
+
   /// Consumes a pending tunnel-restart flag when OS VPN protocol settings changed while connected.
   bool consumePendingTunnelRestart() => false;
 
@@ -192,14 +196,6 @@ class CoreInterface {
   /// The privileged VPN service's status, with the kill switch's firewall rule; null when there is
   /// no service or it does not answer.
   Future<AdminBgResponse?> adminServiceStatus() async => null;
-
-  /// Asks the privileged VPN service to remove the kill switch's firewall rule now (the user turned
-  /// the kill switch or its firewall off while disconnected); null when it does not answer.
-  ///
-  /// With [elevate], a service that does not answer (crashed and not back yet, or the AppImage's,
-  /// which ends with the app) is gone around: the system's administrator prompt runs
-  /// `admin_bgservice killswitch release`, which removes the rule itself.
-  Future<AdminBgResponse?> releaseKillSwitchFirewall({bool elevate = false}) async => null;
 
   /// Tells the VPN profile that the kill switch changed (Apple: includeAllNetworks), so turning it
   /// off lets the traffic out also while the tunnel is down, not only from the next connect.

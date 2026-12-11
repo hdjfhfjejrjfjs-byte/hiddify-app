@@ -207,7 +207,7 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
           await ref.read(ConfigOptions.serviceMode.notifier).update(ServiceMode.tun);
         }
       }
-      if (PlatformUtils.isAndroid) {
+      if (PlatformUtils.isAndroid || _usesAppleNetworkExtension()) {
         await ref
             .read(hiddifyCoreServiceProvider)
             .core
@@ -226,7 +226,8 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
     if (PlatformUtils.isIOS) return true;
     if (!PlatformUtils.isMacOS) return false;
     try {
-      return ref.read(hiddifyCoreServiceProvider).core.hasVpnProfile;
+      final core = ref.read(hiddifyCoreServiceProvider).core;
+      return core.hasVpnProfile || core.killSwitchBySystem;
     } catch (_) {
       return false;
     }

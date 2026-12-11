@@ -68,6 +68,11 @@
         "zero": "",
         "one": "$n hour",
         "other": "$n hours"
+      },
+      "minute": {
+        "zero": "",
+        "one": "$n minute",
+        "other": "$n minutes"
       }
     },
     "msg": {
@@ -93,7 +98,8 @@
       "autoSave": {
         "success": "Changes saved automatically"
       }
-    }
+    },
+    "alreadyExists": "This value already exists"
   },
   "intro": {
     "banner": "All you need for an unrestricted internet",
@@ -1456,7 +1462,8 @@
           "selectProfile": "Select profile",
           "conduitPairingId": "Conduit pairing ID"
         }
-      }
+      },
+      "resetTunnelMsg": "Remove and recreate the system VPN profile? You may be asked to allow VPN permissions again."
     },
     "leakTest": {
       "title": "Leak test",

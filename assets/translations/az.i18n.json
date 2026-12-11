@@ -277,14 +277,8 @@
       "updateSubscriptions": "Abunəlikləri yenilə",
       "share": {
         "title": "Profili paylaş",
-        "scanHint": "Bu profili əlavə etmək üçün başqa cihazda Hiddify ilə skan edin",
-        "link": "Abunəlik keçidi",
-        "config": "Konfiqurasiya",
-        "configHint": "Bu profilin işlədiyi tam JSON, parametrləriniz daxil olmaqla",
         "configFailed": "Konfiqurasiyanı yaratmaq alınmadı",
         "copy": "Köçür",
-        "shareFile": "Paylaş",
-        "saveFile": "Yadda saxla",
         "tooLargeToCopy": "Buferə sığmayacaq qədər böyükdür: fayl kimi paylaşın və ya yadda saxlayın",
         "toTv": {
           "button": "Televizora göndər",
@@ -1175,8 +1169,7 @@
         "bannerMsg": "Nə baş verdiyini yazın və “Davam et” düyməsini basın",
         "stop": "Dayandır",
         "ended": "Ətraflı loglar bitdi. Hesabatı “Problem bildir” bölməsindən göndərin."
-      },
-      "send": "Hesabatı göndər"
+      }
     },
     "keepTop": {
       "title": "Böyük abunəlik",

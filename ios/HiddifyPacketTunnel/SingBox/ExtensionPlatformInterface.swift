@@ -316,7 +316,7 @@ public class ExtensionPlatformInterface: NSObject, LibboxPlatformInterfaceProtoc
         }
         lastNetworkPath = networkPath
         guard path.status != .unsatisfied,
-              let defaultInterface = path.availableInterfaces.first
+              let defaultInterface = path.availableInterfaces.first(where: { !$0.name.hasPrefix("utun") })
         else {
             listener.updateDefaultInterface("", interfaceIndex: -1, isExpensive: false, isConstrained: false)
             return
@@ -375,7 +375,7 @@ public class ExtensionPlatformInterface: NSObject, LibboxPlatformInterfaceProtoc
             return networkInterfaceArray([])
         }
         var interfaces: [LibboxNetworkInterface] = []
-        for it in path.availableInterfaces {
+        for it in path.availableInterfaces where !it.name.hasPrefix("utun") {
             let interface = LibboxNetworkInterface()
             interface.name = it.name
             interface.index = Int32(it.index)

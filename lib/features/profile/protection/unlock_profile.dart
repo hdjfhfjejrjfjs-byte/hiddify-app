@@ -5,6 +5,8 @@ import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/model/profile_protection.dart';
 import 'package:hiddify/features/profile/protection/password_dialog.dart';
+import 'package:hiddify/features/proxy/keep_top/keep_top.dart';
+import 'package:hiddify/features/proxy/overview/offline_proxies_provider.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcommon/common.pb.dart';
 import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -25,6 +27,8 @@ Future<void> unlockProfile(WidgetRef ref, ProfileEntity profile) async {
       final response = await ref.read(hiddifyCoreServiceProvider).unlockConfig(path, password);
       if (response.responseCode == ResponseCode.OK) {
         ref.invalidate(profileLockProvider);
+        ref.invalidate(activeProfileProxiesProvider);
+        ref.invalidate(profileProxyCountProvider(profile.id));
         notifications.showSuccessToast(p.unlocked);
         return;
       }

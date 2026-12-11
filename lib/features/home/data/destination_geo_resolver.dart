@@ -407,18 +407,21 @@ Future<DestinationGeo?> fetchRemoteDestinationGeo(
   required int mixedPort,
   required bool localProxyAuth,
   required String proxyPassword,
+  TunnelUrlTextFetcher? coreTunnelGet,
 }) async {
   if (kIsWeb) return null;
   final normIp = normalizeDestinationIp(ip);
   if (normIp.isEmpty || isPrivateOrReservedIp(normIp)) return null;
 
-  final client = SharedTunnelHttpClientPool.acquire(
-    useSystemProxy: useSystemProxy,
-    mixedPort: mixedPort,
-    localProxyAuth: localProxyAuth,
-    proxyPassword: proxyPassword,
-    timeout: const Duration(seconds: 4),
-  );
+  final HttpClient? client = coreTunnelGet != null
+      ? null
+      : SharedTunnelHttpClientPool.acquire(
+          useSystemProxy: useSystemProxy,
+          mixedPort: mixedPort,
+          localProxyAuth: localProxyAuth,
+          proxyPassword: proxyPassword,
+          timeout: const Duration(seconds: 4),
+        );
 
   final encodedIp = Uri.encodeComponent(normIp);
   final sources = <(String url, String format)>[
@@ -428,15 +431,26 @@ Future<DestinationGeo?> fetchRemoteDestinationGeo(
 
   for (final (url, format) in sources) {
     try {
-      final req = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 4));
-      req.headers.set(HttpHeaders.userAgentHeader, 'Hiddify');
-      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      final res = await req.close().timeout(const Duration(seconds: 4));
-      if (res.statusCode != HttpStatus.ok) {
-        await res.drain<void>();
-        continue;
+      final String body;
+      if (coreTunnelGet != null) {
+        final fetched = await coreTunnelGet(
+          url,
+          accept: 'application/json',
+          timeout: const Duration(seconds: 4),
+        );
+        if (fetched == null) continue;
+        body = fetched;
+      } else {
+        final req = await client!.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 4));
+        req.headers.set(HttpHeaders.userAgentHeader, 'Hiddify');
+        req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+        final res = await req.close().timeout(const Duration(seconds: 4));
+        if (res.statusCode != HttpStatus.ok) {
+          await res.drain<void>();
+          continue;
+        }
+        body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 4));
       }
-      final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 4));
       final decoded = jsonDecode(body);
       if (decoded is Map) {
         final map = decoded is Map<String, dynamic> ? decoded : Map<String, dynamic>.from(decoded);
@@ -487,5 +501,9 @@ final destinationGeoLookupFactoryProvider = Provider<DestinationGeoLookupFactory
             mixedPort: mixedPort,
             localProxyAuth: localProxyAuth,
             proxyPassword: proxyPassword,
+            coreTunnelGet: (!kIsWeb && Platform.isAndroid && !useSystemProxy)
+                ? (url, {accept = 'application/json', timeout = const Duration(seconds: 4)}) =>
+                    fetchUrlTextOverBgCore(ref, url, accept: accept, timeout: timeout)
+                : null,
           );
 });

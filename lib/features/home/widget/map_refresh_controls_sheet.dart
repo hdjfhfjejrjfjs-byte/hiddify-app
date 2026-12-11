@@ -48,6 +48,7 @@ class MapRefreshControlsSheet extends ConsumerWidget {
     }
 
     return SafeArea(
+      top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
         child: Column(

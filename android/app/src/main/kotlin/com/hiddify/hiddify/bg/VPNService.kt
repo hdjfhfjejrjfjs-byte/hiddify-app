@@ -219,17 +219,16 @@ class VPNService : VpnService(), PlatformInterfaceWrapper {
             }
 
             if (Settings.perAppProxyEnabled) {
-                val appList = Settings.perAppProxyList
-                if (Settings.perAppProxyMode == PerAppProxyMode.INCLUDE) {
+                val appList = Settings.perAppProxyList.filter { it.isNotBlank() && it != packageName }
+                if (Settings.perAppProxyMode == PerAppProxyMode.INCLUDE && appList.isNotEmpty()) {
                     appList.forEach {
-                        addIncludePackage(builder,it)
+                        addIncludePackage(builder, it)
                     }
-//                    addIncludePackage(builder,packageName)
                 } else {
                     appList.forEach {
-                        addExcludePackage(builder,it)
+                        addExcludePackage(builder, it)
                     }
-                    addExcludePackage(builder,packageName)
+                    addExcludePackage(builder, packageName)
                 }
             } else {
                 val includePackage = options.includePackage

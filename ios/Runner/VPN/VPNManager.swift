@@ -197,25 +197,29 @@ class VPNManager: ObservableObject {
         return false
     }
 
-    func reset() {
-        loaded = false
-        if state != .disconnected && state != .invalid {
-            disconnect()
+    func reset() async {
+        await MainActor.run {
+            self.loaded = false
         }
-        $state.filter { $0 == .disconnected || $0 == .invalid }.first().sink { [weak self] _ in
-            Task { [weak self] () in
-                self?.manager = .shared()
-                do {
-                    let managers = try await NETunnelProviderManager.loadAllFromPreferences()
-                    for manager in managers {
-                        try await manager.removeFromPreferences()
-                    }
-                    try await self?.loadVPNPreference()
-                } catch {
-                    NSLog("hiddify: failed to reset VPN preferences: \(error.localizedDescription)")
-                }
+        let currentStatus = await MainActor.run { self.manager.connection.status }
+        if currentStatus != .disconnected && currentStatus != .invalid {
+            await disconnectAndWait(timeoutSeconds: 6.0)
+        }
+        await MainActor.run {
+            self.manager = .shared()
+        }
+        do {
+            let managers = try await NETunnelProviderManager.loadAllFromPreferences()
+            for item in managers {
+                try await item.removeFromPreferences()
             }
-        }.store(in: &cancelBag)
+            try await loadVPNPreference()
+            await MainActor.run {
+                self.loaded = true
+            }
+        } catch {
+            NSLog("hiddify: failed to reset VPN preferences: \(error.localizedDescription)")
+        }
     }
 
     func connect(with config: String, grpcServiceModePort: Int, disableMemoryLimit: Bool = false) async throws {
@@ -229,25 +233,36 @@ class VPNManager: ObservableObject {
         try manager.connection.startVPNTunnel(options: options)
     }
 
-    func disconnect() {
-        if manager.isOnDemandEnabled {
-            manager.isOnDemandEnabled = false
-            manager.onDemandRules = []
-
-            manager.saveToPreferences { error in
-                if let error {
-                    NSLog("hiddify: failed to disable On-Demand on disconnect: \(error.localizedDescription)")
-                }
+    private func disableOnDemandAndStop() async {
+        let hadOnDemand = await MainActor.run { () -> Bool in
+            if self.manager.isOnDemandEnabled {
+                self.manager.isOnDemandEnabled = false
+                self.manager.onDemandRules = []
+                return true
+            }
+            return false
+        }
+        if hadOnDemand {
+            do {
+                try await manager.saveToPreferences()
+                try await manager.loadFromPreferences()
+            } catch {
+                NSLog("hiddify: failed to disable On-Demand on disconnect: \(error.localizedDescription)")
             }
         }
+        await MainActor.run {
+            self.manager.connection.stopVPNTunnel()
+        }
+    }
 
-        manager.connection.stopVPNTunnel()
+    func disconnect() {
+        Task {
+            await self.disableOnDemandAndStop()
+        }
     }
 
     func disconnectAndWait(timeoutSeconds: Double = 6.0) async {
-        await MainActor.run {
-            self.disconnect()
-        }
+        await disableOnDemandAndStop()
         let maxIterations = Int((timeoutSeconds / 0.05).rounded())
         for _ in 0..<maxIterations {
             let current = await MainActor.run { self.manager.connection.status }

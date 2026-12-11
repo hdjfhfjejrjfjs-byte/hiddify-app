@@ -30,6 +30,7 @@ class ProfilesModal extends HookConsumerWidget {
 
     final initialSize = PlatformUtils.isDesktop ? .60 : .50;
     return SafeArea(
+      top: false,
       child: asyncProfiles.when(
         data: (data) => DraggableScrollableSheet(
           initialChildSize: initialSize,
@@ -115,11 +116,17 @@ class ProfilesModal extends HookConsumerWidget {
             ],
           ),
         ),
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stackTrace) => EmptyStateView(
-          icon: Icons.error_outline_rounded,
-          isError: true,
-          message: t.presentShortError(error),
+        loading: () => const SizedBox(
+          height: 220,
+          child: Center(child: CircularProgressIndicator()),
+        ),
+        error: (error, stackTrace) => SizedBox(
+          height: 240,
+          child: EmptyStateView(
+            icon: Icons.error_outline_rounded,
+            isError: true,
+            message: t.presentShortError(error),
+          ),
         ),
       ),
     );

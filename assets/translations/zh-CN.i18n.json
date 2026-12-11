@@ -68,6 +68,11 @@
         "zero": "",
         "one": "$n 小时",
         "other": "$n 小时"
+      },
+      "minute": {
+        "zero": "",
+        "one": "$n 分钟",
+        "other": "$n 分钟"
       }
     },
     "msg": {
@@ -93,7 +98,8 @@
       "autoSave": {
         "success": "更改已自动保存"
       }
-    }
+    },
+    "alreadyExists": "该值已存在"
   },
   "intro": {
     "banner": "畅享无限制网络的所需一切",
@@ -1456,7 +1462,8 @@
           "selectProfile": "选择配置",
           "conduitPairingId": "Conduit 配对 ID"
         }
-      }
+      },
+      "resetTunnelMsg": "移除并重新创建系统 VPN 配置文件？系统可能会再次请求授予 VPN 权限。"
     },
     "leakTest": {
       "title": "泄漏检测",

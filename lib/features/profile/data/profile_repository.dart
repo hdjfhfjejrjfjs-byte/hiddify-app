@@ -359,14 +359,32 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
       TaskEither.fromEither(_configOptionRepo.fullOptionsOverrided(profileOverride))
           .mapLeft((configOptionFailure) => ProfileFailure.invalidConfig(null, configOptionFailure))
           .flatMap(
-            (overridedOptions) => _singbox
-                .changeOptions(overridedOptions)
-                .mapLeft(ProfileFailure.invalidConfig)
-                .flatMap(
-                  (_) => _singbox
-                      .validateConfigByPath(path, tempPath, debug, hwid: _hwid?.call() ?? '')
-                      .mapLeft(ProfileFailure.invalidConfig),
-                ),
+            (overridedOptions) => TaskEither(() async {
+              final step = _singbox
+                  .changeOptions(overridedOptions)
+                  .mapLeft(ProfileFailure.invalidConfig)
+                  .flatMap(
+                    (_) => _singbox
+                        .validateConfigByPath(path, tempPath, debug, hwid: _hwid?.call() ?? '')
+                        .mapLeft(ProfileFailure.invalidConfig),
+                  );
+              try {
+                return await step.run();
+              } finally {
+                try {
+                  final activeEntry = await _profileDataSource.watchActiveProfile().first;
+                  final activeOverride = activeEntry?.toEntity().profileOverride();
+                  if (activeOverride != profileOverride) {
+                    final activeOpts = _configOptionRepo
+                        .fullOptionsOverrided(activeOverride)
+                        .getOrElse((_) => overridedOptions);
+                    if (activeOpts != overridedOptions) {
+                      await _singbox.changeOptions(activeOpts).run();
+                    }
+                  }
+                } catch (_) {}
+              }
+            }),
           );
 
   @override

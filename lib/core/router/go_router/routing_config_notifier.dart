@@ -408,6 +408,7 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
   GoRoute _buildAutoSelectRoute() => GoRoute(
     name: 'autoSelect',
     path: 'auto-select',
+    redirect: (context, _) => Breakpoint(context).isMobile() ? null : '/settings?section=autoSelect',
     pageBuilder: (_, state) => customTransition(TransitionType.slide, state.pageKey, const AutoSelectPage()),
   );
 }

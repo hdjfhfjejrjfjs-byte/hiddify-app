@@ -101,6 +101,15 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../hiddify-core/bin/libcronet.dll")
     COMPONENT Runtime RENAME libcronet.dll)
 endif()
 
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../hiddify-core/bin/wintun.dll")
+  install(FILES "../hiddify-core/bin/wintun.dll" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    COMPONENT Runtime RENAME wintun.dll)
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../hiddify-core/hiddify-sing-box/replace/sing-tun/crates/sing-tun-device/assets/wintun/amd64/wintun.dll")
+  install(FILES "../hiddify-core/hiddify-sing-box/replace/sing-tun/crates/sing-tun-device/assets/wintun/amd64/wintun.dll"
+    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    COMPONENT Runtime RENAME wintun.dll)
+endif()
+
 # The console launcher (hiddify-core's command line): HiddifyCore.exe, HiddifyCli.exe in cores before
 # it. Each is installed under its own name, because the core's DLL looks for it by that name.
 install(FILES "../hiddify-core/bin/HiddifyCore.exe" DESTINATION "${CMAKE_INSTALL_PREFIX}"

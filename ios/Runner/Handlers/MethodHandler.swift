@@ -177,8 +177,10 @@ public class MethodHandler: NSObject, FlutterPlugin {
                 await mainResult(true)
             }
         case "reset":
-            VPNManager.shared.reset()
-            replyOnMain(true)
+            Task {
+                await VPNManager.shared.reset()
+                await mainResult(true)
+            }
         default:
             replyOnMain(FlutterMethodNotImplemented)
         }

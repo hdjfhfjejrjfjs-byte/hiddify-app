@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -7,7 +8,9 @@ import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/features/auto_start/notifier/auto_start_notifier.dart';
 import 'package:hiddify/features/common/general_pref_tiles.dart';
+import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
+import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/settings/widget/preference_tile.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
@@ -24,6 +27,7 @@ class GeneralPage extends HookConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
 
     final list = ListView(
+      padding: EdgeInsets.only(top: embedded ? 8 : 0, bottom: 16),
       children: [
           const LocalePrefTile(),
           const ThemeModePrefTile(),
@@ -138,7 +142,13 @@ class GeneralPage extends HookConsumerWidget {
               subtitle: Text(t.pages.settings.general.memoryLimitMsg),
               secondary: const Icon(Icons.memory_rounded),
               value: !ref.watch(Preferences.disableMemoryLimit),
-              onChanged: (value) async => await ref.read(Preferences.disableMemoryLimit.notifier).update(!value),
+              onChanged: (value) async {
+                await ref.read(Preferences.disableMemoryLimit.notifier).update(!value);
+                if (ref.read(serviceRunningProvider)) {
+                  final activeProfile = await ref.read(activeProfileProvider.future);
+                  unawaited(ref.read(connectionNotifierProvider.notifier).reconnect(activeProfile));
+                }
+              },
             ),
           // Debug mode and log level moved to the Logs page. Both decide how
           // much is recorded, which is only meaningful next to the logs

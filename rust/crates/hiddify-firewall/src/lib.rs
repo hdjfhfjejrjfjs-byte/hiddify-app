@@ -161,7 +161,7 @@ fn apply_policy_unlocked(policy: &FirewallPolicy) -> FirewallStatus {
                 elevate_if_needed: policy.elevate_if_needed,
                 helper_binary_path: policy.helper_binary_path.clone(),
             },
-            policy.in_helper_process,
+            policy.in_helper_process || policy.in_daemon_process,
         );
         st.mode = policy.mode;
         st.phase = policy.phase;
@@ -188,10 +188,15 @@ fn apply_policy_unlocked(policy: &FirewallPolicy) -> FirewallStatus {
     }
 
     // Desktop host firewall when main app is unprivileged: route through session daemon (or elevate once)
-    if backend.kind().is_desktop_host_firewall() && !has_priv {
+    if !policy.in_helper_process
+        && !policy.in_daemon_process
+        && backend.kind().is_desktop_host_firewall()
+        && !has_priv
+    {
         let mut inner = policy.clone();
         inner.elevate_if_needed = false;
         inner.in_helper_process = false;
+        inner.in_daemon_process = false;
         match privilege::dispatch_privileged_command(
             wd_path,
             DaemonCommand::Apply(Box::new(inner)),

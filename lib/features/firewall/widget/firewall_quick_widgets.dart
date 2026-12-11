@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
@@ -183,22 +184,6 @@ class FirewallQuickSection extends HookConsumerWidget {
 
 class _QuickFirewallSettingsPanel extends ConsumerWidget {
   const _QuickFirewallSettingsPanel();
-
-  Future<void> _showBlocklistSheet(BuildContext context) {
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      clipBehavior: Clip.antiAlias,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SizedBox(
-        height: MediaQuery.sizeOf(ctx).height * 0.86,
-        child: const BlocklistPage(),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -461,7 +446,20 @@ class _QuickFirewallSettingsPanel extends ConsumerWidget {
             const Divider(height: 1),
             InkWell(
               key: const ValueKey('quick_firewall_open_blocklist_btn'),
-              onTap: () => _showBlocklistSheet(context),
+              onTap: () {
+                final router = GoRouter.maybeOf(context);
+                final rootNav = Navigator.of(context, rootNavigator: true);
+                if (Navigator.of(context).canPop()) {
+                  Navigator.of(context).pop();
+                }
+                if (router != null) {
+                  router.pushNamed('blocklist');
+                } else {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    rootNav.push(MaterialPageRoute<void>(builder: (_) => const BlocklistPage()));
+                  });
+                }
+              },
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 child: Row(

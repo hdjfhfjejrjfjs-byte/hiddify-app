@@ -11,6 +11,9 @@ import 'package:hiddify/features/blocklist/model/blocklist_models.dart';
 import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
 import 'package:hiddify/features/blocklist/notifier/quick_blocklist_controller.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
+import 'package:hiddify/features/firewall/model/firewall_models.dart';
+import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
+import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Dedicated Global Blocklist management page.
@@ -134,6 +137,12 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
     final state = ref.watch(blocklistNotifierProvider);
     final cache = ref.watch(blocklistCacheServiceProvider);
     final fwMode = ref.watch(FirewallPreferences.mode);
+    final fwStatus = ref.watch(firewallNotifierProvider);
+    final isHostFirewall =
+        fwStatus.backend != FirewallBackendKind.iosNetworkExtension &&
+        fwStatus.backend != FirewallBackendKind.macosNetworkExtension &&
+        fwStatus.backend != FirewallBackendKind.androidVpnLockdown &&
+        !PlatformUtils.isAndroid;
 
     final q = _searchQuery.trim().toLowerCase();
     final filtered = state.entries.where((e) {
@@ -276,7 +285,7 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
                             text.subtitle,
                             style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                           ),
-                           if (state.enabledIpCount > 0 || state.enabledCompanyCount > 0) ...[
+                           if (isHostFirewall && (state.enabledIpCount > 0 || state.enabledCompanyCount > 0)) ...[
                             const Gap(6),
                             Row(
                               children: [
@@ -721,79 +730,81 @@ class _AddBlocklistEntryDialogState extends ConsumerState<_AddBlocklistEntryDial
       title: Text(text.addTitle),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              key: const ValueKey('blocklist_add_input'),
-              controller: _valueCtrl,
-              autofocus: true,
-              textDirection: TextDirection.ltr,
-              decoration: InputDecoration(
-                hintText: text.addHint,
-                errorText: _errorMsg,
-                errorMaxLines: 3,
-                border: const OutlineInputBorder(),
-                isDense: true,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const ValueKey('blocklist_add_input'),
+                controller: _valueCtrl,
+                autofocus: true,
+                textDirection: TextDirection.ltr,
+                decoration: InputDecoration(
+                  hintText: text.addHint,
+                  errorText: _errorMsg,
+                  errorMaxLines: 3,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onChanged: (_) {
+                  if (_errorMsg != null) setState(() => _errorMsg = null);
+                },
               ),
-              onChanged: (_) {
-                if (_errorMsg != null) setState(() => _errorMsg = null);
-              },
-            ),
-            const Gap(10),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                ChoiceChip(
-                  label: Text(text.kindAuto),
-                  selected: _forcedKind == null,
-                  onSelected: (_) => setState(() => _forcedKind = null),
-                ),
-                ChoiceChip(
-                  label: Text(text.filterIp),
-                  selected: _forcedKind == BlocklistEntryKind.ip,
-                  onSelected: (_) => setState(() => _forcedKind = BlocklistEntryKind.ip),
-                ),
-                ChoiceChip(
-                  label: Text(text.filterCidr),
-                  selected: _forcedKind == BlocklistEntryKind.cidr,
-                  onSelected: (_) => setState(() => _forcedKind = BlocklistEntryKind.cidr),
-                ),
-                ChoiceChip(
-                  label: Text(text.filterDomain),
-                  selected: _forcedKind == BlocklistEntryKind.domain,
-                  onSelected: (_) => setState(() => _forcedKind = BlocklistEntryKind.domain),
-                ),
-                ChoiceChip(
-                  label: Text(text.filterSuffix),
-                  selected: _forcedKind == BlocklistEntryKind.domainSuffix,
-                  onSelected: (_) => setState(() => _forcedKind = BlocklistEntryKind.domainSuffix),
-                ),
-                ChoiceChip(
-                  label: Text(text.filterOrg),
-                  selected: _forcedKind == BlocklistEntryKind.org,
-                  onSelected: (_) => setState(() => _forcedKind = BlocklistEntryKind.org),
-                ),
-                ChoiceChip(
-                  label: Text(text.filterAsn),
-                  selected: _forcedKind == BlocklistEntryKind.asn,
-                  onSelected: (_) => setState(() => _forcedKind = BlocklistEntryKind.asn),
-                ),
-              ],
-            ),
-            const Gap(10),
-            TextField(
-              key: const ValueKey('blocklist_add_note'),
-              controller: _noteCtrl,
-              decoration: InputDecoration(
-                hintText: text.noteHint,
-                border: const OutlineInputBorder(),
-                isDense: true,
+              const Gap(10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    label: Text(text.kindAuto),
+                    selected: _forcedKind == null,
+                    onSelected: (_) => setState(() => _forcedKind = null),
+                  ),
+                  ChoiceChip(
+                    label: Text(text.filterIp),
+                    selected: _forcedKind == BlocklistEntryKind.ip,
+                    onSelected: (_) => setState(() => _forcedKind = BlocklistEntryKind.ip),
+                  ),
+                  ChoiceChip(
+                    label: Text(text.filterCidr),
+                    selected: _forcedKind == BlocklistEntryKind.cidr,
+                    onSelected: (_) => setState(() => _forcedKind = BlocklistEntryKind.cidr),
+                  ),
+                  ChoiceChip(
+                    label: Text(text.filterDomain),
+                    selected: _forcedKind == BlocklistEntryKind.domain,
+                    onSelected: (_) => setState(() => _forcedKind = BlocklistEntryKind.domain),
+                  ),
+                  ChoiceChip(
+                    label: Text(text.filterSuffix),
+                    selected: _forcedKind == BlocklistEntryKind.domainSuffix,
+                    onSelected: (_) => setState(() => _forcedKind = BlocklistEntryKind.domainSuffix),
+                  ),
+                  ChoiceChip(
+                    label: Text(text.filterOrg),
+                    selected: _forcedKind == BlocklistEntryKind.org,
+                    onSelected: (_) => setState(() => _forcedKind = BlocklistEntryKind.org),
+                  ),
+                  ChoiceChip(
+                    label: Text(text.filterAsn),
+                    selected: _forcedKind == BlocklistEntryKind.asn,
+                    onSelected: (_) => setState(() => _forcedKind = BlocklistEntryKind.asn),
+                  ),
+                ],
               ),
-            ),
-          ],
+              const Gap(10),
+              TextField(
+                key: const ValueKey('blocklist_add_note'),
+                controller: _noteCtrl,
+                decoration: InputDecoration(
+                  hintText: text.noteHint,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       actions: [

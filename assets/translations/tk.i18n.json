@@ -277,14 +277,8 @@
       "updateSubscriptions": "Abunalyklary täzele",
       "share": {
         "title": "Profili paýlaş",
-        "scanHint": "Bu profili goşmak üçin ony başga enjamda Hiddify bilen skanerläň",
-        "link": "Abunalyk baglanyşygy",
-        "config": "Konfigurasiýa",
-        "configHint": "Bu profiliň işleýän doly JSON-y, sazlamalaryňyz bilen bilelikde",
         "configFailed": "Konfigurasiýany düzüp bolmady",
         "copy": "Göçür",
-        "shareFile": "Paýlaş",
-        "saveFile": "Sakla",
         "tooLargeToCopy": "Bufere sygmaýar: ony faýl hökmünde paýlaşyň ýa-da saklaň",
         "toTv": {
           "button": "Telewizora ibermek",
@@ -1175,8 +1169,7 @@
         "bannerMsg": "Näme bolandygyny ýazyň we “Dowam et” düwmesine basyň",
         "stop": "Togtat",
         "ended": "Jikme-jik loglar gutardy. Hasabaty “Mesele barada habar ber” arkaly iberiň."
-      },
-      "send": "Hasabaty iber"
+      }
     },
     "keepTop": {
       "title": "Uly abunalyk",

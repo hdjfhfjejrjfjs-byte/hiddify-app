@@ -277,14 +277,8 @@
       "updateSubscriptions": "Perbarui langganan",
       "share": {
         "title": "Bagikan profil",
-        "scanHint": "Pindai dengan Hiddify di perangkat lain untuk menambahkan profil ini",
-        "link": "Tautan langganan",
-        "config": "Konfigurasi",
-        "configHint": "JSON lengkap yang dijalankan profil ini, termasuk pengaturan Anda",
         "configFailed": "Tidak dapat membuat konfigurasi",
         "copy": "Salin",
-        "shareFile": "Bagikan",
-        "saveFile": "Simpan",
         "tooLargeToCopy": "Terlalu besar untuk papan klip: bagikan atau simpan sebagai berkas",
         "toTv": {
           "button": "Kirim ke TV",
@@ -1175,8 +1169,7 @@
         "bannerMsg": "Jelaskan apa yang terjadi lalu tekan Lanjutkan",
         "stop": "Hentikan",
         "ended": "Log terperinci selesai. Kirim laporan lewat “Laporkan masalah”."
-      },
-      "send": "Kirim laporan"
+      }
     },
     "keepTop": {
       "title": "Langganan besar",

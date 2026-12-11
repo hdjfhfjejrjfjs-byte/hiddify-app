@@ -130,7 +130,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
     final liveGroup = ref.watch(proxiesOverviewNotifierProvider).value;
     final offlineProxies = ref.watch(activeProfileProxiesProvider).value;
 
-    final chainStatus = ref.watch(ConfigOptions.chainStatus);
+    final chainStatus = ref.watch(effectiveChainStatusProvider);
     final extraSecMode = ref.watch(ConfigOptions.extraSecurityMode);
     final unblockerMode = ref.watch(ConfigOptions.unblockerMode);
     final extraSecPsiphonRegion = ref.watch(ConfigOptions.extraSecurityPsiphonRegion);
@@ -192,6 +192,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
       successColor: semantic.success,
       chainColor: chainColor,
       fallbackExitWorld: fallbackExitWorld,
+      chainProfileFallbackLabel: t.common.profile,
       groupLabel: card?.group,
     );
 

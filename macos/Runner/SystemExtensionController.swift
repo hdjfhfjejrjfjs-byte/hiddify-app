@@ -339,10 +339,16 @@ final class MacOSVPNController: NSObject, FlutterStreamHandler {
             manager.protocolConfiguration = proto
             manager.localizedDescription = "Hiddify VPN"
             manager.isEnabled = true
-            let rule = NEOnDemandRuleConnect()
-            rule.interfaceTypeMatch = .any
-            manager.onDemandRules = [rule]
-            manager.isOnDemandEnabled = true
+            let strictAlwaysOn = (arguments["strictAlwaysOn"] as? Bool) ?? false
+            if strictAlwaysOn {
+                let rule = NEOnDemandRuleConnect()
+                rule.interfaceTypeMatch = .any
+                manager.onDemandRules = [rule]
+                manager.isOnDemandEnabled = true
+            } else {
+                manager.onDemandRules = []
+                manager.isOnDemandEnabled = false
+            }
             saveAndReload(manager) { [weak self] error in
                 guard let self = self else { return }
                 if let error = error { completion(error); return }
@@ -368,6 +374,11 @@ final class MacOSVPNController: NSObject, FlutterStreamHandler {
                   let proto = manager.protocolConfiguration as? NETunnelProviderProtocol else { result(nil); return }
             proto.includeAllNetworks = on
             proto.excludeLocalNetworks = on && allowLan
+            if !on {
+                proto.enforceRoutes = false
+                manager.isOnDemandEnabled = false
+                manager.onDemandRules = []
+            }
             manager.protocolConfiguration = proto
             manager.saveToPreferences { error in
                 DispatchQueue.main.async { result(error.map { Self.flutterError($0) }) }

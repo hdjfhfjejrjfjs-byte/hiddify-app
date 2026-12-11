@@ -320,7 +320,8 @@ impl WindowsWfpBackend {
             }
         }
 
-        // Weight 8: 200.allowVPN (TUN interface LUID or candidate aliases)
+        // Weight 12: 200.allowVPN (TUN interface LUID or candidate aliases; precedes 310.blockDNS Block at Weight 11
+        // so DNS queries routed into Wintun for hijack-dns are permitted while 120.blockNets at Weight 13 still blocks)
         if policy.service_mode.uses_tun() && tunnel_ready {
             let iface_cond = if let Some(luid) = policy.tun_adapter_luid {
                 WfpConditionSpec::LocalInterfaceLuid { luid }
@@ -353,7 +354,7 @@ impl WindowsWfpBackend {
                 filters.push(WfpFilterSpec {
                     anchor: "200.allowVPN".to_string(),
                     name: format!("Hiddify Allow TUN ({layer:?})"),
-                    weight: 8,
+                    weight: 12,
                     action: WfpAction::Permit,
                     layer,
                     condition: iface_cond.clone(),
@@ -364,7 +365,7 @@ impl WindowsWfpBackend {
                     filters.push(WfpFilterSpec {
                         anchor: "200.allowVPN".to_string(),
                         name: format!("Hiddify Allow TUN ({layer:?})"),
-                        weight: 8,
+                        weight: 12,
                         action: WfpAction::Permit,
                         layer,
                         condition: iface_cond.clone(),
@@ -948,40 +949,17 @@ mod win32_wfp {
         rc == 0
     }
 
-    /// Deletes ALL WFP filters attached to `HIDDIFY_SUBLAYER_GUID` by enumerating live BFE filters
-    /// directly (never relying solely on `firewall_state.json`), then deletes the sublayer.
-    pub fn remove_all(working_dir: &Path) -> Result<(), FirewallError> {
-        if let Ok(mut guard) = DYNAMIC_SESSION_HANDLE.lock() {
-            if *guard != 0 {
-                unsafe {
-                    let _ = FwpmEngineClose0(*guard as *mut c_void);
-                }
-                *guard = 0;
-            }
-        }
-        let engine = open_engine(false)?;
-        let txn_rc = unsafe { FwpmTransactionBegin0(engine, 0) };
-        if txn_rc != 0 {
-            unsafe {
-                let _ = FwpmEngineClose0(engine);
-            }
-            return Err(FirewallError::BackendFailure {
-                backend: "windows_wfp".to_string(),
-                message: format!("FwpmTransactionBegin0 failed: 0x{txn_rc:08x}"),
-            });
-        }
-
-        // First delete any persisted IDs if available
+    unsafe fn delete_existing_in_txn(
+        engine: *mut c_void,
+        working_dir: &Path,
+    ) -> Result<(), FirewallError> {
         if let Some(st) = crate::state::load_state(working_dir) {
             for id in st.wfp_filter_ids {
-                unsafe {
-                    let rc = FwpmFilterDeleteById0(engine, id);
-                    let _ = rc == FWP_E_FILTER_NOT_FOUND;
-                }
+                let rc = unsafe { FwpmFilterDeleteById0(engine, id) };
+                let _ = rc == FWP_E_FILTER_NOT_FOUND;
             }
         }
 
-        // Next enumerate ALL live filters in BFE and remove every filter in HIDDIFY_SUBLAYER_GUID
         let mut enum_handle: *mut c_void = ptr::null_mut();
         let enum_rc =
             unsafe { FwpmFilterCreateEnumHandle0(engine, ptr::null(), &mut enum_handle) };
@@ -995,10 +973,8 @@ mod win32_wfp {
                 };
                 if rc != 0 || count == 0 || entries.is_null() {
                     if !entries.is_null() {
-                        unsafe {
-                            let mut raw = entries as *mut c_void;
-                            FwpmFreeMemory0(&mut raw);
-                        }
+                        let mut raw = entries as *mut c_void;
+                        unsafe { FwpmFreeMemory0(&mut raw) };
                     }
                     break;
                 }
@@ -1023,14 +999,43 @@ mod win32_wfp {
 
         let sub_rc = unsafe { FwpmSubLayerDeleteByKey0(engine, &HIDDIFY_SUBLAYER_GUID) };
         if sub_rc != 0 && sub_rc != FWP_E_SUBLAYER_NOT_FOUND {
-            unsafe {
-                let _ = FwpmTransactionAbort0(engine);
-                let _ = FwpmEngineClose0(engine);
-            }
             return Err(FirewallError::BackendFailure {
                 backend: "windows_wfp".to_string(),
                 message: format!("FwpmSubLayerDeleteByKey0 failed: 0x{sub_rc:08x}"),
             });
+        }
+        Ok(())
+    }
+
+    /// Deletes ALL WFP filters attached to `HIDDIFY_SUBLAYER_GUID` by enumerating live BFE filters
+    /// directly (never relying solely on `firewall_state.json`), then deletes the sublayer.
+    pub fn remove_all(working_dir: &Path) -> Result<(), FirewallError> {
+        if let Ok(mut guard) = DYNAMIC_SESSION_HANDLE.lock() {
+            if *guard != 0 {
+                unsafe {
+                    let _ = FwpmEngineClose0(*guard as *mut c_void);
+                }
+                *guard = 0;
+            }
+        }
+        let engine = open_engine(false)?;
+        let txn_rc = unsafe { FwpmTransactionBegin0(engine, 0) };
+        if txn_rc != 0 {
+            unsafe {
+                let _ = FwpmEngineClose0(engine);
+            }
+            return Err(FirewallError::BackendFailure {
+                backend: "windows_wfp".to_string(),
+                message: format!("FwpmTransactionBegin0 failed: 0x{txn_rc:08x}"),
+            });
+        }
+
+        if let Err(err) = unsafe { delete_existing_in_txn(engine, working_dir) } {
+            unsafe {
+                let _ = FwpmTransactionAbort0(engine);
+                let _ = FwpmEngineClose0(engine);
+            }
+            return Err(err);
         }
 
         let commit_rc = unsafe { FwpmTransactionCommit0(engine) };
@@ -1051,10 +1056,8 @@ mod win32_wfp {
         plan: &[WfpFilterSpec],
         working_dir: &Path,
     ) -> Result<BackendApplyOutcome, FirewallError> {
-        let _ = remove_all(working_dir);
-
-        // Only use FWPM_SESSION_FLAG_DYNAMIC when running inside a long-lived process (in-process app or daemon),
-        // NEVER inside a short-lived one-shot `hiddify-firewall-ctl apply` invocation!
+        // Use FWPM_SESSION_FLAG_DYNAMIC when running inside a long-lived process (in-process app or session daemon),
+        // NEVER inside a short-lived one-shot `hiddify-firewall-ctl apply` invocation.
         let use_dynamic = policy.mode == KillSwitchMode::Soft && !policy.in_helper_process;
         let persistent_flags = if policy.mode == KillSwitchMode::Strict {
             FWPM_FILTER_FLAG_PERSISTENT
@@ -1072,6 +1075,16 @@ mod win32_wfp {
                 backend: "windows_wfp".to_string(),
                 message: format!("FwpmTransactionBegin0 failed: 0x{txn_rc:08x}"),
             });
+        }
+
+        // Replace previous filters and sublayer atomically inside the SAME BFE transaction so there is
+        // zero packet-leak window and full rollback if adding any new filter fails.
+        if let Err(err) = unsafe { delete_existing_in_txn(engine, working_dir) } {
+            unsafe {
+                let _ = FwpmTransactionAbort0(engine);
+                let _ = FwpmEngineClose0(engine);
+            }
+            return Err(err);
         }
 
         let sub_name = to_wide("Hiddify KillSwitch Sublayer");
@@ -1134,16 +1147,18 @@ mod win32_wfp {
             });
         }
 
-        if use_dynamic {
-            if let Ok(mut guard) = DYNAMIC_SESSION_HANDLE.lock() {
-                if *guard != 0 {
-                    unsafe {
-                        let _ = FwpmEngineClose0(*guard as *mut c_void);
-                    }
+        if let Ok(mut guard) = DYNAMIC_SESSION_HANDLE.lock() {
+            if *guard != 0 {
+                unsafe {
+                    let _ = FwpmEngineClose0(*guard as *mut c_void);
                 }
+                *guard = 0;
+            }
+            if use_dynamic {
                 *guard = engine as usize;
             }
-        } else {
+        }
+        if !use_dynamic {
             unsafe {
                 let _ = FwpmEngineClose0(engine);
             }

@@ -243,7 +243,7 @@ abstract class ConfigOptions {
   /// Never included in [preferences] so it is neither exported nor overwritten by profile overrides.
   static final clashApiSecret = Provider<String>((ref) {
     const key = 'clash_api_secret';
-    final prefs = ref.read(sharedPreferencesProvider).value;
+    final prefs = ref.watch(sharedPreferencesProvider).value;
     final existing = prefs?.getString(key)?.trim() ?? '';
     if (existing.isNotEmpty) return existing;
     final random = Random.secure();
@@ -427,7 +427,7 @@ abstract class ConfigOptions {
   static final unblockerWarpPort = PreferencesNotifier.create<int, int>(
     "unblocker-warp-port",
     0,
-    validator: (value) => isPort(value.toString()),
+    validator: (value) => value == 0 || isPort(value.toString()),
   );
 
   static final unblockerWarpNoise = PreferencesNotifier.create<OptionalRange, String>(
@@ -573,8 +573,11 @@ abstract class ConfigOptions {
     "unblocker.profile.id": unblockerProfileId,
   };
 
+  /// Raw user-selected config options prior to runtime firewall (`withKillSwitch`) or profile overrides.
+  static final rawSingboxConfigOptions = Provider<SingboxConfigOption>(_singboxConfigOptions);
+
   static final singboxConfigOptions = Provider<SingboxConfigOption>((ref) {
-    final options = _singboxConfigOptions(ref);
+    final options = ref.watch(rawSingboxConfigOptions);
     return ref.watch(FirewallPreferences.isEnabled)
         ? SingboxConfigOption.fromJson(ConfigOptionRepository.withKillSwitch(options.toJson()))
         : options;

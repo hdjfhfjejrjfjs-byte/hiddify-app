@@ -19,6 +19,7 @@ class SubscriptionPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
     final list = ListView(
+      padding: EdgeInsets.only(top: embedded ? 8 : 0, bottom: 16),
       children: [
         ValuePreferenceWidget(
           value: ref.watch(SubscriptionPreferences.userAgent),

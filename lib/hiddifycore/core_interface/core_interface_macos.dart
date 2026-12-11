@@ -293,6 +293,7 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
           'includeAllNetworks': _includeAllNetworks && !proxyOnly,
           'excludeLocalNetworks': _excludeLocalNetworks,
           'enforceRoutes': _enforceRoutes && !proxyOnly,
+          'strictAlwaysOn': _strictAlwaysOn && !proxyOnly,
         });
         _startingVPN = false;
         if (state != null) _receiveState(state);
@@ -493,6 +494,8 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
   @override
   bool get hasVpnProfile => _vpnAvailable && !_tunnelServiceAvailable;
 
+  bool _strictAlwaysOn = false;
+
   @override
   Future<bool> setTunnelKillSwitchFlags({
     required bool includeAllNetworks,
@@ -503,10 +506,12 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
     final changed =
         _includeAllNetworks != includeAllNetworks ||
         _excludeLocalNetworks != excludeLocalNetworks ||
-        _enforceRoutes != enforceRoutes;
+        _enforceRoutes != enforceRoutes ||
+        _strictAlwaysOn != strictAlwaysOn;
     _includeAllNetworks = includeAllNetworks;
     _excludeLocalNetworks = excludeLocalNetworks;
     _enforceRoutes = enforceRoutes;
+    _strictAlwaysOn = strictAlwaysOn;
     return changed && _usingVPN && !_tunnelServiceAvailable;
   }
 
@@ -530,27 +535,8 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
   Future<AdminBgResponse?> adminServiceStatus() => _askTunnelService((client) => client.status(Empty()));
 
   @override
-  Future<AdminBgResponse?> releaseKillSwitchFirewall({bool elevate = false}) async {
-    final answer = await _askTunnelService((client) => client.releaseKillSwitch(Empty()));
-    if (answer != null || !elevate || !hasKillSwitchFirewall) return answer;
-    // launchd starts the tunnel service again after a crash; until it is back, the administrator
-    // prompt removes the rule through the app's own command line
-    // AppleScript quotes the program's path for the shell itself
-    final path = Platform.resolvedExecutable.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
-    final script =
-        'do shell script (quoted form of "$path") & " admin_bgservice killswitch release" with administrator privileges';
-    try {
-      final result = await Process.run('/usr/bin/osascript', ['-e', script]);
-      if (result.exitCode != 0) return null;
-      return AdminBgResponse(message: 'OK', killSwitchFirewall: false);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  @override
   Future<void> killSwitchChanged({required bool on, required bool allowLan}) async {
-    if (!hasVpnProfile) return;
+    if (!hasVpnProfile && !killSwitchBySystem) return;
     try {
       await _methods.invokeMethod<void>('setKillSwitch', {'on': on, 'allowLan': allowLan});
     } catch (error) {

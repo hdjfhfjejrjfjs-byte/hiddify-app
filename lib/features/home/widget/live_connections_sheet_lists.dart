@@ -20,7 +20,7 @@ extension _LiveConnectionsSheetLists on _LiveConnectionsSheetState {
     }
 
     return ListView.separated(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
       itemCount: hubs.length,
       separatorBuilder: (_, _) => const Divider(height: 1, indent: 56),
       itemBuilder: (context, index) {
@@ -138,7 +138,7 @@ extension _LiveConnectionsSheetLists on _LiveConnectionsSheetState {
     final blocklistState = ref.watch(quickBlockedIpsProvider);
 
     return ListView.separated(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
       itemCount: connections.length,
       separatorBuilder: (_, _) => const Divider(height: 1, indent: 16),
       itemBuilder: (context, index) {

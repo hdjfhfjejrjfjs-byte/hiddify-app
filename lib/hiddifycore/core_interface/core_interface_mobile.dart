@@ -26,7 +26,12 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
   Future<void> killSwitchChanged({required bool on, required bool allowLan}) async {
     if (!Platform.isIOS) return;
     try {
-      await methodChannel.invokeMethod<void>('set_kill_switch', {'on': on, 'allowLan': allowLan});
+      await methodChannel.invokeMethod<void>('set_kill_switch', {
+        'on': on,
+        'allowLan': allowLan,
+        if (!on) 'enforceRoutes': false,
+        if (!on) 'strictAlwaysOn': false,
+      });
     } catch (error) {
       loggy.warning('kill switch: the VPN profile was not updated: $error');
     }
@@ -378,6 +383,13 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
       return changed && _isBgClientAvailable;
     }
     return false;
+  }
+
+  @override
+  void requestTunnelRestart() {
+    if (_isBgClientAvailable) {
+      _pendingTunnelRestart = true;
+    }
   }
 
   @override

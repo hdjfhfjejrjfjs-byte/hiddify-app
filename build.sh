@@ -153,6 +153,10 @@ EOF
 
 parse_cli_args() {
   INSTALL_MODE="never"
+  FORCE_LIBS=false
+  FORCE_RUST=false
+  FORCE_DEPS=false
+  DO_CLEAN=false
   local arch_arg=""
   while [[ $# -gt 0 ]]; do
     case "$1" in

@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 import 'package:hiddify/core/directories/directories_provider.dart';
 import 'package:hiddify/core/utils/ip_network_utils.dart';
 import 'package:hiddify/features/blocklist/model/blocklist_models.dart';
+import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart' as hcore;
+import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Canonicalizes a company / organization string for case-insensitive matching while stripping
@@ -437,8 +439,51 @@ class BlocklistCacheService {
     for (final ip in cleanIps) {
       _ipToDomain[ip] = dom;
     }
-    _markDirty();
+    if (changed) {
+      _markDirty();
+    }
     return changed;
+  }
+
+  /// Records a single live-observed `(domain, ip)` pair from `/connections` without clobbering
+  /// multi-IP CDN entries for [rawDomain], and only marks the disk cache dirty when a new IP is added.
+  bool observeLiveDomainIp(String rawDomain, String rawIp, {int maxIpsPerDomain = 16}) {
+    final dom = normalizeBlocklistDomain(rawDomain);
+    if (dom == null) return false;
+    final normIp = normalizeDestinationIp(rawIp);
+    if (!_isCacheableResolvedIp(normIp)) return false;
+
+    final prev = _domainToIps[dom];
+    if (prev != null && prev.ips.contains(normIp)) {
+      _ipToDomain[normIp] = dom;
+      return false;
+    }
+
+    final merged = <String>[normIp];
+    if (prev != null) {
+      for (final existing in prev.ips) {
+        if (existing != normIp && !merged.contains(existing)) {
+          if (merged.length >= maxIpsPerDomain) {
+            if (_ipToDomain[existing] == dom) {
+              _ipToDomain.remove(existing);
+            }
+            continue;
+          }
+          merged.add(existing);
+        }
+      }
+    }
+
+    _domainToIps.remove(dom);
+    _domainToIps[dom] = CachedDomainIpsEntry(
+      domain: dom,
+      ips: List.unmodifiable(merged),
+      updatedAtMs: _nowMs(),
+    );
+    _trimDomainMap();
+    _ipToDomain[normIp] = dom;
+    _markDirty();
+    return true;
   }
 
   /// Merges the `"domainIpCache"` map exported by `sing-box` Clash API (`GET /blocklist`).
@@ -731,36 +776,79 @@ typedef BlockedDomainIpsFetcher = Future<List<String>?> Function(
   required String proxyPassword,
 });
 
+typedef TunnelUrlTextFetcher = Future<String?> Function(
+  String url, {
+  String accept,
+  Duration timeout,
+});
+
+Future<String?> fetchUrlTextOverBgCore(
+  Ref ref,
+  String url, {
+  String accept = 'application/json',
+  Duration timeout = const Duration(seconds: 4),
+}) async {
+  try {
+    final resp = await ref
+        .read(hiddifyCoreServiceProvider)
+        .core
+        .bgClient
+        .fetchUrl(
+          hcore.FetchUrlRequest(
+            url: url,
+            userAgent: 'Hiddify',
+            timeoutMs: timeout.inMilliseconds,
+            headers: [hcore.HttpHeader(name: 'accept', value: accept)],
+          ),
+        )
+        .timeout(timeout + const Duration(seconds: 1));
+    if (resp.error == hcore.FetchUrlError.FETCH_URL_ERROR_NONE && resp.statusCode == HttpStatus.ok) {
+      return utf8.decode(resp.body, allowMalformed: true);
+    }
+  } catch (_) {}
+  return null;
+}
+
 Future<List<String>?> fetchRemoteAsnPrefixes(
   String rawAsn, {
   required bool useSystemProxy,
   required int mixedPort,
   required bool localProxyAuth,
   required String proxyPassword,
+  TunnelUrlTextFetcher? coreTunnelGet,
 }) async {
   if (kIsWeb) return null;
   final asn = normalizeAsnTag(rawAsn);
   if (asn.isEmpty) return null;
 
-  final client = SharedTunnelHttpClientPool.acquire(
-    useSystemProxy: useSystemProxy,
-    mixedPort: mixedPort,
-    localProxyAuth: localProxyAuth,
-    proxyPassword: proxyPassword,
-  );
   try {
-    final uri = Uri.parse(
-      'https://stat.ripe.net/data/announced-prefixes/data.json?resource=${Uri.encodeQueryComponent(asn)}',
-    );
-    final req = await client.getUrl(uri).timeout(const Duration(seconds: 6));
-    req.headers.set(HttpHeaders.userAgentHeader, 'Hiddify');
-    req.headers.set(HttpHeaders.acceptHeader, 'application/json');
-    final res = await req.close().timeout(const Duration(seconds: 6));
-    if (res.statusCode != HttpStatus.ok) {
-      await res.drain<void>();
-      return null;
+    final url = 'https://stat.ripe.net/data/announced-prefixes/data.json?resource=${Uri.encodeQueryComponent(asn)}';
+    final String body;
+    if (coreTunnelGet != null) {
+      final fetched = await coreTunnelGet(
+        url,
+        accept: 'application/json',
+        timeout: const Duration(seconds: 6),
+      );
+      if (fetched == null) return null;
+      body = fetched;
+    } else {
+      final client = SharedTunnelHttpClientPool.acquire(
+        useSystemProxy: useSystemProxy,
+        mixedPort: mixedPort,
+        localProxyAuth: localProxyAuth,
+        proxyPassword: proxyPassword,
+      );
+      final req = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 6));
+      req.headers.set(HttpHeaders.userAgentHeader, 'Hiddify');
+      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final res = await req.close().timeout(const Duration(seconds: 6));
+      if (res.statusCode != HttpStatus.ok) {
+        await res.drain<void>();
+        return null;
+      }
+      body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 6));
     }
-    final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 6));
     final decoded = jsonDecode(body);
     if (decoded is! Map) return null;
     final data = decoded['data'];
@@ -794,33 +882,45 @@ Future<List<String>?> fetchBlockedDomainIpsOverTunnel(
   required int mixedPort,
   required bool localProxyAuth,
   required String proxyPassword,
+  TunnelUrlTextFetcher? coreTunnelGet,
 }) async {
   if (kIsWeb) return null;
   final dom = normalizeBlocklistDomain(rawDomain);
   if (dom == null) return null;
 
-  final client = SharedTunnelHttpClientPool.acquire(
-    useSystemProxy: useSystemProxy,
-    mixedPort: mixedPort,
-    localProxyAuth: localProxyAuth,
-    proxyPassword: proxyPassword,
-    timeout: const Duration(seconds: 4),
-  );
+  final HttpClient? client = coreTunnelGet != null
+      ? null
+      : SharedTunnelHttpClientPool.acquire(
+          useSystemProxy: useSystemProxy,
+          mixedPort: mixedPort,
+          localProxyAuth: localProxyAuth,
+          proxyPassword: proxyPassword,
+          timeout: const Duration(seconds: 4),
+        );
   final ips = <String>[];
   for (final qtype in const ['A', 'AAAA']) {
     try {
-      final uri = Uri.parse(
-        'https://cloudflare-dns.com/dns-query?name=${Uri.encodeQueryComponent(dom)}&type=$qtype',
-      );
-      final req = await client.getUrl(uri).timeout(const Duration(seconds: 4));
-      req.headers.set(HttpHeaders.acceptHeader, 'application/dns-json');
-      req.headers.set(HttpHeaders.userAgentHeader, 'Hiddify');
-      final res = await req.close().timeout(const Duration(seconds: 4));
-      if (res.statusCode != HttpStatus.ok) {
-        await res.drain<void>();
-        continue;
+      final url = 'https://cloudflare-dns.com/dns-query?name=${Uri.encodeQueryComponent(dom)}&type=$qtype';
+      final String body;
+      if (coreTunnelGet != null) {
+        final fetched = await coreTunnelGet(
+          url,
+          accept: 'application/dns-json',
+          timeout: const Duration(seconds: 4),
+        );
+        if (fetched == null) continue;
+        body = fetched;
+      } else {
+        final req = await client!.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 4));
+        req.headers.set(HttpHeaders.acceptHeader, 'application/dns-json');
+        req.headers.set(HttpHeaders.userAgentHeader, 'Hiddify');
+        final res = await req.close().timeout(const Duration(seconds: 4));
+        if (res.statusCode != HttpStatus.ok) {
+          await res.drain<void>();
+          continue;
+        }
+        body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 4));
       }
-      final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 4));
       final decoded = jsonDecode(body);
       if (decoded is Map && decoded['Answer'] is List) {
         for (final ans in decoded['Answer'] as List) {
@@ -847,7 +947,24 @@ final asnPrefixesFetcherProvider = Provider<AsnPrefixesFetcher>((ref) {
     }) async =>
         null;
   }
-  return fetchRemoteAsnPrefixes;
+  return (
+    rawAsn, {
+    required bool useSystemProxy,
+    required int mixedPort,
+    required bool localProxyAuth,
+    required String proxyPassword,
+  }) =>
+      fetchRemoteAsnPrefixes(
+        rawAsn,
+        useSystemProxy: useSystemProxy,
+        mixedPort: mixedPort,
+        localProxyAuth: localProxyAuth,
+        proxyPassword: proxyPassword,
+        coreTunnelGet: (!kIsWeb && Platform.isAndroid && !useSystemProxy)
+            ? (url, {accept = 'application/json', timeout = const Duration(seconds: 6)}) =>
+                fetchUrlTextOverBgCore(ref, url, accept: accept, timeout: timeout)
+            : null,
+      );
 });
 
 final blockedDomainIpsFetcherProvider = Provider<BlockedDomainIpsFetcher>((ref) {
@@ -861,7 +978,24 @@ final blockedDomainIpsFetcherProvider = Provider<BlockedDomainIpsFetcher>((ref) 
     }) async =>
         null;
   }
-  return fetchBlockedDomainIpsOverTunnel;
+  return (
+    rawDomain, {
+    required bool useSystemProxy,
+    required int mixedPort,
+    required bool localProxyAuth,
+    required String proxyPassword,
+  }) =>
+      fetchBlockedDomainIpsOverTunnel(
+        rawDomain,
+        useSystemProxy: useSystemProxy,
+        mixedPort: mixedPort,
+        localProxyAuth: localProxyAuth,
+        proxyPassword: proxyPassword,
+        coreTunnelGet: (!kIsWeb && Platform.isAndroid && !useSystemProxy)
+            ? (url, {accept = 'application/dns-json', timeout = const Duration(seconds: 4)}) =>
+                fetchUrlTextOverBgCore(ref, url, accept: accept, timeout: timeout)
+            : null,
+      );
 });
 
 /// Singleton persistent blocklist cache service.

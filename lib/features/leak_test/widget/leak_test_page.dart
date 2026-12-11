@@ -14,15 +14,16 @@ import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
+import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
 import 'package:hiddify/features/leak_test/data/leak_test_service.dart';
 import 'package:hiddify/features/leak_test/data/region_hints.dart';
 import 'package:hiddify/features/leak_test/model/leak_test_result.dart';
 import 'package:hiddify/features/leak_test/notifier/leak_test_notifier.dart';
 import 'package:hiddify/features/leak_test/widget/leak_shield.dart';
 import 'package:hiddify/features/proxy/active/ip_widget.dart';
-import 'package:hiddify/features/proxy/keep_top/country_names.dart';
 import 'package:hiddify/features/proxy/service_check/service_check_dialog.dart';
 import 'package:hiddify/features/proxy/service_check/service_check_view.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -40,11 +41,11 @@ final _ipLeakUrl = Uri.parse('https://ipleak.net/');
 /// The color of a verdict, with the connect button's green for safe.
 Color leakColor(BuildContext context, LeakVerdict verdict) {
   final theme = Theme.of(context);
-  final dark = theme.brightness == Brightness.dark;
+  final semantic = AppSemanticColors.of(context);
   return switch (verdict) {
-    LeakVerdict.safe => theme.extension<ConnectionButtonTheme>()!.connectedColor!,
+    LeakVerdict.safe => ConnectionButtonTheme.of(context).connectedColor ?? semantic.success,
     LeakVerdict.leak => theme.colorScheme.error,
-    LeakVerdict.unsure => dark ? const Color(0xFFFFB74D) : const Color(0xFFB26A00),
+    LeakVerdict.unsure => semantic.warning,
     LeakVerdict.unknown => theme.colorScheme.outline,
     LeakVerdict.pending => theme.colorScheme.primary,
   };
@@ -117,7 +118,7 @@ class LeakTestPage extends HookConsumerWidget {
                   _MoreCard(report: report),
                   const _BrowserCard(),
                   // it waits on the user's torrent client: last, out of the way of the rest
-                  _TorrentCard(state: torrent),
+                  _TorrentCard(state: torrent, proxyMode: report.proxyMode),
                 ], animate: animate),
                 const Gap(20),
                 _PrivacyNote(text: lt.privacy),
@@ -436,18 +437,19 @@ class _RouteLink extends StatelessWidget {
 
 /// A circle flag, or a globe where the country is not known; Iran's with the lion and sun, as
 /// elsewhere in the app.
-class _Flag extends StatelessWidget {
+class _Flag extends ConsumerWidget {
   const _Flag(this.countryCode, {this.size = 24});
   final String countryCode;
   final double size;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (countryCode.isEmpty) {
       return Icon(Icons.public_rounded, size: size, color: Theme.of(context).colorScheme.onSurfaceVariant);
     }
+    final t = ref.watch(translationsProvider).requireValue;
     return Tooltip(
-      message: countryNames[countryCode.toUpperCase()] ?? countryCode.toUpperCase(),
+      message: _countryName(countryCode, t),
       child: countryFlag(countryCode, size: size),
     );
   }
@@ -631,8 +633,13 @@ class _RegionTile extends ConsumerWidget {
 
 /// A country's name: in the app's language for the regions it knows, in English otherwise.
 String _countryName(String code, TranslationsEn t) {
-  final region = Region.values.where((r) => r.name == code && r != Region.other).firstOrNull;
-  return region?.presentName(t) ?? countryNames[code.toUpperCase()] ?? code.toUpperCase();
+  final region = Region.values.where((r) => r.name == code.toLowerCase() && r != Region.other).firstOrNull;
+  if (region != null) return region.presentName(t);
+  return localizedCountryLabel(
+    code,
+    langCode: t.$meta.locale.languageCode,
+    mapData: WorldVectorMapData.cached,
+  );
 }
 
 /// What an address is, in the color of what it means.
@@ -1010,7 +1017,7 @@ class _DnsCard extends ConsumerWidget {
           _SubHeading(d.servers),
           for (final (server, count) in _grouped(servers))
             _AddressTile(
-              label: count > 1 ? '${_name(server.geo)}  ×$count' : _name(server.geo),
+              label: count > 1 ? '${_name(server.geo, t)}  ×$count' : _name(server.geo, t),
               geo: server.geo,
               kind: server.kind,
               showOrg: false,
@@ -1154,8 +1161,9 @@ class _IpVersionsCard extends ConsumerWidget {
 
 /// The torrent check: a magnet link for the user's torrent client, and the addresses it announced.
 class _TorrentCard extends ConsumerWidget {
-  const _TorrentCard({required this.state});
+  const _TorrentCard({required this.state, required this.proxyMode});
   final TorrentLeakState state;
+  final bool proxyMode;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1189,7 +1197,7 @@ class _TorrentCard extends ConsumerWidget {
       about: tr.about,
       children: [
         if (verdict == LeakVerdict.leak)
-          _Fix(text: tr.leakTip, color: color, actions: [_Actions.useVpn(ref, t)])
+          _Fix(text: tr.leakTip, color: color, actions: [if (proxyMode) _Actions.useVpn(ref, t)])
         else if (unsure != null)
           _Fix(
             text: tr.unsureTip(org: unsure.address.geo.org.isEmpty ? unsure.address.geo.ip : unsure.address.geo.org),
@@ -1579,5 +1587,5 @@ int _rank(AddressKind kind) => switch (kind) {
 };
 
 /// A server by its network's name, or its country where the network is not known.
-String _name(IpGeo geo) =>
-    geo.org.isNotEmpty ? geo.org : countryNames[geo.countryCode.toUpperCase()] ?? geo.countryCode.toUpperCase();
+String _name(IpGeo geo, TranslationsEn t) =>
+    geo.org.isNotEmpty ? geo.org : _countryName(geo.countryCode, t);

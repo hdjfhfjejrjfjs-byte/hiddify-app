@@ -44,21 +44,26 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
     // Store's sandbox does not reach
     final redirect = PlatformUtils.isLinux || (PlatformUtils.isMacOS && Release.read() != Release.appStore);
     final direct = PlatformUtils.isDesktop;
+    final vpnChoices = ServiceMode.choices
+        .where((m) => m == ServiceMode.tun || m == ServiceMode.router)
+        .toList(growable: false);
 
     final list = ListView(
+      padding: EdgeInsets.only(top: embedded ? 8 : 0),
       children: [
         // the kill switch keeps VPN mode and strict routes
           ChoicePreferenceWidget(
             selected: mode,
             preferences: ref.watch(ConfigOptions.serviceMode.notifier),
-            enabled: !killSwitch,
-            choices: ServiceMode.choices,
+            enabled: !killSwitch || vpnChoices.length > 1,
+            choices: killSwitch ? vpnChoices : ServiceMode.choices,
             title: text.serviceMode,
             icon: Icons.tune_rounded,
             presentChoice: (value) => value.present(t),
           ),
           SwitchListTile.adaptive(
             title: Text(text.strictRoute),
+            subtitle: killSwitch ? Text(t.pages.killSwitch.modeLocked) : null,
             secondary: const Icon(Icons.merge_rounded),
             value: killSwitch || ref.watch(ConfigOptions.strictRoute),
             onChanged: killSwitch ? null : ref.read(ConfigOptions.strictRoute.notifier).update,

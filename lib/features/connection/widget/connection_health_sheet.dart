@@ -49,6 +49,7 @@ class ConnectionHealthSheet extends HookConsumerWidget {
     if (health?.chain != null) rememberedChain.value = health!.chain;
     if (health == null) {
       return SafeArea(
+        top: false,
         child: Padding(
           padding: const EdgeInsets.all(32),
           child: Text(t.connection.tapToConnect, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
@@ -187,6 +188,7 @@ class ConnectionHealthSheet extends HookConsumerWidget {
     ];
 
     return SafeArea(
+      top: false,
       child: SingleChildScrollView(
         padding: const EdgeInsetsDirectional.fromSTEB(24, 0, 24, 16),
         child: Column(

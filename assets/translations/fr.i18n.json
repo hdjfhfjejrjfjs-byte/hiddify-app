@@ -277,14 +277,8 @@
       "updateSubscriptions": "Mettre à jour les abonnements",
       "share": {
         "title": "Partager le profil",
-        "scanHint": "Scannez-le avec Hiddify sur un autre appareil pour ajouter ce profil",
-        "link": "Lien d'abonnement",
-        "config": "Configuration",
-        "configHint": "Le JSON complet avec lequel ce profil fonctionne, vos réglages inclus",
         "configFailed": "Impossible de créer la configuration",
         "copy": "Copier",
-        "shareFile": "Partager",
-        "saveFile": "Enregistrer",
         "tooLargeToCopy": "Trop volumineux pour le presse-papiers : partagez-le ou enregistrez-le dans un fichier",
         "toTv": {
           "button": "Envoyer au téléviseur",
@@ -1175,8 +1169,7 @@
         "bannerMsg": "Décrivez ce qui s’est passé et appuyez sur Continuer",
         "stop": "Arrêter",
         "ended": "Journaux détaillés terminés. Envoyez le rapport via « Signaler un problème »."
-      },
-      "send": "Envoyer le rapport"
+      }
     },
     "keepTop": {
       "title": "Un gros abonnement",

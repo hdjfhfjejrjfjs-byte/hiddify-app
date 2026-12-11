@@ -524,7 +524,11 @@ List<OutboundInfo> resolveDetourChain(OutboundInfo? leaf, List<OutboundInfo> all
   return chain.reversed.toList(growable: false);
 }
 
-String _chainModeDisplayName(ChainMode mode, OutboundInfo? hopOutbound) {
+String _chainModeDisplayName(
+  ChainMode mode,
+  OutboundInfo? hopOutbound, {
+  String profileFallbackLabel = 'Profile',
+}) {
   if (hopOutbound != null) {
     final clean = displayOutboundNodeName(hopOutbound).trim();
     if (mode == ChainMode.profile && clean.isNotEmpty) return clean;
@@ -532,7 +536,7 @@ String _chainModeDisplayName(ChainMode mode, OutboundInfo? hopOutbound) {
   return switch (mode) {
     ChainMode.warp => 'Cloudflare WARP',
     ChainMode.psiphon => 'Psiphon',
-    ChainMode.profile => 'Chain Profile',
+    ChainMode.profile => profileFallbackLabel,
   };
 }
 
@@ -571,6 +575,7 @@ List<MapRouteHop> buildMapRouteHops({
   required Color successColor,
   required Color? chainColor,
   required Offset fallbackExitWorld,
+  String chainProfileFallbackLabel = 'Profile',
   String? groupLabel,
 }) {
   final hops = <MapRouteHop>[];
@@ -624,7 +629,11 @@ List<MapRouteHop> buildMapRouteHops({
       role: role,
       stepIndex: stepIndex,
       id: role == MapHopRole.exit ? 'exit_chain_${mode.name}' : 'relay_chain_${mode.name}_$stepIndex',
-      title: _chainModeDisplayName(mode, hopOutbound),
+      title: _chainModeDisplayName(
+        mode,
+        hopOutbound,
+        profileFallbackLabel: chainProfileFallbackLabel,
+      ),
       placeLabel: placeLabel,
       countryCode: countryCode,
       worldPos: worldPos,

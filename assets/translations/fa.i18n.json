@@ -68,6 +68,11 @@
         "zero": "",
         "one": "$n ساعت",
         "other": "$n ساعت"
+      },
+      "minute": {
+        "zero": "",
+        "one": "$n دقیقه",
+        "other": "$n دقیقه"
       }
     },
     "msg": {
@@ -93,7 +98,8 @@
       "autoSave": {
         "success": "تغییرات به‌طور خودکار ذخیره شد"
       }
-    }
+    },
+    "alreadyExists": "این مقدار از قبل وجود دارد"
   },
   "intro": {
     "banner": "هرآنچه برای اینترنت بدون محدودیت نیاز دارید",
@@ -196,7 +202,10 @@
           "blockCompanyAdded": "شرکت ${company} مسدود شد",
           "blockCompanyAddedWithExempt": "‏${company} مسدود شد (پروکسی/DNS معاف شد: ${exempt})",
           "blockCompanyRemoved": "مسدودیت شرکت ${company} برداشته شد"
-        }
+        },
+        "recenter": "بازگشت به مرکز",
+        "zoomIn": "بزرگ‌نمایی",
+        "zoomOut": "کوچک‌نمایی"
       }
     },
     "proxies": {
@@ -636,7 +645,14 @@
       "buffer": "بافر",
       "diagnostics": "گزارش عیب‌یابی",
       "diagnosticsMsg": "ارسال یا ذخیرهٔ گزارش‌های کرش، لاگ‌ها، وضعیت اتصال و تنظیمات شما بدون سرور و رمز",
-      "fullReport": "گزارش کامل"
+      "fullReport": "گزارش کامل",
+      "toPhone": {
+        "downloaded": "در گوشی شما دانلود شد",
+        "noNetwork": "این تلویزیون به شبکه محلی متصل نیست. برای دانلود فایل در گوشی، آن را به Wi-Fi متصل کنید.",
+        "sameNetwork": "گوشی شما و این تلویزیون باید به یک شبکه Wi-Fi متصل باشند.",
+        "scan": "برای دانلود $name این کد را با دوربین گوشی خود اسکن کنید.",
+        "title": "دانلود در گوشی"
+      }
     },
     "about": {
       "title": "درباره",
@@ -1320,7 +1336,8 @@
           "selectProfile": "انتخاب پروفایل",
           "conduitPairingId": "شناسه جفت‌سازی Conduit"
         }
-      }
+      },
+      "resetTunnelMsg": "نمایه VPN سیستم حذف و دوباره ساخته شود؟ ممکن است دوباره مجوز VPN از شما خواسته شود."
     },
     "leakTest": {
       "title": "آزمون نشت",
@@ -1549,6 +1566,132 @@
         "title": "فایروال هنوز فعال است",
         "msg": "سرویس VPN هیدیفای پاسخ نداد، پس ممکن است قانون فایروال آن همچنان اینترنت شما را مسدود کند. هیدیفای با راه‌اندازی دوباره سرویس دوباره تلاش می‌کند. برای حذف فوری، با دسترسی مدیر اجرا کنید: HiddifyCli admin_bgservice killswitch release",
         "ok": "باشه"
+      }
+    },
+    "configEditor": {
+      "addEntry": "افزودن مورد",
+      "addItem": "افزودن",
+      "addOption": "افزودن گزینه",
+      "addProxy": "افزودن پروکسی",
+      "addValueHint": "مقداری وارد کنید",
+      "category": {
+        "dnsTunnel": "تونل‌های DNS",
+        "other": "سایر",
+        "popular": "محبوب",
+        "unblock": "برای شبکه‌های محدود",
+        "wireguard": "WireGuard، WARP و MASQUE"
+      },
+      "connectionOptions": "گزینه‌های اتصال",
+      "connectionOptionsHint": "نحوه دسترسی هسته به سرور: از طریق پروکسی دیگر، رابط شبکه، مهلت‌های زمانی و ترفندهای بسته.",
+      "defaultValue": "پیش‌فرض",
+      "discardBody": "تغییرات شما در این پروکسی از دست خواهد رفت.",
+      "discardTitle": "انصراف از تغییرات؟",
+      "docs": "مستندات",
+      "duplicate": "تکثیر",
+      "durationHint": "مانند 30s، 5m یا 1h",
+      "editAsJson": "ویرایش به‌صورت JSON",
+      "editItem": "ویرایش پروکسی",
+      "emptyBody": "یک پروتکل انتخاب کنید تا جادوگر کوتاه سرور، انتقال و امنیت را تنظیم کند. پس از آن می‌توانید همه گزینه‌ها را تغییر دهید.",
+      "emptyTitle": "هنوز پروکسی وجود ندارد",
+      "endpointBadge": "نقطه پایانی",
+      "endpoints": "نقاط پایانی",
+      "entryName": "نام",
+      "entryValue": "مقدار",
+      "formView": "فرم",
+      "general": "عمومی",
+      "invalidFormat": "مقدار معتبری نیست.",
+      "invalidJson": "JSON معتبر نیست: $error",
+      "invalidNumber": "یک عدد وارد کنید",
+      "jsonTitle": "پیکربندی به‌صورت JSON",
+      "jsonView": "JSON",
+      "kind": "نوع",
+      "learnMore": "بیشتر بدانید",
+      "loadFailed": "ویرایشگر پیکربندی بارگذاری نشد: $error",
+      "manual": {
+        "empty": "ابتدا حداقل یک پروکسی اضافه کنید.",
+        "entry": "ساخت نمایه از پروکسی‌ها",
+        "entryHint": "پروکسی‌های VLESS، WireGuard، WARP و سایر موارد را یکی‌یکی با جادوگر و فرم اضافه کنید.",
+        "nameHint": "مانند سرورهای من",
+        "subscriptionTitle": "لینک اشتراک",
+        "title": "نمایه جدید"
+      },
+      "multiplex": "Multiplex",
+      "newItem": "$protocol جدید",
+      "noMatch": "هیچ پروکسی با «$query» مطابقت ندارد.",
+      "none": "هیچ‌کدام",
+      "notAnObject": "پیکربندی باید یک شیء JSON باشد.",
+      "otherOptions": "سایر گزینه‌ها",
+      "outOfRange": "بین $min و $max",
+      "pickSearch": "جستجوی پروتکل‌ها",
+      "pickSubtitle": "پروتکلی را که سرور شما استفاده می‌کند انتخاب کنید.",
+      "pickTitle": "افزودن پروکسی",
+      "proxies": "پروکسی‌ها",
+      "remove": "حذف",
+      "removed": "$name حذف شد",
+      "required": "الزامی",
+      "search": "جستجوی پروکسی‌ها",
+      "searchOptions": "جستجوی گزینه‌ها",
+      "security": "امنیت",
+      "tagTaken": "پروکسی دیگری از قبل این نام را دارد.",
+      "transport": "انتقال",
+      "treeEditor": {
+        "addNewObject": "افزودن شیء جدید",
+        "append": "الحاق",
+        "changeEditor": "تغییر ویرایشگر",
+        "collapseAll": "جمع کردن همه",
+        "copy": "کپی",
+        "expandAll": "باز کردن همه",
+        "format": "قالب‌بندی",
+        "insert": "درج",
+        "label": "ویرایشگر پیکربندی:  ",
+        "next": "بعدی",
+        "previous": "قبلی",
+        "results": "${n} نتیجه",
+        "search": "جستجو",
+        "selectField": "انتخاب ${field}",
+        "text": "متن",
+        "tree": "درختی",
+        "typeBoolean": "بولی",
+        "typeList": "فهرست",
+        "typeNumber": "عدد",
+        "typeObject": "شیء",
+        "typeString": "رشته"
+      },
+      "unknownProtocol": "هسته پروتکل «$type» را نمی‌شناسد، بنابراین به‌صورت JSON ویرایش می‌شود.",
+      "unparsable": "این پیکربندی JSON نیست، بنابراین به‌صورت متن نمایش داده می‌شود.",
+      "wizard": {
+        "back": "بازگشت",
+        "basicsSubtitle": "برای این پروکسی نامی بگذارید و نشانی سرور آن را مشخص کنید.",
+        "basicsTitle": "سرور",
+        "createDraft": "ایجاد پیش‌نویس",
+        "credentialsSubtitle": "اطلاعاتی که سرور برای ورود نیاز دارد. ارائه‌دهنده شما آن‌ها را در اختیارتان می‌گذارد.",
+        "credentialsTitle": "حساب",
+        "missing": "ابتدا فیلدهای علامت‌گذاری‌شده با * را پر کنید.",
+        "nameHint": "در فهرست پروکسی نمایش داده می‌شود.",
+        "nameLabel": "نام",
+        "next": "بعدی",
+        "reviewSubtitle": "پیش‌نویس در ویرایشگر باز می‌شود و پیش از افزودن می‌توانید همه گزینه‌ها را تغییر دهید.",
+        "reviewTitle": "بازبینی",
+        "securityNone": "هیچ‌کدام",
+        "securityNoneHint": "بدون TLS. مگر اینکه خود پروتکل ترافیک را رمزگذاری کند، هر کسی در مسیر می‌تواند آن را بخواند.",
+        "securityReality": "REALITY",
+        "securityRealityHint": "TLS که هویت یک وب‌سایت واقعی را قرض می‌گیرد و نیازی به دامنه یا گواهی روی سرور ندارد.",
+        "securitySubtitle": "نحوه رمزگذاری اتصال و شکل ظاهر شدن آن در شبکه.",
+        "securityTitle": "امنیت",
+        "securityTls": "TLS",
+        "securityTlsHint": "مانند هر سایت HTTPS رمزگذاری می‌شود و گواهی سرور بررسی می‌گردد.",
+        "skip": "رد کردن",
+        "step": "گام $n از $total",
+        "transportGrpc": "شبیه gRPC روی HTTP/2 است و از طریق CDNهایی که gRPC را عبور می‌دهند کار می‌کند.",
+        "transportHttp": "جریان‌های HTTP/2، بدون CDN در میانه.",
+        "transportHttpupgrade": "ارتقای ساده HTTP، سبک‌تر از WebSocket. از طریق بیشتر CDNها کار می‌کند.",
+        "transportNone": "TCP",
+        "transportNoneHint": "مستقیم روی TCP بدون لایه اضافه؛ سریع‌ترین روش زمانی که شبکه اجازه دهد.",
+        "transportQuic": "QUIC روی UDP. سریع است، اما برخی شبکه‌ها UDP را مسدود می‌کنند.",
+        "transportSubtitle": "نحوه انتقال ترافیک به سرور. گزینه‌ای را انتخاب کنید که سرور با آن تنظیم شده است.",
+        "transportTitle": "انتقال",
+        "transportWs": "شبیه WebSocket یک وب‌سایت است و از طریق CDNهایی مانند Cloudflare کار می‌کند.",
+        "transportXhttp": "XHTTP در Xray: ترافیک را به درخواست‌های عادی HTTP تقسیم می‌کند و تشخیص آن از وب‌گردی دشوار است."
       }
     }
   },
@@ -2274,7 +2417,8 @@
       "unexpected": "شکست غیرمنتظره",
       "missingVpnPermission": "مجوز VPN وجود ندارد",
       "missingNotificationPermission": "مجوز اعلان وجود ندارد",
-      "core": "خطای هسته"
+      "core": "خطای هسته",
+      "serviceLost": "سرویس VPN متوقف شد"
     },
     "singbox": {
       "serviceNotRunning": "سرویس در حال اجرا نیست",

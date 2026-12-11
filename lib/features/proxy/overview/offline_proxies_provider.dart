@@ -1,4 +1,6 @@
 import 'package:hiddify/core/rust/hiddify_rust.dart';
+import 'package:hiddify/core/utils/geo_region_resolver.dart';
+import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/keep_top/country_names.dart';
@@ -38,7 +40,7 @@ OutboundInfo offlineProxyToOutboundInfo(ProfileProxy proxy) {
 
 /// Whether [proxy] matches every whitespace-separated token in [query] across its name, tag,
 /// protocol type, country code/name, and IP organization.
-bool matchesProxyQuery(OutboundInfo proxy, String query) {
+bool matchesProxyQuery(OutboundInfo proxy, String query, {String? langCode}) {
   final trimmed = query.trim().toLowerCase();
   if (trimmed.isEmpty) return true;
 
@@ -47,6 +49,12 @@ bool matchesProxyQuery(OutboundInfo proxy, String query) {
   final tagCountryCode = countryOf(proxy.tag);
   final ipCountryName = ipCountryCode.isEmpty ? null : countryNames[ipCountryCode.toUpperCase()];
   final tagCountryName = tagCountryCode == null ? null : countryNames[tagCountryCode.toUpperCase()];
+  final ipLocalizedName = (langCode != null && ipCountryCode.isNotEmpty)
+      ? localizedCountryLabel(ipCountryCode, langCode: langCode, mapData: WorldVectorMapData.cached)
+      : null;
+  final tagLocalizedName = (langCode != null && tagCountryCode != null)
+      ? localizedCountryLabel(tagCountryCode, langCode: langCode, mapData: WorldVectorMapData.cached)
+      : null;
 
   final fields = <String>[
     proxy.name.toLowerCase(),
@@ -59,6 +67,8 @@ bool matchesProxyQuery(OutboundInfo proxy, String query) {
     (tagCountryCode ?? '').toLowerCase(),
     if (ipCountryName != null) ipCountryName.toLowerCase(),
     if (tagCountryName != null) tagCountryName.toLowerCase(),
+    if (ipLocalizedName != null) ipLocalizedName.toLowerCase(),
+    if (tagLocalizedName != null) tagLocalizedName.toLowerCase(),
   ];
 
   return tokens.every((token) => fields.any((field) => field.contains(token)));

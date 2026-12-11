@@ -18,12 +18,44 @@ class ManualProfilePage extends HookConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final s = t.pages.configEditor;
     final name = useTextEditingController();
+    useListenable(name);
     final content = useRef(_empty);
+    final hasProxies = useState(false);
+    final saved = useState(false);
     final adding = ref.watch(addProfileNotifierProvider).isLoading;
+    final hasUnsavedChanges = !saved.value && (hasProxies.value || name.text.trim().isNotEmpty);
     ref.listen(addProfileNotifierProvider, (previous, next) {
       if (previous?.isLoading != true) return;
-      if (next case AsyncData(value: final _?) when context.mounted) Navigator.of(context).pop();
+      if (next case AsyncData(value: final _?) when context.mounted) {
+        saved.value = true;
+        Navigator.of(context).pop();
+      }
     });
+
+    Future<bool> confirmDiscard() async {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(s.discardTitle),
+          content: Text(s.discardBody),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(t.common.cancel),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.error,
+                foregroundColor: Theme.of(ctx).colorScheme.onError,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(t.common.discard),
+            ),
+          ],
+        ),
+      );
+      return discard == true;
+    }
 
     Future<void> save() async {
       final doc = ConfigDocument.tryParse(content.value);
@@ -35,42 +67,62 @@ class ManualProfilePage extends HookConsumerWidget {
       await ref.read(addProfileNotifierProvider.notifier).addConfig(content.value, name: title);
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(s.manual.title),
-        actions: [
-          FilledButton(
-            onPressed: adding ? null : save,
-            child: adding
-                ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : Text(t.common.save),
-          ),
-          const SizedBox(width: 12),
-        ],
-      ),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: TextField(
-                  controller: name,
-                  textInputAction: TextInputAction.done,
-                  decoration: InputDecoration(
-                    labelText: t.common.name,
-                    hintText: s.manual.nameHint,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+    return PopScope(
+      canPop: !hasUnsavedChanges,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final ok = await confirmDiscard();
+        if (ok && context.mounted) {
+          saved.value = true;
+          Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(s.manual.title),
+          actions: [
+            FilledButton(
+              onPressed: adding ? null : save,
+              child: adding
+                  ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : Text(t.common.save),
+            ),
+            const SizedBox(width: 12),
+          ],
+        ),
+        body: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  child: TextField(
+                    controller: name,
+                    textInputAction: TextInputAction.done,
+                    decoration: InputDecoration(
+                      labelText: t.common.name,
+                      hintText: s.manual.nameHint,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
                   ),
                 ),
-              ),
-              Expanded(
-                child: ConfigEditor(json: _empty, onChanged: (json) => content.value = json),
-              ),
-            ],
+                Expanded(
+                  child: ConfigEditor(
+                    json: _empty,
+                    onChanged: (json) {
+                      content.value = json;
+                      final count = ConfigDocument.tryParse(json)?.count ?? 0;
+                      if (hasProxies.value != (count > 0)) {
+                        hasProxies.value = count > 0;
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

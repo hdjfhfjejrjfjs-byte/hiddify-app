@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/region.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
+import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/route_rules/model/route_rule_predicates.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/route_rules/widget/setting_detail_chips.dart';
@@ -57,7 +59,9 @@ class RuleTile extends HookConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final theme = Theme.of(context);
     final builtin = BuiltinRule.of(rule);
-    final region = ref.watch(ConfigOptions.region);
+    final killSwitch = ref.watch(FirewallPreferences.isEnabled);
+    final lockedByFirewall = killSwitch && builtin == BuiltinRule.bypassRegion;
+    final region = killSwitch ? Region.other : ref.watch(ConfigOptions.region);
     final scrollController = useScrollController();
     ref.listen(rulesNotifierProvider, (_, _) {
       if (scrollController.hasClients && scrollController.offset > 0) scrollController.jumpTo(0);
@@ -147,9 +151,11 @@ class RuleTile extends HookConsumerWidget {
                 ],
               ),
               trailing: Switch.adaptive(
-                value: rule.enabled,
-                onChanged: (value) async =>
-                    await ref.read(rulesNotifierProvider.notifier).updateEnabled(value, rule.listOrder),
+                value: !lockedByFirewall && rule.enabled,
+                onChanged: lockedByFirewall
+                    ? null
+                    : (value) async =>
+                          await ref.read(rulesNotifierProvider.notifier).updateEnabled(value, rule.listOrder),
               ),
             ),
             if (chipEntries.isNotEmpty)

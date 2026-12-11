@@ -4,18 +4,25 @@ import 'dart:io';
 
 import 'package:dartx/dartx_io.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
+import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/core/utils/proxy_secret.dart';
+import 'package:hiddify/features/app_based_routing/model/per_app_proxy_mode.dart';
 import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
 import 'package:hiddify/features/connection/data/connection_data_providers.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/singbox/model/singbox_config_option.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
+import 'package:hiddify/utils/platform_utils.dart';
 import 'package:json_path/json_path.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -28,9 +35,16 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
     final serviceRunning = ref.watch(serviceRunningProvider);
     ref.onDispose(() => _debounceTimer?.cancel());
 
+    if (serviceRunning) {
+      _lastRawOptions ??= ref.read(ConfigOptions.singboxConfigOptions);
+    } else {
+      _lastRawOptions = null;
+      _pendingSplitTunnelRestart = false;
+    }
+
     // If options changed while the tunnel was still in `Connecting`, apply them as soon as
     // `serviceRunning` flips to true.
-    if (serviceRunning && _pendingOptions != null) {
+    if (serviceRunning && (_pendingOptions != null || _pendingSplitTunnelRestart)) {
       _scheduleApply();
     }
 
@@ -40,11 +54,37 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
       if (!ref.read(serviceRunningProvider)) return;
       _scheduleApply();
     }, fireImmediately: true);
+
+    if (PlatformUtils.isAndroid) {
+      void onAndroidSplitTunnelChanged() {
+        if (!ref.read(serviceRunningProvider)) return;
+        ref.read(hiddifyCoreServiceProvider).core.requestTunnelRestart();
+        _pendingSplitTunnelRestart = true;
+        _pendingOptions ??= ref.read(ConfigOptions.singboxConfigOptions);
+        _scheduleApply();
+      }
+
+      ref.listen<bool>(Preferences.perAppProxyEnabled, (prev, next) {
+        if (prev != null && prev != next) onAndroidSplitTunnelChanged();
+      });
+      ref.listen<AppProxyMode>(Preferences.perAppProxyMode, (prev, next) {
+        if (prev != null && prev != next) onAndroidSplitTunnelChanged();
+      });
+      ref.listen<List<String>>(Preferences.includeApps, (prev, next) {
+        if (prev != null && !listEquals(prev, next)) onAndroidSplitTunnelChanged();
+      });
+      ref.listen<List<String>>(Preferences.excludeApps, (prev, next) {
+        if (prev != null && !listEquals(prev, next)) onAndroidSplitTunnelChanged();
+      });
+    }
+
     return false;
   }
 
   Timer? _debounceTimer;
   SingboxConfigOption? _pendingOptions;
+  SingboxConfigOption? _lastRawOptions;
+  bool _pendingSplitTunnelRestart = false;
   bool _applying = false;
   Future<void>? _activeApplyFuture;
 
@@ -63,14 +103,14 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
     _debounceTimer = null;
     if (!ref.read(serviceRunningProvider)) return;
     final latest = ref.read(ConfigOptions.singboxConfigOptions);
-    final applied = ref.read(connectionRepositoryProvider).configOptionsSnapshot;
-    if (_pendingOptions == null && latest != applied) {
+    final baseline = _lastRawOptions ?? ref.read(connectionRepositoryProvider).configOptionsSnapshot;
+    if (_pendingOptions == null && latest != baseline) {
       _pendingOptions = latest;
     }
     if (_activeApplyFuture != null) {
       await _activeApplyFuture;
     }
-    if (_pendingOptions != null && ref.read(serviceRunningProvider)) {
+    if ((_pendingOptions != null || _pendingSplitTunnelRestart) && ref.read(serviceRunningProvider)) {
       await _runApply();
     }
   }
@@ -92,29 +132,45 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
     if (_applying) return;
     _applying = true;
     try {
-      while (_pendingOptions != null && ref.read(serviceRunningProvider)) {
-        final next = _pendingOptions!;
+      while ((_pendingOptions != null || _pendingSplitTunnelRestart) && ref.read(serviceRunningProvider)) {
+        final SingboxConfigOption next = _pendingOptions ?? ref.read(ConfigOptions.singboxConfigOptions);
         _pendingOptions = null;
-        // Read on every iteration: a hot reload keeps the status connected, so this
-        // notifier is not rebuilt, and a snapshot taken earlier would go stale.
-        final serviceSingboxOptions = ref.read(connectionRepositoryProvider).configOptionsSnapshot;
-        if (next == serviceSingboxOptions) continue;
+        final splitRestart = _pendingSplitTunnelRestart;
+        _pendingSplitTunnelRestart = false;
+
+        final repo = ref.read(connectionRepositoryProvider);
+        var serviceSingboxOptions = repo.configOptionsSnapshot;
+        if (serviceSingboxOptions == null) {
+          final activeProfile = await ref.read(activeProfileProvider.future);
+          serviceSingboxOptions = await repo.ensureSnapshotForRunningTunnel(activeProfile);
+          if (!ref.read(serviceRunningProvider)) break;
+        }
+        final baseline = _lastRawOptions ?? serviceSingboxOptions;
+        if (!splitRestart && baseline != null && next == baseline) {
+          _lastRawOptions = next;
+          continue;
+        }
 
         // If ONLY `blocklist` changed and `BlocklistNotifier` already pushed it live via
         // `PUT /blocklist`, skip full config hot-reload/reconnect and just sync our snapshot.
-        if (serviceSingboxOptions != null &&
-            jsonEncode(serviceSingboxOptions.copyWith(blocklist: next.blocklist).toJson()) ==
+        if (!splitRestart &&
+            baseline != null &&
+            jsonEncode(baseline.copyWith(blocklist: next.blocklist).toJson()) ==
                 jsonEncode(next.toJson()) &&
             ref.read(blocklistNotifierProvider.notifier).wasLivePushed(next.blocklist)) {
-          ref.read(connectionRepositoryProvider).updateConfigOptionsSnapshot(next);
+          _lastRawOptions = next;
+          if (serviceSingboxOptions != null) {
+            repo.updateConfigOptionsSnapshot(serviceSingboxOptions.copyWith(blocklist: next.blocklist));
+          }
           state = const AsyncData(false);
           continue;
         }
 
         // router mode readies the system (IP forwarding) only when the core starts, so a change
         // between it and VPN mode, the same TUN, is a reconnect too, never a hot reload
-        if (serviceSingboxOptions?.enableTun != next.enableTun ||
-            serviceSingboxOptions?.routerMode != next.routerMode) {
+        if (!splitRestart &&
+            baseline != null &&
+            (baseline.enableTun != next.enableTun || baseline.routerMode != next.routerMode)) {
           loggy.debug("tun or router mode changed, reconnecting");
           final connection = ref.read(connectionNotifierProvider.notifier);
           await connection.toggleConnection();
@@ -128,11 +184,12 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
           final activeProfile = await ref.read(activeProfileProvider.future);
           await ref.read(connectionNotifierProvider.notifier).reconnect(activeProfile);
         }
+        _lastRawOptions = next;
         state = const AsyncData(false);
       }
     } finally {
       _applying = false;
-      if (_pendingOptions != null && ref.read(serviceRunningProvider)) {
+      if ((_pendingOptions != null || _pendingSplitTunnelRestart) && ref.read(serviceRunningProvider)) {
         _scheduleApply();
       }
     }
@@ -155,11 +212,20 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
 
   Future<String?> _exportJson(bool excludePrivate) async {
     try {
-      final options = ref.read(ConfigOptions.singboxConfigOptions);
+      final options = ref.read(ConfigOptions.rawSingboxConfigOptions);
+      final prefs = ref.read(sharedPreferencesProvider).value;
+      final hasCustomUrlTestInterval = prefs?.containsKey('url-test-interval') ?? false;
       Map map = <String, dynamic>{
         ...options.toJson(),
         'service-mode': ref.read(ConfigOptions.serviceMode).key,
+        'block-quic': ref.read(ConfigOptions.blockQuic).key,
+        'upload-test-size': ref.read(ConfigOptions.uploadTestSize),
+        'upload-test-limit': ref.read(ConfigOptions.uploadTestLimit),
+        'speed-test-direction': ref.read(ConfigOptions.speedTestDirection).name,
       };
+      if (!hasCustomUrlTestInterval) {
+        map.remove('url-test-interval');
+      }
       if (excludePrivate) {
         for (final key in ConfigOptions.privatePreferencesKeys) {
           final query = key.split('.').map((e) => '["$e"]').join();
@@ -217,12 +283,35 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
 
   Future<void> _importJson(String input) async {
     if (jsonDecode(input) case final Map<String, dynamic> map) {
+      if (map.containsKey('block-quic') && map['block-quic'] == null) {
+        await ref.read(ConfigOptions.blockQuic.notifier).reset();
+      }
+      if (map['unblocker'] case final Map unblockerMap) {
+        if (unblockerMap['warp'] case final Map warpMap) {
+          if (warpMap.containsKey('scanner') && warpMap['scanner'] == null) {
+            await ref.read(ConfigOptions.unblockerWarpScanner.notifier).reset();
+          }
+          if (warpMap.containsKey('masque') && warpMap['masque'] == null) {
+            await ref.read(ConfigOptions.unblockerWarpMasque.notifier).reset();
+          }
+          if (warpMap.containsKey('awg') && warpMap['awg'] == null) {
+            await ref.read(ConfigOptions.unblockerWarpAwg.notifier).reset();
+          }
+        }
+      }
       for (final option in ConfigOptions.preferences.entries) {
         final query = option.key.split('.').map((e) => '["$e"]').join();
         final res = JsonPath('\$$query').read(map).firstOrNull;
         if (res?.value case final value?) {
           try {
-            final normalizedValue = value is Map || value is List ? jsonEncode(value) : value;
+            final Object normalizedValue;
+            if (option.key == 'block-quic' && value is bool) {
+              normalizedValue = value ? BlockQuicMode.on.key : BlockQuicMode.off.key;
+            } else if (value is Map || value is List) {
+              normalizedValue = jsonEncode(value);
+            } else {
+              normalizedValue = value;
+            }
             await ref.read(option.value.notifier).updateRaw(normalizedValue);
             if (option.key == 'extra-security.mode' && value is String) {
               if (WarpTunnel.values.any((t) => t.key == value)) {
@@ -291,6 +380,6 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
     for (final option in ConfigOptions.preferences.values) {
       await ref.read(option.notifier).reset();
     }
-    ref.invalidateSelf();
+    await ref.read(ConfigOptions.lanSharingPassword.notifier).update(generateProxySecret());
   }
 }

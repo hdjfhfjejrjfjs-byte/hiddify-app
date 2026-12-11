@@ -277,14 +277,8 @@
       "updateSubscriptions": "Obunalarni yangilash",
       "share": {
         "title": "Profilni ulashish",
-        "scanHint": "Bu profilni qo‘shish uchun uni boshqa qurilmadagi Hiddify bilan skanerlang",
-        "link": "Obuna havolasi",
-        "config": "Konfiguratsiya",
-        "configHint": "Bu profil ishlaydigan to‘liq JSON, sozlamalaringiz bilan birga",
         "configFailed": "Konfiguratsiyani yaratib bo‘lmadi",
         "copy": "Nusxalash",
-        "shareFile": "Ulashish",
-        "saveFile": "Saqlash",
         "tooLargeToCopy": "Vaqtinchalik xotira uchun juda katta: uni fayl sifatida ulashing yoki saqlang",
         "toTv": {
           "button": "Televizorga yuborish",
@@ -1175,8 +1169,7 @@
         "bannerMsg": "Nima boʻlganini yozing va «Davom etish»ni bosing",
         "stop": "Toʻxtatish",
         "ended": "Batafsil loglar tugadi. Hisobotni «Muammo haqida xabar berish» orqali yuboring."
-      },
-      "send": "Hisobotni yuborish"
+      }
     },
     "keepTop": {
       "title": "Katta obuna",

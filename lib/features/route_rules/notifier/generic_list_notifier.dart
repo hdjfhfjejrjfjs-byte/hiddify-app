@@ -1,3 +1,4 @@
+import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/features/route_rules/notifier/rule_notifier.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -45,7 +46,8 @@ class GenericListNotifier extends _$GenericListNotifier {
   bool _isValid(dynamic value) {
     if (value == null) return false;
     if (state.contains(value)) {
-      ref.read(inAppNotificationControllerProvider).showErrorToast('Value is exist');
+      final msg = ref.read(translationsProvider).value?.common.alreadyExists ?? 'This value already exists';
+      ref.read(inAppNotificationControllerProvider).showErrorToast(msg);
       return false;
     }
     return true;

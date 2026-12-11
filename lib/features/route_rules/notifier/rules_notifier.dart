@@ -145,7 +145,8 @@ class RulesNotifier extends _$RulesNotifier with AppLogger {
     try {
       final routeRules = RouteRule(rules: state);
       final base64Data = base64.encode(utf8.encode(jsonEncode(routeRules.writeToJson())));
-      await Clipboard.setData(ClipboardData(text: 'hiddify:///settings/routing-options?routeRule=$base64Data'));
+      final encodedParam = Uri.encodeQueryComponent(base64Data);
+      await Clipboard.setData(ClipboardData(text: 'hiddify:///settings/routing-options?routeRule=$encodedParam'));
       ref.read(inAppNotificationControllerProvider).showSuccessToast(t.common.msg.export.clipboard.success);
       return true;
     } on PlatformException {
@@ -198,7 +199,8 @@ class RulesNotifier extends _$RulesNotifier with AppLogger {
   //import
   Future<bool> importRules(String encodedBase64) async {
     final t = ref.read(translationsProvider).requireValue;
-    final base64Content = base64.decode(encodedBase64);
+    final sanitized = base64.normalize(encodedBase64.trim().replaceAll(' ', '+'));
+    final base64Content = base64.decode(sanitized);
     final routeRules = RouteRule.fromJson(jsonDecode(utf8.decode(base64Content)) as String);
     state = _withBuiltins(routeRules.rules);
     await _updateFile();
@@ -257,8 +259,10 @@ class RulesNotifier extends _$RulesNotifier with AppLogger {
 
   /// The list is always in its order: every change renumbers it or keeps each rule's place.
   Future<void> _updateFile() async {
+    if (!ref.mounted) return;
+    final bytes = RouteRule(rules: state).writeToBuffer();
     await file.parent.create(recursive: true);
-    await file.writeAsBytes(RouteRule(rules: state).writeToBuffer());
+    await file.writeAsBytes(bytes);
   }
 
   List<Rule> _updateListOrder(List<Rule> rules) {

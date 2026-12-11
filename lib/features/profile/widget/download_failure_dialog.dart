@@ -559,14 +559,12 @@ class _CodeChip extends StatelessWidget {
           children: [
             Icon(Icons.error_rounded, size: 15, color: tone.accent),
             const Gap(6),
-            // left to right in every language: a code, not a sentence
             Text(
-              'ERROR $code',
-              textDirection: TextDirection.ltr,
+              '${label.toUpperCase()} $code',
               style: Theme.of(context).textTheme.labelMedium!.copyWith(
                 color: tone.onContainer,
                 fontWeight: FontWeight.w700,
-                letterSpacing: .8,
+                letterSpacing: .6,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),

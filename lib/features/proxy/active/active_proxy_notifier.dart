@@ -17,11 +17,37 @@ import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hiddify/hiddifycore/init_signal.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/utils/utils.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:meta/meta.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:rxdart/rxdart.dart';
 
 part 'active_proxy_notifier.g.dart';
+
+/// Tracks the effective [ChainStatus] applied by the active profile override while connected.
+class RuntimeChainStatusNotifier extends Notifier<ChainStatus?> {
+  @override
+  ChainStatus? build() => null;
+
+  void apply(ChainStatus? value) {
+    if (state != value) state = value;
+  }
+}
+
+final runtimeChainStatusProvider = NotifierProvider<RuntimeChainStatusNotifier, ChainStatus?>(
+  RuntimeChainStatusNotifier.new,
+);
+
+/// Resolves the runtime-effective [ChainStatus] (user preference or active profile override).
+final effectiveChainStatusProvider = Provider<ChainStatus>((ref) {
+  final runtime = ref.watch(runtimeChainStatusProvider);
+  final own = ref.watch(ConfigOptions.chainStatus);
+  if (runtime != null && !runtime.isOff()) return runtime;
+  if (!own.isOff()) return own;
+  final list = ref.watch(mainOutboundsNotifierProvider).value;
+  if (list != null && list.hasChainHop()) return ChainStatus.extraSecurity;
+  return own;
+});
 
 /// The core's main proxy list: each group with only the item it selected, and the active chain
 /// hop. The active proxy and the home proxy card share this one stream.
@@ -61,7 +87,7 @@ class MainOutboundsNotifier extends _$MainOutboundsNotifier with AppLogger {
           // The first event is the core service's cached list, sent even when
           // the call fails; only a later one shows the stream really works.
           if (++received > 1) _resubscribeDelay = _minResubscribeDelay;
-          _handleConnectionHaptic(_activeOf(list, ref.read(ConfigOptions.chainStatus)).urlTestDelay);
+          _handleConnectionHaptic(_activeOf(list, ref.read(effectiveChainStatusProvider)).urlTestDelay);
           unawaited(_applyPendingAutoMode(list));
         })
         .doOnDone(() {
@@ -139,7 +165,7 @@ class ActiveProxyNotifier extends _$ActiveProxyNotifier with AppLogger {
   // they saw when this notifier owned the stream.
   @override
   AsyncValue<OutboundInfo> build() {
-    final chain = ref.watch(ConfigOptions.chainStatus);
+    final chain = ref.watch(effectiveChainStatusProvider);
     return ref.watch(mainOutboundsNotifierProvider).whenData((list) => _activeOf(list, chain));
   }
 
@@ -185,7 +211,7 @@ class ActiveProxyCard extends _$ActiveProxyCard {
   ActiveProxyCardData? build() {
     final list = ref.watch(mainOutboundsNotifierProvider).value;
     if (list == null) return null;
-    final chain = ref.watch(ConfigOptions.chainStatus);
+    final chain = ref.watch(effectiveChainStatusProvider);
     final card = ActiveProxyCardData.from(
       list,
       chain: chain,
@@ -220,5 +246,5 @@ ConnectionHealth? connectionHealth(Ref ref) {
   if (status == null || !status.isRunning) return null;
   final list = ref.watch(mainOutboundsNotifierProvider).value;
   if (list == null) return null;
-  return ConnectionHealth.from(status, list, ref.watch(ConfigOptions.chainStatus));
+  return ConnectionHealth.from(status, list, ref.watch(effectiveChainStatusProvider));
 }

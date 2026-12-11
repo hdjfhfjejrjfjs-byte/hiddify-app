@@ -277,14 +277,8 @@
       "updateSubscriptions": "Atualizar assinaturas",
       "share": {
         "title": "Compartilhar perfil",
-        "scanHint": "Escaneie com o Hiddify em outro dispositivo para adicionar este perfil",
-        "link": "Link de assinatura",
-        "config": "Configuração",
-        "configHint": "O JSON completo com que este perfil funciona, incluindo suas configurações",
         "configFailed": "Não foi possível gerar a configuração",
         "copy": "Copiar",
-        "shareFile": "Compartilhar",
-        "saveFile": "Salvar",
         "tooLargeToCopy": "Grande demais para a área de transferência: compartilhe ou salve como arquivo",
         "toTv": {
           "button": "Enviar para a TV",
@@ -1175,8 +1169,7 @@
         "bannerMsg": "Descreva o que aconteceu e toque em Continuar",
         "stop": "Parar",
         "ended": "Os logs detalhados terminaram. Envie o relatório em “Relatar um problema”."
-      },
-      "send": "Enviar relatório"
+      }
     },
     "keepTop": {
       "title": "Uma assinatura grande",

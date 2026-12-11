@@ -280,11 +280,18 @@ fn windows_wfp_abi_layout_and_filter_weights() {
             .unwrap()
     };
 
+    let dns_block_weight = plan
+        .iter()
+        .filter(|f| f.anchor == "310.blockDNS" && f.action == WfpAction::Block)
+        .map(|f| f.weight)
+        .max()
+        .unwrap();
+
     assert!(max_weight_for("000.allowLoopback") > max_weight_for("290.allowDHCP"));
-    assert!(max_weight_for("290.allowDHCP") > max_weight_for("310.blockDNS"));
-    assert!(max_weight_for("310.blockDNS") > max_weight_for("110.allowNets"));
-    assert!(max_weight_for("110.allowNets") > max_weight_for("200.allowVPN"));
-    assert!(max_weight_for("200.allowVPN") > max_weight_for("250.blockIPv6"));
+    assert!(max_weight_for("290.allowDHCP") > max_weight_for("200.allowVPN"));
+    assert!(max_weight_for("200.allowVPN") > dns_block_weight);
+    assert!(dns_block_weight > max_weight_for("110.allowNets"));
+    assert!(max_weight_for("110.allowNets") > max_weight_for("250.blockIPv6"));
     assert!(max_weight_for("250.blockIPv6") > max_weight_for("300.allowLAN"));
     assert!(max_weight_for("300.allowLAN") > max_weight_for("100.blockAll"));
 
@@ -420,7 +427,8 @@ fn startup_reconciliation_handles_crash_leftover_and_live_tunnels() {
     assert!(recovered.leftover_recovered);
 
     // Case 3: Apple NE backend in Strict mode while disconnected must NOT claim host strict_lockdown;
-    // Soft mode keeps `include_all_networks = false` while Strict enables it.
+    // Soft mode enables `include_all_networks` while tunnel is active without Always-On recommendation,
+    // whereas Strict enables both `include_all_networks` and Always-On / On-Demand.
     let soft_ne = reconcile_startup(&ReconcileStartupRequest {
         working_dir: wd.clone(),
         configured_mode: KillSwitchMode::Soft,
@@ -429,8 +437,9 @@ fn startup_reconciliation_handles_crash_leftover_and_live_tunnels() {
         ..ReconcileStartupRequest::default()
     });
     assert!(soft_ne.ok);
-    assert!(!soft_ne.mobile_policy.include_all_networks);
+    assert!(soft_ne.mobile_policy.include_all_networks);
     assert!(soft_ne.mobile_policy.enforce_routes);
+    assert!(!soft_ne.mobile_policy.android_always_on_recommended);
 
     let strict_ne = reconcile_startup(&ReconcileStartupRequest {
         working_dir: wd.clone(),
@@ -442,6 +451,7 @@ fn startup_reconciliation_handles_crash_leftover_and_live_tunnels() {
     assert!(strict_ne.ok);
     assert!(!strict_ne.strict_lockdown);
     assert!(strict_ne.mobile_policy.include_all_networks);
+    assert!(strict_ne.mobile_policy.android_always_on_recommended);
 
     let reset = emergency_reset(&wd, false, None);
     assert!(reset.ok);

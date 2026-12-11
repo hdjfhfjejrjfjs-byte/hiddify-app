@@ -277,14 +277,8 @@
       "updateSubscriptions": "Abos aktualisieren",
       "share": {
         "title": "Profil teilen",
-        "scanHint": "Scannen Sie den Code mit Hiddify auf einem anderen Gerät, um dieses Profil hinzuzufügen",
-        "link": "Abo-Link",
-        "config": "Konfiguration",
-        "configHint": "Das vollständige JSON, mit dem dieses Profil läuft, einschließlich Ihrer Einstellungen",
         "configFailed": "Die Konfiguration konnte nicht erstellt werden",
         "copy": "Kopieren",
-        "shareFile": "Teilen",
-        "saveFile": "Speichern",
         "tooLargeToCopy": "Zu groß für die Zwischenablage: Teilen Sie es oder speichern Sie es als Datei",
         "toTv": {
           "button": "An Fernseher senden",
@@ -1175,8 +1169,7 @@
         "bannerMsg": "Beschreibe, was passiert ist, und drücke auf Weiter",
         "stop": "Stoppen",
         "ended": "Ausführliche Logs beendet. Sende den Bericht über „Problem melden“."
-      },
-      "send": "Bericht senden"
+      }
     },
     "keepTop": {
       "title": "Ein großes Abo",

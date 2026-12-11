@@ -158,7 +158,12 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
         submenu: Menu(
           items: [
             ...ServiceMode.choices.map(
-              (e) => MenuItem.checkbox(checked: e == serviceMode, key: e.name, label: e.present(t)),
+              (e) => MenuItem.checkbox(
+                checked: e == serviceMode,
+                key: e.name,
+                label: e.present(t),
+                disabled: killSwitchMode.isEnabled && e != ServiceMode.tun && e != ServiceMode.router,
+              ),
             ),
           ],
         ),
@@ -260,7 +265,13 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
       final target = KillSwitchMode.fromKey(menuItem.key!.substring('firewall:'.length));
       final current = ref.read(FirewallPreferences.mode);
       if (target == current) return;
-      if (target == KillSwitchMode.strict) {
+      final fwStatus = ref.read(firewallNotifierProvider);
+      final isHostFirewall =
+          fwStatus.backend != FirewallBackendKind.iosNetworkExtension &&
+          fwStatus.backend != FirewallBackendKind.macosNetworkExtension &&
+          fwStatus.backend != FirewallBackendKind.androidVpnLockdown &&
+          !PlatformUtils.isAndroid;
+      if (target == KillSwitchMode.strict && isHostFirewall) {
         await ref.read(windowNotifierProvider.notifier).show();
         final ctx = rootNavKey.currentContext;
         if (ctx == null || !ctx.mounted) return;
@@ -269,7 +280,6 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
         final ok = await confirmStrictKillSwitchDialog(ctx, t);
         if (!ok) return;
       }
-      final fwStatus = ref.read(firewallNotifierProvider);
       final isConnected = ref.read(connectionNotifierProvider).value?.isRunning == true;
       final needsElevate =
           target == KillSwitchMode.strict ||

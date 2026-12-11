@@ -25,13 +25,17 @@ enum LogLevel {
   /// app's own debug decisions in step with the core's, from one setting.
   bool get isVerbose => index <= LogLevel.debug.index;
 
-  Color? get color => switch (this) {
-    trace => const Color(0xFF0284C7),
-    debug => const Color(0xFF64748B),
-    info => const Color(0xFF16A34A),
-    warn => const Color(0xFFD97706),
-    error => const Color(0xFFDC2626),
-    fatal => const Color(0xFFB91C1C),
-    panic => const Color(0xFFB91C1C),
-  };
+  Color colorFor(Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    return switch (this) {
+      trace => dark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7),
+      debug => dark ? const Color(0xFF94A3B8) : const Color(0xFF475569),
+      info => dark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A),
+      warn => dark ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
+      error => dark ? const Color(0xFFF87171) : const Color(0xFFDC2626),
+      fatal || panic => dark ? const Color(0xFFFB7185) : const Color(0xFFB91C1C),
+    };
+  }
+
+  Color? get color => colorFor(Brightness.dark);
 }

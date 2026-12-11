@@ -58,7 +58,8 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
           resolveProxyRegionCode(proxy, allowIpInfo: autoCheckIp) != selectedRegion.value) {
         return false;
       }
-      if (searchQuery.trim().isNotEmpty && !matchesProxyQuery(proxy, searchQuery)) {
+      if (searchQuery.trim().isNotEmpty &&
+          !matchesProxyQuery(proxy, searchQuery, langCode: t.$meta.locale.languageCode)) {
         return false;
       }
       return true;
@@ -128,6 +129,12 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
     final totalCount = profileProxyTotal != null && profileProxyTotal > 0 ? profileProxyTotal : liveTotalCount;
 
     void handleEscape() {
+      if (isSearching.value || searchQuery.isNotEmpty) {
+        searchController.clear();
+        isSearching.value = false;
+        pageFocusNode.requestFocus();
+        return;
+      }
       if (context.canPop()) {
         context.pop();
       } else {

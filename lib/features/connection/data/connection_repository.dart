@@ -17,6 +17,7 @@ import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/data/profile_path_resolver.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
+import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/hiddifycore/core_interface/admin_permission_refused.dart';
 import 'package:hiddify/hiddifycore/core_interface/core_interface_desktop_tun.dart';
@@ -33,6 +34,7 @@ import 'package:meta/meta.dart';
 abstract interface class ConnectionRepository {
   SingboxConfigOption? get configOptionsSnapshot;
   void updateConfigOptionsSnapshot(SingboxConfigOption options);
+  Future<SingboxConfigOption?> ensureSnapshotForRunningTunnel(ProfileEntity? activeProfile);
 
   TaskEither<ConnectionFailure, Unit> setup();
   Stream<ConnectionStatus> watchConnectionStatus();
@@ -65,9 +67,25 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
   @override
   SingboxConfigOption? get configOptionsSnapshot => _configOptionsSnapshot;
 
+  void _setSnapshot(SingboxConfigOption? options) {
+    _configOptionsSnapshot = options;
+    ref.read(runtimeChainStatusProvider.notifier).apply(options?.chainStatus);
+  }
+
   @override
   void updateConfigOptionsSnapshot(SingboxConfigOption options) {
-    _configOptionsSnapshot = options;
+    _setSnapshot(options);
+  }
+
+  @override
+  Future<SingboxConfigOption?> ensureSnapshotForRunningTunnel(ProfileEntity? activeProfile) async {
+    if (_configOptionsSnapshot != null) return _configOptionsSnapshot;
+    final resolved = configOptionRepository
+        .fullOptionsOverrided(activeProfile?.profileOverride())
+        .getOrElse((_) => configOptionRepository.fullOptions().getOrElse((_) => throw StateError('unavailable')));
+    _setSnapshot(resolved);
+    await singbox.changeOptions(resolved).run();
+    return _configOptionsSnapshot;
   }
 
   bool _initialized = false;
@@ -237,7 +255,7 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
 
     if (stripPrivileged) {
       final stripped = options.copyWith(tlsTricks: options.tlsTricks.copyWith(mixedSniCase: false));
-      _configOptionsSnapshot = stripped;
+      _setSnapshot(stripped);
       final optionsResult = await singbox.changeOptions(stripped).run();
       optionsResult.match((error) => throw ConnectionFailure.unexpected(error), (_) {});
     } else if (useAdminBg) {
@@ -322,7 +340,13 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
   }
 
   @override
-  TaskEither<ConnectionFailure, Unit> disconnect() => singbox.stop().mapLeft(UnexpectedConnectionFailure.new);
+  TaskEither<ConnectionFailure, Unit> disconnect() => singbox
+      .stop()
+      .map((_) {
+        _setSnapshot(null);
+        return unit;
+      })
+      .mapLeft(UnexpectedConnectionFailure.new);
 
   static String _serviceMode(SingboxConfigOption options) =>
       options.routerMode ? 'router' : (options.enableTun ? 'vpn' : (options.setSystemProxy ? 'system-proxy' : 'proxy'));
@@ -396,7 +420,7 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
                 }
               }
 
-              _configOptionsSnapshot = overridedOptions;
+              _setSnapshot(overridedOptions);
               final optionsResult = await singbox.changeOptions(overridedOptions).run();
               optionsResult.match((error) => throw ConnectionFailure.unexpected(error), (_) {});
               return unit;

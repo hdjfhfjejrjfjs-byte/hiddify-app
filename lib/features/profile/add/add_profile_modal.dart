@@ -55,6 +55,7 @@ class AddProfileModal extends HookConsumerWidget {
       }
     });
     return SafeArea(
+      top: false,
       child: isLoading
           ? const ProfileLoading()
           : switch (currentWidget) {

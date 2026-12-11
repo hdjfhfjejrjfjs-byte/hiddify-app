@@ -6,7 +6,6 @@ import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:humanizer/humanizer.dart';
 
 /// Auto select: the goal the server is picked for, and how often the servers are tested, on one
 /// page (#2522). It replaces the default proxy and balancer strategy settings of the routing page
@@ -89,7 +88,13 @@ class _CheckIntervalTile extends ConsumerWidget {
     final a = t.pages.settings.autoSelect;
     final interval = ref.watch(ConfigOptions.checkInterval);
     final mode = ref.watch(ConfigOptions.defaultProxy);
-    String present(Duration value) => value.toApproximateTime(isRelativeToNow: false);
+    String present(Duration value) {
+      final mins = value.inMinutes;
+      if (mins >= 60 && mins % 60 == 0) {
+        return t.common.interval.hour(n: mins ~/ 60);
+      }
+      return t.common.interval.minute(n: mins);
+    }
     final isDefault = interval == mode.defaultCheckInterval;
     return ListTile(
       title: Text(a.checkInterval),

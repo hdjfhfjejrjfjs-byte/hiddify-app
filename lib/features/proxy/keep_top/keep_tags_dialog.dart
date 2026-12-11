@@ -8,8 +8,10 @@ import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/rust/hiddify_rust.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
+import 'package:hiddify/core/utils/geo_region_resolver.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/home/widget/world_vector_map_data.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/proxy/keep_top/country_names.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_top.dart';
@@ -503,27 +505,38 @@ class KeepTagsDialog extends HookConsumerWidget {
                       onChanged: (value) => transportFilter.value = value,
                     ),
                   if (countryCounts.isNotEmpty)
-                    _FacetButton(
-                      label: text.country,
-                      any: text.anyCountry,
-                      icon: Icons.public_rounded,
-                      options: [
-                        for (final (code, count) in countryCounts)
-                          if (!code.startsWith(_countryGroup) && code != _otherCountries)
-                            (code, '${flagOf(code)}  ${countryNames[code] ?? code}', count),
-                        // then the groups of rare countries, by their flags, and the proxies of no country
-                        for (final (code, count) in countryCounts)
-                          if (code.startsWith(_countryGroup)) (code, groupLabel(code), count),
-                        for (final (code, count) in countryCounts)
-                          if (code == _otherCountries) (code, text.otherCountries, count),
-                      ],
-                      selected: countryFilter.value,
-                      onChanged: (value) => countryFilter.value = value,
-                      style: TextStyle(fontFamily: emoji),
-                      // a country by its code or name; a group by those of its countries
-                      searchTerms: (entry) => [
-                        for (final code in countryGroups[entry] ?? [entry]) '$code ${countryNames[code] ?? ''}',
-                      ].join(' '),
+                    Builder(
+                      builder: (context) {
+                        final langCode = t.$meta.locale.languageCode;
+                        String labelOf(String c) => localizedCountryLabel(
+                          c,
+                          langCode: langCode,
+                          mapData: WorldVectorMapData.cached,
+                        );
+                        return _FacetButton(
+                          label: text.country,
+                          any: text.anyCountry,
+                          icon: Icons.public_rounded,
+                          options: [
+                            for (final (code, count) in countryCounts)
+                              if (!code.startsWith(_countryGroup) && code != _otherCountries)
+                                (code, '${flagOf(code)}  ${labelOf(code)}', count),
+                            // then the groups of rare countries, by their flags, and the proxies of no country
+                            for (final (code, count) in countryCounts)
+                              if (code.startsWith(_countryGroup)) (code, groupLabel(code), count),
+                            for (final (code, count) in countryCounts)
+                              if (code == _otherCountries) (code, text.otherCountries, count),
+                          ],
+                          selected: countryFilter.value,
+                          onChanged: (value) => countryFilter.value = value,
+                          style: TextStyle(fontFamily: emoji),
+                          // a country by its code or name; a group by those of its countries
+                          searchTerms: (entry) => [
+                            for (final code in countryGroups[entry] ?? [entry])
+                              '$code ${countryNames[code] ?? ''} ${labelOf(code)}',
+                          ].join(' '),
+                        );
+                      },
                     ),
                 ],
               ),

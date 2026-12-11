@@ -201,6 +201,10 @@ pub struct FirewallPolicy {
     /// so filters are not immediately reaped when the CLI process exits).
     #[serde(default)]
     pub in_helper_process: bool,
+    /// True when invoked inside the long-lived privileged firewall session daemon (prevents recursive
+    /// daemon dispatch while keeping WFP `DYNAMIC` session semantics alive for `Soft` mode).
+    #[serde(default)]
+    pub in_daemon_process: bool,
 }
 
 impl Default for FirewallPolicy {
@@ -227,6 +231,7 @@ impl Default for FirewallPolicy {
             elevate_if_needed: false,
             helper_binary_path: None,
             in_helper_process: false,
+            in_daemon_process: false,
         }
     }
 }
@@ -294,15 +299,16 @@ impl FirewallPolicy {
     }
 
     /// Computes Apple `NEPacketTunnelProvider` / Android `VpnService` lockdown flags.
-    /// `include_all_networks` is reserved for `Strict` mode so `Soft` does not aggressively
-    /// intercept macOS/iOS system daemon sockets outside default TUN routes.
+    /// Both `Soft` and `Strict` enforce `include_all_networks` while the tunnel is active;
+    /// `Strict` additionally enables Always-On / On-Demand lockdown across disconnects.
     pub fn compute_mobile_policy(&self) -> MobileTunnelPolicy {
         let active_mode = self.mode != KillSwitchMode::Off;
         let uses_tun = self.service_mode.uses_tun();
+        let include_all = active_mode && uses_tun;
         MobileTunnelPolicy {
-            include_all_networks: self.mode == KillSwitchMode::Strict && uses_tun,
-            exclude_local_networks: active_mode && self.allow_lan,
-            enforce_routes: active_mode && uses_tun && self.dns_leak_protection,
+            include_all_networks: include_all,
+            exclude_local_networks: include_all && self.allow_lan,
+            enforce_routes: include_all && self.dns_leak_protection,
             android_always_on_recommended: self.mode == KillSwitchMode::Strict,
             strict_lockdown_notice: self.is_strict_lockdown(),
         }
