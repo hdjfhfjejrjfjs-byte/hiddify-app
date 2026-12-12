@@ -388,6 +388,7 @@ class KeepTagsDialog extends HookConsumerWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 820, maxHeight: 920),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // the title, and how many are chosen
               Padding(
@@ -1062,6 +1063,7 @@ class _ConnectCard extends ConsumerWidget {
     // connected, the proxies are on their way
     final connecting = status != null && status is! Disconnected;
     return Container(
+      width: double.infinity,
       margin: const EdgeInsets.fromLTRB(16, 6, 16, 0),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(

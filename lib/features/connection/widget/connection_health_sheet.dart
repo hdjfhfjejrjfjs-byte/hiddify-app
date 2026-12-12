@@ -50,9 +50,12 @@ class ConnectionHealthSheet extends HookConsumerWidget {
     if (health == null) {
       return SafeArea(
         top: false,
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(t.connection.tapToConnect, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+        child: SizedBox(
+          width: double.infinity,
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Text(t.connection.tapToConnect, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+          ),
         ),
       );
     }

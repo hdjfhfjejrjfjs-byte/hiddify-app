@@ -61,10 +61,12 @@ class _FakeFirewallRepository implements FirewallRepository {
   _FakeFirewallRepository({
     this.simulatedBackend = FirewallBackendKind.macosPf,
     this.simulatedLastError,
+    this.failEmergencyReset = false,
   });
 
   final FirewallBackendKind simulatedBackend;
   String? simulatedLastError;
+  bool failEmergencyReset;
 
   final List<FirewallPolicyInput> appliedPolicies = [];
   int disableCalls = 0;
@@ -136,6 +138,17 @@ class _FakeFirewallRepository implements FirewallRepository {
     String? helperBinaryPath,
   }) async {
     resetCalls++;
+    if (failEmergencyReset) {
+      return FirewallStatus(
+        ok: false,
+        active: true,
+        installedInKernel: true,
+        strictLockdown: true,
+        backend: simulatedBackend,
+        mode: KillSwitchMode.strict,
+        lastError: 'pfctl flush permission denied',
+      );
+    }
     return FirewallStatus(backend: simulatedBackend, hasPrivilege: true);
   }
 
@@ -560,74 +573,68 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('open_quick_sheet_btn')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('quick_settings_firewall_segmented')), findsOneWidget);
     expect(find.byKey(const ValueKey('quick_firewall_settings_panel')), findsNothing);
 
-    // Tap the settings entry button -> expands inline inside the bottom sheet without popping it
+    // Tap Settings button -> closes Quick Settings sheet and opens the full FirewallOptionsPage directly
     await tester.tap(find.byKey(const ValueKey('quick_settings_open_firewall_btn')));
     await tester.pumpAndSettle();
-    expect(quickSheetPopped, isFalse);
-    expect(find.byKey(const ValueKey('quick_firewall_settings_panel')), findsOneWidget);
+    expect(quickSheetPopped, isTrue);
+    expect(find.byKey(const ValueKey('firewall_options_list')), findsOneWidget);
 
-    // Toggle Allow LAN & Block IPv6 inline
+    // Toggle Allow LAN & Block IPv6 in the full FirewallOptionsPage
     final initialAllowLan = container.read(FirewallPreferences.allowLan);
-    await tester.tap(find.byKey(const ValueKey('quick_firewall_switch_allow_lan')));
+    await tester.tap(find.byKey(const ValueKey('firewall_switch_allow_lan')));
     await tester.pumpAndSettle();
     expect(container.read(FirewallPreferences.allowLan), !initialAllowLan);
-    expect(quickSheetPopped, isFalse);
 
     final initialBlockIpv6 = container.read(FirewallPreferences.blockIpv6);
-    await tester.tap(find.byKey(const ValueKey('quick_firewall_switch_block_ipv6')));
+    final ipv6Switch = find.byKey(const ValueKey('firewall_switch_block_ipv6'));
+    await tester.ensureVisible(ipv6Switch);
+    await tester.pumpAndSettle();
+    await tester.tap(ipv6Switch);
     await tester.pumpAndSettle();
     expect(container.read(FirewallPreferences.blockIpv6), !initialBlockIpv6);
 
-    // Add a custom whitelist CIDR inline
-    final cidrSection = find.byKey(const ValueKey('quick_firewall_allowed_cidrs_section'));
-    await tester.ensureVisible(cidrSection);
-    await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: cidrSection, matching: find.byType(TextButton)));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('firewall_exception_input')), '10.88.0.0/16');
-    await tester.tap(find.byKey(const ValueKey('firewall_exception_save_btn')));
-    await tester.pumpAndSettle();
-    expect(container.read(FirewallPreferences.allowedCidrs), contains('10.88.0.0/16'));
-    expect(find.text('10.88.0.0/16'), findsOneWidget);
-    expect(quickSheetPopped, isFalse);
-
-    // Open rule preview sheet right over Quick Settings and close it -> Quick Settings stays open
-    final inspectBtn = find.byKey(const ValueKey('quick_firewall_inspect_rules_btn'));
-    await tester.ensureVisible(inspectBtn);
-    await tester.pumpAndSettle();
-    await tester.tap(inspectBtn);
-    await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.terminal_rounded), findsOneWidget);
-    Navigator.of(tester.element(find.byIcon(Icons.terminal_rounded))).pop();
-    await tester.pumpAndSettle();
-    expect(quickSheetPopped, isFalse);
-    expect(find.byKey(const ValueKey('quick_firewall_settings_panel')), findsOneWidget);
-
-    // Tap settings button again -> collapses inline panel while keeping Quick Settings open
-    final toggleBtn = find.byKey(const ValueKey('quick_settings_open_firewall_btn'));
-    await tester.ensureVisible(toggleBtn);
-    await tester.pumpAndSettle();
-    await tester.tap(toggleBtn);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('quick_firewall_settings_panel')), findsNothing);
-    expect(quickSheetPopped, isFalse);
-
-    // Re-expand and tap Global Blocklist -> closes Quick Settings sheet and navigates directly to BlocklistPage
-    await tester.tap(toggleBtn);
-    await tester.pumpAndSettle();
-    final blocklistBtn = find.byKey(const ValueKey('quick_firewall_open_blocklist_btn'));
-    await tester.ensureVisible(blocklistBtn);
-    await tester.pumpAndSettle();
-    await tester.tap(blocklistBtn);
-    await tester.pumpAndSettle();
-    expect(quickSheetPopped, isTrue);
-    expect(find.byKey(const ValueKey('blocklist_scroll_view')), findsOneWidget);
-    Navigator.of(tester.element(find.byKey(const ValueKey('blocklist_scroll_view')))).pop();
+    Navigator.of(tester.element(find.byKey(const ValueKey('firewall_options_list')))).pop();
     await tester.pumpAndSettle();
 
     addTearDown(() => unawaited(connCtrl.close()));
+  });
+
+  test('emergencyReset keeps KillSwitchMode intact when kernel teardown fails', () async {
+    SharedPreferences.setMockInitialValues({'kill_switch_mode': 'strict'});
+    final prefs = await SharedPreferences.getInstance();
+    final connCtrl = StreamController<ConnectionStatus>.broadcast();
+    final fakeRepo = _FakeFirewallRepository(failEmergencyReset: true);
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+        appDirectoriesProvider.overrideWith(() => _StubAppDirectories(tempDir)),
+        connectionNotifierProvider.overrideWith(() => _ControllableConnectionNotifier(connCtrl)),
+        mainOutboundsNotifierProvider.overrideWith(_EmptyMainOutbounds.new),
+        activeProfileProvider.overrideWith(_StubActiveProfile.new),
+        firewallRepositoryProvider.overrideWithValue(fakeRepo),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(() => unawaited(connCtrl.close()));
+
+    await container.read(sharedPreferencesProvider.future);
+    await container.read(appDirectoriesProvider.future);
+
+    final result = await container.read(firewallNotifierProvider.notifier).emergencyReset();
+    expect(fakeRepo.resetCalls, 1);
+    expect(result.ok, isFalse);
+    expect(result.installedInKernel, isTrue);
+    expect(container.read(FirewallPreferences.mode), KillSwitchMode.strict);
+
+    // Once teardown succeeds, mode clears cleanly to off
+    fakeRepo.failEmergencyReset = false;
+    final okResult = await container.read(firewallNotifierProvider.notifier).emergencyReset();
+    expect(okResult.ok, isTrue);
+    expect(okResult.installedInKernel, isFalse);
+    expect(container.read(FirewallPreferences.mode), KillSwitchMode.off);
   });
 
   testWidgets('Apple NetworkExtension backend switches to Strict mode without host-firewall lockdown confirmation dialog', (
@@ -673,6 +680,75 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('firewall_strict_confirm_dialog')), findsNothing);
     expect(container.read(FirewallPreferences.mode), KillSwitchMode.strict);
+
+    addTearDown(() => unawaited(connCtrl.close()));
+  });
+
+  testWidgets('Empty stored List<String> preference does not render a blank chip in allowed DNS section', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'kill_switch_allowed_dns': '',
+      'kill_switch_allowed_cidrs': ';10.0.0.1;',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final connCtrl = StreamController<ConnectionStatus>.broadcast();
+    final fakeRepo = _FakeFirewallRepository();
+    final builtTranslations = (await tester.runAsync(AppLocale.en.build))!;
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+        translationsProvider.overrideWith((_) => Future.value(builtTranslations)),
+        appDirectoriesProvider.overrideWith(() => _StubAppDirectories(tempDir)),
+        connectionNotifierProvider.overrideWith(() => _ControllableConnectionNotifier(connCtrl)),
+        mainOutboundsNotifierProvider.overrideWith(_EmptyMainOutbounds.new),
+        activeProfileProvider.overrideWith(_StubActiveProfile.new),
+        firewallRepositoryProvider.overrideWithValue(fakeRepo),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(sharedPreferencesProvider.future);
+    await container.read(translationsProvider.future);
+    await container.read(appDirectoriesProvider.future);
+
+    expect(container.read(FirewallPreferences.allowedDns), isEmpty);
+    expect(container.read(FirewallPreferences.allowedCidrs), ['10.0.0.1']);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme(AppThemeMode.light, 'en').lightTheme(null),
+          home: const FirewallOptionsPage(),
+        ),
+      ),
+    );
+    connCtrl.add(const Disconnected());
+    await tester.pumpAndSettle();
+
+    final listFinder = find.byKey(const ValueKey('firewall_options_list'));
+    final dnsSection = find.byKey(const ValueKey('firewall_allowed_dns_section'));
+    await tester.dragUntilVisible(dnsSection, listFinder, const Offset(0, -250));
+    await tester.pumpAndSettle();
+
+    expect(find.descendant(of: dnsSection, matching: find.byType(InputChip)), findsNothing);
+    expect(
+      find.descendant(of: dnsSection, matching: find.text(builtTranslations.pages.settings.firewall.noneConfigured)),
+      findsOneWidget,
+    );
+
+    // Add and remove last entry -> persisting empty list must still read back as empty (never [''])
+    await container.read(firewallNotifierProvider.notifier).addAllowedDns('1.1.1.1');
+    await container.read(firewallNotifierProvider.notifier).removeAllowedDns('1.1.1.1');
+    final freshContainer = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+      ],
+    );
+    addTearDown(freshContainer.dispose);
+    await freshContainer.read(sharedPreferencesProvider.future);
+    expect(freshContainer.read(FirewallPreferences.allowedDns), isEmpty);
 
     addTearDown(() => unawaited(connCtrl.close()));
   });

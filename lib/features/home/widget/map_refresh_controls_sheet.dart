@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/home/model/live_connection_models.dart';
@@ -16,7 +17,7 @@ Future<void> showMapRefreshControlsSheet(BuildContext context) {
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    constraints: const BoxConstraints(maxWidth: 420),
+    constraints: BottomSheetConst.boxConstraints,
     builder: (_) => const MapRefreshControlsSheet(),
   );
 }
@@ -49,7 +50,7 @@ class MapRefreshControlsSheet extends ConsumerWidget {
 
     return SafeArea(
       top: false,
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -99,6 +100,9 @@ class MapRefreshControlsSheet extends ConsumerWidget {
                       selected: intervalSec == sec,
                       onSelected: (_) {
                         ref.read(Preferences.liveMapRefreshIntervalSeconds.notifier).update(sec);
+                        if (!refreshEnabled) {
+                          ref.read(Preferences.liveMapRefreshEnabled.notifier).update(true);
+                        }
                       },
                     ),
                 ],

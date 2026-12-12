@@ -95,7 +95,7 @@ class ChainTopologyHeroCard extends StatelessWidget {
     return Container(
       key: const ValueKey('chain_topology_hero_card'),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
+        color: scheme.surfaceContainer,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: chainStatus == ChainStatus.off
@@ -125,29 +125,73 @@ class ChainTopologyHeroCard extends StatelessWidget {
                   ],
                 ),
                 const Gap(14),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < nodes.length; i++) ...[
-                        _TopologyNodeChip(
-                          spec: nodes[i],
-                          finalExitLabel: copy.finalExitBadge,
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isThreeNodes = nodes.length == 3;
+                    final minFullWidth = isThreeNodes ? 440.0 : 560.0;
+                    final canFillRow = constraints.maxWidth >= minFullWidth;
+
+                    Color connectorColor(int nextIndex) {
+                      final next = nodes[nextIndex];
+                      if (next.highlighted) return next.color;
+                      if (next.keyId == 'internet') return green;
+                      return scheme.onSurfaceVariant;
+                    }
+
+                    if (canFillRow) {
+                      return IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var i = 0; i < nodes.length; i++) ...[
+                              Expanded(
+                                flex: nodes[i].highlighted
+                                    ? (isThreeNodes ? 14 : 12)
+                                    : (isThreeNodes ? 10 : 9),
+                                child: _TopologyNodeChip(
+                                  spec: nodes[i],
+                                  finalExitLabel: copy.finalExitBadge,
+                                  fillWidth: true,
+                                ),
+                              ),
+                              if (i < nodes.length - 1)
+                                _PipelineConnector(
+                                  color: connectorColor(i + 1),
+                                  compact: !isThreeNodes,
+                                ),
+                            ],
+                          ],
                         ),
-                        if (i < nodes.length - 1)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            child: Icon(
-                              Icons.arrow_forward_rounded,
-                              size: 16,
-                              color: nodes[i + 1].highlighted
-                                  ? nodes[i + 1].color
-                                  : scheme.onSurfaceVariant.withValues(alpha: 0.65),
-                            ),
+                      );
+                    }
+
+                    return SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                        child: IntrinsicHeight(
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (var i = 0; i < nodes.length; i++) ...[
+                                _TopologyNodeChip(
+                                  spec: nodes[i],
+                                  finalExitLabel: copy.finalExitBadge,
+                                  fillWidth: false,
+                                ),
+                                if (i < nodes.length - 1)
+                                  _PipelineConnector(
+                                    color: connectorColor(i + 1),
+                                    compact: true,
+                                  ),
+                              ],
+                            ],
                           ),
-                      ],
-                    ],
-                  ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
@@ -155,7 +199,7 @@ class ChainTopologyHeroCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             decoration: BoxDecoration(
-              color: scheme.surfaceContainer.withValues(alpha: 0.7),
+              color: scheme.surfaceContainerHigh.withValues(alpha: 0.65),
               borderRadius: const BorderRadius.vertical(bottom: Radius.circular(15)),
               border: Border(
                 top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
@@ -213,53 +257,111 @@ class _TopologyNodeSpec {
   final bool isFinalExit;
 }
 
+class _PipelineConnector extends StatelessWidget {
+  const _PipelineConnector({
+    required this.color,
+    this.compact = false,
+  });
+
+  final Color color;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final lineColor = color.withValues(alpha: 0.42);
+    final arrowColor = color.withValues(alpha: 0.85);
+    return SizedBox(
+      width: compact ? 24 : 36,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: compact ? 2 : 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Container(
+                height: 1.5,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(1),
+                  gradient: LinearGradient(
+                    begin: AlignmentDirectional.centerStart,
+                    end: AlignmentDirectional.centerEnd,
+                    colors: [
+                      lineColor.withValues(alpha: 0.25),
+                      lineColor,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Icon(
+              isRtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+              size: compact ? 15 : 17,
+              color: arrowColor,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _TopologyNodeChip extends StatelessWidget {
   const _TopologyNodeChip({
     required this.spec,
     required this.finalExitLabel,
+    required this.fillWidth,
   });
 
   final _TopologyNodeSpec spec;
   final String finalExitLabel;
+  final bool fillWidth;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final green = AppSemanticColors.of(context).success;
+    final hasAccentTint = spec.highlighted || spec.keyId == 'internet';
 
     final bg = spec.highlighted
         ? spec.color.withValues(alpha: 0.12)
-        : scheme.surfaceContainerHighest.withValues(alpha: 0.65);
+        : scheme.surfaceContainerHighest.withValues(alpha: 0.55);
     final border = spec.highlighted
-        ? spec.color.withValues(alpha: 0.45)
+        ? spec.color.withValues(alpha: 0.48)
         : scheme.outlineVariant.withValues(alpha: 0.65);
+    final iconBg = hasAccentTint
+        ? spec.color.withValues(alpha: spec.highlighted ? 0.18 : 0.12)
+        : scheme.surfaceContainerLow;
+    final iconFg = hasAccentTint ? spec.color : scheme.onSurfaceVariant;
 
     return Container(
       key: ValueKey('topology_node_${spec.keyId}'),
-      constraints: const BoxConstraints(minHeight: 52, maxWidth: 210),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      constraints: fillWidth
+          ? const BoxConstraints(minHeight: 68)
+          : const BoxConstraints(minHeight: 64, minWidth: 118, maxWidth: 184),
+      padding: EdgeInsets.symmetric(horizontal: fillWidth ? 14 : 11, vertical: 10),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: border),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: fillWidth ? MainAxisSize.max : MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            width: 30,
-            height: 30,
+            width: 32,
+            height: 32,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: spec.highlighted ? spec.color.withValues(alpha: 0.18) : scheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(8),
+              color: iconBg,
+              borderRadius: BorderRadius.circular(9),
             ),
             child: spec.modeIcon != null
                 ? ChainModeIcon(mode: spec.modeIcon!, size: 17)
-                : Icon(spec.icon, size: 16, color: spec.highlighted ? spec.color : scheme.onSurfaceVariant),
+                : Icon(spec.icon, size: 17, color: iconFg),
           ),
-          const Gap(9),
+          const Gap(10),
           Flexible(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -281,7 +383,7 @@ class _TopologyNodeChip extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: spec.highlighted ? FontWeight.w700 : FontWeight.w500,
+                    fontWeight: spec.highlighted ? FontWeight.w700 : FontWeight.w600,
                     color: scheme.onSurface,
                   ),
                 ),

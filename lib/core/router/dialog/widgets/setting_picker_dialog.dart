@@ -51,6 +51,7 @@ class SettingPickerDialog<T> extends HookConsumerWidget with PresLogger {
                   final picture =
                       getSecondary?.call(e) ?? (showFlag ? ChoicePreferenceWidget.flagByTitle(optionTitle) : null);
                   return RadioListTile<T>(
+                    contentPadding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
                     title: picture == null
                         ? Text(optionTitle)
                         : Row(

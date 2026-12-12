@@ -466,10 +466,11 @@ class ProfileActionsMenu extends HookConsumerWidget {
 /// swap every few seconds: the current chip slides fully up and out, then
 /// the next slides down from the top into place.
 class ProfileLinkButtons extends HookConsumerWidget {
-  const ProfileLinkButtons({super.key, this.webPageUrl, this.supportUrl});
+  const ProfileLinkButtons({super.key, this.webPageUrl, this.supportUrl, this.standalone = false});
 
   final String? webPageUrl;
   final String? supportUrl;
+  final bool standalone;
 
   /// Top-line label:
   /// - Telegram (`t.me` / `telegram.me`): the path after the host, which covers
@@ -520,22 +521,33 @@ class ProfileLinkButtons extends HookConsumerWidget {
   }
 
   static const _chipRadius = BorderRadius.vertical(bottom: ProfileTileConst.radius);
+  static const _standaloneRadius = AppRadius.input;
 
-  static Widget _chip(ThemeData theme, VoidCallback onTap, String url, String title) => Container(
+  static Widget _chip(
+    ThemeData theme,
+    VoidCallback onTap,
+    String url,
+    String title, {
+    bool standalone = false,
+  }) {
+    final radius = standalone ? _standaloneRadius : _chipRadius;
+    return Container(
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
       color: theme.colorScheme.surfaceContainer,
-      borderRadius: _chipRadius,
-      border: Border(
-        left: BorderSide(color: theme.colorScheme.outline),
-        right: BorderSide(color: theme.colorScheme.outline),
-        bottom: BorderSide(color: theme.colorScheme.outline),
-      ),
+      borderRadius: radius,
+      border: standalone
+          ? Border.all(color: theme.colorScheme.outline)
+          : Border(
+              left: BorderSide(color: theme.colorScheme.outline),
+              right: BorderSide(color: theme.colorScheme.outline),
+              bottom: BorderSide(color: theme.colorScheme.outline),
+            ),
     ),
     child: Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: _chipRadius,
+        borderRadius: radius,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 8),
@@ -579,6 +591,7 @@ class ProfileLinkButtons extends HookConsumerWidget {
       ),
     ),
   );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -593,10 +606,10 @@ class ProfileLinkButtons extends HookConsumerWidget {
       final (url, title) = items.single;
       return SizedBox(
         width: double.infinity,
-        child: _chip(Theme.of(context), () => _confirmAndOpen(ref, t, url), url, title),
+        child: _chip(Theme.of(context), () => _confirmAndOpen(ref, t, url), url, title, standalone: standalone),
       );
     }
-    return _LinkChipCarousel(items: items);
+    return _LinkChipCarousel(items: items, standalone: standalone);
   }
 }
 
@@ -604,9 +617,10 @@ class ProfileLinkButtons extends HookConsumerWidget {
 /// upward over [slideDuration], swaps content while hidden, then slides the
 /// next item down from the top into place.
 class _LinkChipCarousel extends HookConsumerWidget {
-  const _LinkChipCarousel({required this.items});
+  const _LinkChipCarousel({required this.items, this.standalone = false});
 
   final List<(String url, String title)> items;
+  final bool standalone;
 
   static const _holdDuration = Duration(seconds: 10);
   static const _slideDuration = Duration(milliseconds: 250);
@@ -668,6 +682,7 @@ class _LinkChipCarousel extends HookConsumerWidget {
             },
             url,
             title,
+            standalone: standalone,
           ),
         ),
       ),

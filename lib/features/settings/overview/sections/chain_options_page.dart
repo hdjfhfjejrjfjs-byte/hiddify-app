@@ -33,9 +33,10 @@ class ChainOptionsPage extends HookConsumerWidget {
     final isUnblocker = chainStatus.isUnblocker();
     final activeChainType = isExtra ? ChainType.extraSecurity : ChainType.unblocker;
     final activeEngine = isExtra ? extraMode : unblockerMode;
+    final brightness = Theme.of(context).brightness;
     final (accentMain, _) = chainStatus == ChainStatus.off
         ? (Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.primary)
-        : activeChainType.colors(activeEngine);
+        : activeChainType.colors(activeEngine, brightness: brightness);
 
     final animDuration = Duration(milliseconds: reduceAnimations ? 80 : 240);
     final isCompactMobile = MediaQuery.sizeOf(context).width < 600;
@@ -194,8 +195,9 @@ class _ChainModeSelectorGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final copy = t.pages.settings.chain.overview;
-    final (unblockerColor, _) = ChainType.unblocker.colors(unblockerMode);
-    final (extraColor, _) = ChainType.extraSecurity.colors(extraMode);
+    final brightness = Theme.of(context).brightness;
+    final (unblockerColor, _) = ChainType.unblocker.colors(unblockerMode, brightness: brightness);
+    final (extraColor, _) = ChainType.extraSecurity.colors(extraMode, brightness: brightness);
 
     List<Widget> buildCards({required bool compactRow}) => [
       _ModeCardItem(
@@ -303,8 +305,8 @@ class _ModeCardItem extends StatelessWidget {
       button: true,
       child: Material(
         color: selected
-            ? Color.alphaBlend(accentColor.withValues(alpha: 0.12), scheme.surfaceContainerLow)
-            : scheme.surfaceContainerLow,
+            ? Color.alphaBlend(accentColor.withValues(alpha: 0.14), scheme.surfaceContainer)
+            : scheme.surfaceContainer,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
           side: BorderSide(
@@ -419,7 +421,32 @@ class _ModeCardItem extends StatelessWidget {
                               color: selected ? accentColor : scheme.onSurfaceVariant,
                             ),
                           ),
-                          const Spacer(),
+                          const Gap(8),
+                          Expanded(
+                            child: badge != null
+                                ? Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                      decoration: BoxDecoration(
+                                        color: (selected ? accentColor : scheme.onSurfaceVariant).withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        badge!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.labelSmall?.copyWith(
+                                          fontSize: 10.5,
+                                          color: selected ? accentColor : scheme.onSurfaceVariant,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                          const Gap(6),
                           Icon(
                             selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
                             size: 19,
@@ -427,17 +454,7 @@ class _ModeCardItem extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const Gap(10),
-                      if (badge != null) ...[
-                        Text(
-                          badge!,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: selected ? accentColor : scheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const Gap(2),
-                      ],
+                      const Gap(12),
                       Text(
                         title,
                         style: theme.textTheme.titleSmall?.copyWith(
@@ -494,8 +511,8 @@ class _HopEngineSelectorRow extends StatelessWidget {
         button: true,
         child: Material(
           color: isSel
-              ? Color.alphaBlend(accentColor.withValues(alpha: 0.12), scheme.surfaceContainerLow)
-              : scheme.surfaceContainerLow,
+              ? Color.alphaBlend(accentColor.withValues(alpha: 0.14), scheme.surfaceContainer)
+              : scheme.surfaceContainer,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
             side: BorderSide(
@@ -703,7 +720,7 @@ class _HopParametersCard extends ConsumerWidget {
     if (children.isEmpty) return const SizedBox.shrink();
 
     return Material(
-      color: scheme.surfaceContainerLow,
+      color: scheme.surfaceContainer,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.7)),

@@ -47,6 +47,7 @@ class SettingCheckboxDialog extends ConsumerWidget {
             children: values
                 .map(
                   (e) => CheckboxListTile.adaptive(
+                    contentPadding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
                     title: Text(textWithTranslation(e)),
                     value: current.contains(e),
                     onChanged: (_) => ref.read(checkboxNotififier.notifier).update(e),

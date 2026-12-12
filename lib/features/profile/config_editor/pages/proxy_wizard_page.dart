@@ -339,23 +339,29 @@ class ProxyWizardPage extends HookConsumerWidget {
             color: theme.colorScheme.surfaceContainer,
             child: SafeArea(
               top: false,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                child: Row(
-                  children: [
-                    if (index.value > 0)
-                      TextButton.icon(
-                        onPressed: () => index.value--,
-                        icon: const Icon(Icons.arrow_back_rounded),
-                        label: Text(w.back),
-                      ),
-                    const Spacer(),
-                    FilledButton.icon(
-                      onPressed: next,
-                      icon: Icon(step == _Step.review ? Icons.check_rounded : Icons.arrow_forward_rounded),
-                      label: Text(step == _Step.review ? w.createDraft : w.next),
+              child: Align(
+                heightFactor: 1,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                    child: Row(
+                      children: [
+                        if (index.value > 0)
+                          TextButton.icon(
+                            onPressed: () => index.value--,
+                            icon: const Icon(Icons.arrow_back_rounded),
+                            label: Text(w.back),
+                          ),
+                        const Spacer(),
+                        FilledButton.icon(
+                          onPressed: next,
+                          icon: Icon(step == _Step.review ? Icons.check_rounded : Icons.arrow_forward_rounded),
+                          label: Text(step == _Step.review ? w.createDraft : w.next),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),

@@ -694,14 +694,15 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('live_conn_row_pure-ip-1')));
       await tester.pump();
 
-      // Displays detected company + ASN (`Tencent (AS45090)`) and the 1-click `Block company` button!
+      // Displays detected company + ASN (`Tencent (AS45090)`), primary Block IP inline, and Block company in More menu
       expect(find.textContaining('Tencent (AS45090)'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('live_conn_block_more_pure-ip-1')));
+      await tester.pumpAndSettle();
       final blockCompanyBtn = find.byKey(const ValueKey('live_conn_block_company_pure-ip-1'));
       expect(blockCompanyBtn, findsOneWidget);
 
       await tester.tap(blockCompanyBtn);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
 
       expect(container.read(blocklistNotifierProvider).enabledCompanyCount, 1);
       expect(container.read(blocklistNotifierProvider).matchEnabledCompany(org: 'Tencent'), isNotNull);
@@ -958,18 +959,19 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         expect(container.read(blocklistNotifierProvider).matchEnabledDomain('api.v2.tracker.org'), isNull);
 
-        // --- C. Blocked by Multiple Rules (`IP` + `Domain`) -> shows 1-tap `Unblock all (2)` ---
+        // --- C. Blocked by Multiple Rules (`IP` + `Domain`) -> primary Unblock Domain inline + `Unblock all (2)` in More ---
         await notifier.addEntry(rawInput: '198.51.100.55', forcedKind: BlocklistEntryKind.ip);
         await notifier.addEntry(rawInput: 'api.v2.tracker.org', forcedKind: BlocklistEntryKind.domain);
         await tester.pump();
 
+        await tester.tap(find.byKey(const ValueKey('live_conn_block_more_conn-web-1')));
+        await tester.pumpAndSettle();
         final unblockAllBtn = find.byKey(const ValueKey('live_conn_unblock_all_conn-web-1'));
         expect(unblockAllBtn, findsOneWidget);
         expect(find.text('Unblock all (2)'), findsOneWidget);
 
         await tester.tap(unblockAllBtn);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pumpAndSettle();
         expect(container.read(blocklistNotifierProvider).entries, isEmpty);
 
         // --- D. Pure-IP `blk-*` record blocked by Company (`Tencent`) without GeoIP resolved yet ---
@@ -994,6 +996,27 @@ void main() {
         await tester.pump(const Duration(seconds: 5));
       },
     );
+
+    test('blocklist_codec rejects < /4 supernets and IPv6 FakeIP fc00::/7 supernet', () {
+      expect(parseBlocklistInput('0.0.0.0/1').isValid, isFalse);
+      expect(parseBlocklistInput('128.0.0.0/2').isValid, isFalse);
+      expect(parseBlocklistInput('::/3').isValid, isFalse);
+      expect(parseBlocklistInput('fc00::/7').isValid, isFalse);
+      expect(parseBlocklistInput('fc00::1/128').isValid, isFalse);
+      expect(parseBlocklistInput('198.51.100.0/24').isValid, isTrue);
+    });
+
+    test('collectProtectedTargets extracts domain-based DoH/DoT DNS hosts into proxyDomains', () async {
+      SharedPreferences.setMockInitialValues({
+        'remote-dns-address': 'https://dns.example.org/dns-query',
+        'direct-dns-address': 'tls://dot.example.net:853',
+      });
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      await container.read(sharedPreferencesProvider.future);
+      final targets = await container.read(blocklistNotifierProvider.notifier).collectProtectedTargets();
+      expect(targets.proxyDomains, containsAll(<String>['dns.example.org', 'dot.example.net']));
+    });
   });
 }
 

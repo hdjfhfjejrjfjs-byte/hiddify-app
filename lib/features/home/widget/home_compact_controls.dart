@@ -121,8 +121,8 @@ class HomeTopBarConnectedAction extends ConsumerWidget {
     final hopPending = status is Connected && (health?.hopPending ?? false);
     final chainName = health?.chain?.present(t) ?? '';
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final compactDisconnect = screenWidth < 440;
-    final showDelay = validDelay && screenWidth >= 480 && !degraded && !hopPending && status is! HotReloading;
+    final compactDisconnect = screenWidth < 500;
+    final showDelay = validDelay && screenWidth >= 560 && !degraded && !hopPending && status is! HotReloading;
 
     final statusColor = degraded
         ? semantic.warning
@@ -138,15 +138,14 @@ class HomeTopBarConnectedAction extends ConsumerWidget {
       _ => t.connection.connected,
     };
 
-    return Container(
+    return Material(
       key: const ValueKey('home_topbar_connected_capsule'),
-      height: AppHudConst.pillHeight,
-      decoration: ShapeDecoration(
-        color: Color.alphaBlend(statusColor.withValues(alpha: 0.14), scheme.surfaceContainerLow),
-        shape: StadiumBorder(side: BorderSide(color: statusColor.withValues(alpha: 0.48))),
-      ),
+      color: Color.alphaBlend(statusColor.withValues(alpha: 0.14), scheme.surfaceContainerLow),
+      shape: StadiumBorder(side: BorderSide(color: statusColor.withValues(alpha: 0.48))),
       clipBehavior: Clip.antiAlias,
-      child: Row(
+      child: SizedBox(
+        height: AppHudConst.pillHeight,
+        child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Tooltip(
@@ -183,7 +182,7 @@ class HomeTopBarConnectedAction extends ConsumerWidget {
                           ),
                         const Gap(6),
                         ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: compactDisconnect ? 96 : 168),
+                          constraints: BoxConstraints(maxWidth: compactDisconnect ? 78 : 156),
                           child: Text(
                             statusText,
                             maxLines: 1,
@@ -269,13 +268,16 @@ class HomeTopBarConnectedAction extends ConsumerWidget {
           ),
         ],
       ),
+      ),
     );
   }
 }
 
 /// Top-right Quick Settings slider icon button with distinct semantic status dot when special mode/chain is active.
 class HomeQuickSettingsIconButton extends ConsumerWidget {
-  const HomeQuickSettingsIconButton({super.key});
+  const HomeQuickSettingsIconButton({super.key, this.compact = false});
+
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -320,6 +322,7 @@ class HomeQuickSettingsIconButton extends ConsumerWidget {
       key: const ValueKey('home_quick_settings_button'),
       label: tooltipText,
       child: IconButton(
+        visualDensity: compact ? VisualDensity.compact : null,
         tooltip: tooltipText,
         onPressed: () => ref.read(bottomSheetsNotifierProvider.notifier).showQuickSettings(),
         icon: Stack(

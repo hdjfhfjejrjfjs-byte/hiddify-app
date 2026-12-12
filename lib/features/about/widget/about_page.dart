@@ -100,7 +100,11 @@ class AboutPage extends HookConsumerWidget {
           const Gap(8),
         ],
       ),
-      body: CustomScrollView(
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
@@ -184,6 +188,8 @@ class AboutPage extends HookConsumerWidget {
             ]),
           ),
         ],
+      ),
+        ),
       ),
     );
   }

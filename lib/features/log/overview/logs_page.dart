@@ -26,7 +26,7 @@ const _bottomSlack = 24.0;
 ///
 /// Window width, not the bar's own — that is how the rest of the app states a
 /// breakpoint, and the bar is narrower than the window by the nav rail.
-const _oneRowMinWindowWidth = 820.0;
+const _oneRowMinPaneWidth = 680.0;
 
 class LogsPage extends ConsumerStatefulWidget {
   const LogsPage({super.key});
@@ -107,25 +107,43 @@ class _LogsPageState extends ConsumerState<LogsPage> with PresLogger {
         actions: [
           const _BufferChip(),
           const SizedBox(width: 4),
-          IconButton(
-            onPressed: state.paused ? notifier.resume : notifier.pause,
-            icon: Icon(state.paused ? Icons.play_arrow_rounded : Icons.pause_rounded),
-            tooltip: state.paused ? t.common.resume : t.common.pause,
-            iconSize: 20,
+          Builder(
+            builder: (context) {
+              final compactBar = MediaQuery.sizeOf(context).width < 480;
+              final density = compactBar ? VisualDensity.compact : null;
+              final constraints = compactBar ? const BoxConstraints(minWidth: 34, minHeight: 34) : null;
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    visualDensity: density,
+                    constraints: constraints,
+                    onPressed: state.paused ? notifier.resume : notifier.pause,
+                    icon: Icon(state.paused ? Icons.play_arrow_rounded : Icons.pause_rounded),
+                    tooltip: state.paused ? t.common.resume : t.common.pause,
+                    iconSize: 20,
+                  ),
+                  IconButton(
+                    visualDensity: density,
+                    constraints: constraints,
+                    onPressed: notifier.clear,
+                    icon: const Icon(Icons.delete_sweep_rounded),
+                    tooltip: t.common.clear,
+                    iconSize: 20,
+                  ),
+                  IconButton(
+                    visualDensity: density,
+                    constraints: constraints,
+                    onPressed: () => ref.read(bottomSheetsNotifierProvider.notifier).showLogsShare(),
+                    icon: Icon(AdaptiveIcon(context).share),
+                    tooltip: t.common.share,
+                    iconSize: 20,
+                  ),
+                ],
+              );
+            },
           ),
-          IconButton(
-            onPressed: notifier.clear,
-            icon: const Icon(Icons.delete_sweep_rounded),
-            tooltip: t.common.clear,
-            iconSize: 20,
-          ),
-          IconButton(
-            onPressed: () => ref.read(bottomSheetsNotifierProvider.notifier).showLogsShare(),
-            icon: Icon(AdaptiveIcon(context).share),
-            tooltip: t.common.share,
-            iconSize: 20,
-          ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
         ],
       ),
       // The controls sit under the list, next to the newest line rather than
@@ -294,7 +312,7 @@ class LogFilterBar extends ConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final theme = Theme.of(context);
 
-    final chips = [
+    final chips = <Widget>[
       _DropdownChip<LogCategory>(
         label: t.pages.logs.category,
         value: category,
@@ -303,7 +321,6 @@ class LogFilterBar extends ConsumerWidget {
         allLabel: t.common.all,
         onSelected: onCategory,
       ),
-      const SizedBox(width: 6),
       _DropdownChip<Level>(
         label: t.pages.logs.level,
         value: minLevel,
@@ -313,43 +330,55 @@ class LogFilterBar extends ConsumerWidget {
         // already selects everything.
         onSelected: (value) => onLevel(value!),
       ),
-      if (showCoreLevel) ...[const SizedBox(width: 6), const _CoreLevelChip()],
+      if (showCoreLevel) const _CoreLevelChip(),
     ];
-
-    // A window narrower than the breakpoint reaches this size a frame before
-    // the nav rail collapses, so the bar can be asked to draw while the page is
-    // still short of room. The narrow form survives that: its chips wrap rather
-    // than overflow.
-    final oneRow = MediaQuery.sizeOf(context).width >= _oneRowMinWindowWidth;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-      child: search == null
-          ? Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 6, children: chips)
-          : oneRow
-          ? Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (search == null) {
+            return Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 6,
+              children: chips,
+            );
+          }
+
+          final oneRow = constraints.maxWidth >= _oneRowMinPaneWidth;
+          if (oneRow) {
+            return Row(
               children: [
                 Expanded(child: _search(theme, t)),
                 const SizedBox(width: 8),
                 if (action case final action?) ...[action, const SizedBox(width: 8)],
-                ...chips,
+                for (var i = 0; i < chips.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 6),
+                  chips[i],
+                ],
               ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _search(theme, t),
-                const SizedBox(height: 8),
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  runSpacing: 6,
-                  children: [
-                    if (action case final action?) ...[action, const SizedBox(width: 6)],
-                    ...chips,
-                  ],
-                ),
-              ],
-            ),
+            );
+          }
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _search(theme, t),
+              const SizedBox(height: 8),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  if (action case final action?) action,
+                  ...chips,
+                ],
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 

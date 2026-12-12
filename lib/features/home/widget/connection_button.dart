@@ -735,14 +735,19 @@ class _ChainBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final status = card.hopStatus!;
-    final (main, accent) = _type.colors(card.hopMode);
+    final (main, accent) = _type.colors(card.hopMode, brightness: theme.brightness);
     // a gradient in the chain's own colors; red when it fails, grey while it waits
     final (from, to) = switch (status) {
-      StepStatus.failed => (const Color(0xFFFF6B6B), theme.colorScheme.error),
+      StepStatus.failed => (
+        Color.lerp(theme.colorScheme.error, theme.colorScheme.errorContainer, 0.35) ?? theme.colorScheme.error,
+        theme.colorScheme.error,
+      ),
       StepStatus.waiting => (theme.colorScheme.outline, theme.colorScheme.outlineVariant),
       _ => (main, accent),
     };
-    const face = Color(0xFFF7F7F9);
+    final face = theme.brightness == Brightness.dark
+        ? theme.colorScheme.onSurface.withValues(alpha: 0.94)
+        : theme.colorScheme.surfaceContainerLowest;
     Widget glyph = SizedBox.square(
       dimension: size,
       child: Stack(

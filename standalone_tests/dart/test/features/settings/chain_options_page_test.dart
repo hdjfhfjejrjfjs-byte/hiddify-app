@@ -85,11 +85,25 @@ void main() {
     expect(find.byKey(const ValueKey('topology_node_extra_hop')), findsNothing);
     expect(find.byKey(const ValueKey('chain_engine_card_warp')), findsNothing);
 
-    final appX0 = tester.getCenter(find.byKey(const ValueKey('topology_node_app'))).dx;
-    final mainX0 = tester.getCenter(find.byKey(const ValueKey('topology_node_main_proxy'))).dx;
-    final webX0 = tester.getCenter(find.byKey(const ValueKey('topology_node_internet'))).dx;
-    expect(appX0, lessThan(mainX0));
-    expect(mainX0, lessThan(webX0));
+    final cardRect = tester.getRect(find.byKey(const ValueKey('chain_topology_hero_card')));
+    final appRect0 = tester.getRect(find.byKey(const ValueKey('topology_node_app')));
+    final mainRect0 = tester.getRect(find.byKey(const ValueKey('topology_node_main_proxy')));
+    final webRect0 = tester.getRect(find.byKey(const ValueKey('topology_node_internet')));
+    expect(appRect0.center.dx, lessThan(mainRect0.center.dx));
+    expect(mainRect0.center.dx, lessThan(webRect0.center.dx));
+    // All nodes share uniform height, endpoints are symmetric, and middle proxy sits dead-center across full width.
+    expect(appRect0.height, closeTo(mainRect0.height, 0.5));
+    expect(webRect0.height, closeTo(mainRect0.height, 0.5));
+    expect(appRect0.width, closeTo(webRect0.width, 0.5));
+    expect(mainRect0.center.dx, closeTo(cardRect.center.dx, 1.0));
+    expect(appRect0.left - cardRect.left, closeTo(cardRect.right - webRect0.right, 1.0));
+
+    // All 3 mode cards align their titles on the exact same vertical baseline
+    final offTitleY = tester.getTopLeft(find.text(zhTranslations.pages.settings.chain.overview.directTitle)).dy;
+    final unbTitleY = tester.getTopLeft(find.text(zhTranslations.pages.settings.chain.overview.unblockerTitle)).dy;
+    final extTitleY = tester.getTopLeft(find.text(zhTranslations.pages.settings.chain.overview.extraTitle)).dy;
+    expect(offTitleY, closeTo(unbTitleY, 0.5));
+    expect(offTitleY, closeTo(extTitleY, 0.5));
 
     // 2. Tap Unblocker: App -> Unblocker (Hop 1) -> Main Proxy (Hop 2) -> Target Web!
     await tester.tap(find.byKey(const ValueKey('chain_mode_card_unblocker')));

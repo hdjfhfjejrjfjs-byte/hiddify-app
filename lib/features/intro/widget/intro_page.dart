@@ -238,12 +238,17 @@ class IntroPage extends HookConsumerWidget with PresLogger {
       // floating button covered the footer text, which the body can only scroll clear of by hand.
       // The body is now the space above the button.
       bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            heightFactor: 1,
-            child: FloatingActionButton.extended(
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                heightFactor: 1,
+                child: FloatingActionButton.extended(
               icon: isStarting.value
                   ? SizedBox(
                       width: 20,
@@ -274,6 +279,8 @@ class IntroPage extends HookConsumerWidget with PresLogger {
                         if (context.mounted) isStarting.value = false;
                       }
                     },
+            ),
+              ),
             ),
           ),
         ),

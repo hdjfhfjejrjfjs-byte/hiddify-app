@@ -150,9 +150,10 @@ class QuickSettingsModal extends HookConsumerWidget {
                   child: SafeArea(
                     top: false,
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                           child: SegmentedButton(
                             showSelectedIcon: false,
                             segments: ServiceMode.choices
@@ -163,9 +164,11 @@ class QuickSettingsModal extends HookConsumerWidget {
                                     tooltip: killSwitch && e != ServiceMode.tun && e != ServiceMode.router
                                         ? t.pages.killSwitch.modeLocked
                                         : null,
-                                    label: Padding(
-                                      padding: const EdgeInsets.symmetric(vertical: 8),
-                                      child: Text(e.presentShort(t), textAlign: TextAlign.center),
+                                    label: Text(
+                                      e.presentShort(t),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
                                     ),
                                   ),
                                 )
@@ -177,15 +180,6 @@ class QuickSettingsModal extends HookConsumerWidget {
                         ),
                         const Divider(),
                         const LanSharingPreferenceWidget(showLeading: false),
-                        const Divider(),
-                        SwitchListTile.adaptive(
-                          key: const ValueKey('quick_settings_live_map_switch'),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                          title: Text(t.pages.home.map.live.showLiveArcs),
-                          subtitle: Text(t.pages.home.map.live.showLiveArcsHint),
-                          value: ref.watch(Preferences.liveMapShowConnections),
-                          onChanged: (value) => ref.read(Preferences.liveMapShowConnections.notifier).update(value),
-                        ),
                         const Divider(),
                         const FirewallQuickSection(),
                         const Divider(),

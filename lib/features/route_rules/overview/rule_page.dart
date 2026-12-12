@@ -121,8 +121,13 @@ class RulePage extends HookConsumerWidget {
               ),
             ),
           Expanded(
-            child: SingleChildScrollView(
-              child: Column(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 860),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  child: Column(
                 children: [
                   _Guarded(
                     locked: readOnly,
@@ -373,6 +378,8 @@ class RulePage extends HookConsumerWidget {
                   ),
                 ],
               ),
+            ),
+          ),
             ),
           ),
         ],

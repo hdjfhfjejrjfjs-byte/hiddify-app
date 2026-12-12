@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hiddify/core/localization/locale_preferences.dart';
 import 'package:hiddify/core/localization/translations.dart';
-import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/widget/empty_state_view.dart';
 import 'package:hiddify/features/profile/add/widgets/free_btn.dart';
@@ -24,51 +23,50 @@ class FreeBtns extends ConsumerWidget {
     final isFa = locale.name == AppLocale.fa.name;
     return freeProfilesFilteredByRegion.when(
       data: (data) => data.isNotEmpty
-          ? ScrollConfiguration(
-              behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-              child: GridView.builder(
-                controller: scrollController,
-                padding: const EdgeInsets.all(16).copyWith(bottom: 0),
-                itemCount: data.length,
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount:
-                      MediaQuery.of(context).size.width <= BottomSheetConst.maxWidth || data.length < 2
-                      ? 1
-                      : 2,
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  mainAxisExtent: 82,
+          ? LayoutBuilder(
+              builder: (context, constraints) => ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+                child: GridView.builder(
+                  controller: scrollController,
+                  padding: const EdgeInsets.all(16).copyWith(bottom: 0),
+                  itemCount: data.length,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: constraints.maxWidth <= 480 || data.length < 2 ? 1 : 2,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    mainAxisExtent: 82,
+                  ),
+                  itemBuilder: (context, index) {
+                    final profile = data[index];
+                    return FreeBtn(
+                      freeProfile: profile,
+                      onTap: () async {
+                        final title = isFa ? profile.title.fa : profile.title.en;
+                        final consent = isFa ? profile.consent.fa : profile.consent.en;
+                        final result = await ref
+                            .read(dialogNotifierProvider.notifier)
+                            .showFreeProfileConsent(title: title, consent: consent);
+                        if (result == true) {
+                          await ref
+                              .read(addProfileNotifierProvider.notifier)
+                              .addManual(
+                                url: profile.sublink,
+                                userOverride: UserOverride(
+                                  name: title,
+                                  updateInterval: 12,
+                                  extraSecurity: switch (profile.neededFeatures) {
+                                    final f? when f.contains('psiphon_over_proxies') => 'psiphon',
+                                    final f? when f.contains('warp_over_proxies') => 'warp',
+                                    _ => null,
+                                  },
+                                  enableFragment: profile.neededFeatures?.contains('fragment'),
+                                ),
+                              );
+                        }
+                      },
+                    );
+                  },
                 ),
-                itemBuilder: (context, index) {
-                  final profile = data[index];
-                  return FreeBtn(
-                    freeProfile: profile,
-                    onTap: () async {
-                      final title = isFa ? profile.title.fa : profile.title.en;
-                      final consent = isFa ? profile.consent.fa : profile.consent.en;
-                      final result = await ref
-                          .read(dialogNotifierProvider.notifier)
-                          .showFreeProfileConsent(title: title, consent: consent);
-                      if (result == true) {
-                        await ref
-                            .read(addProfileNotifierProvider.notifier)
-                            .addManual(
-                              url: profile.sublink,
-                              userOverride: UserOverride(
-                                name: title,
-                                updateInterval: 12,
-                                extraSecurity: switch (profile.neededFeatures) {
-                                  final f? when f.contains('psiphon_over_proxies') => 'psiphon',
-                                  final f? when f.contains('warp_over_proxies') => 'warp',
-                                  _ => null,
-                                },
-                                enableFragment: profile.neededFeatures?.contains('fragment'),
-                              ),
-                            );
-                      }
-                    },
-                  );
-                },
               ),
             )
           : EmptyStateView(

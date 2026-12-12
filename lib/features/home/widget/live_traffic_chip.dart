@@ -61,144 +61,147 @@ class MapLiveTrafficChip extends ConsumerWidget {
 
     final dividerColor = scheme.outlineVariant.withValues(alpha: 0.65);
 
-    final trafficControlsRow = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // Left segment: Live dot + count -> opens Live Connections Inspector
-        InkWell(
-          key: const ValueKey('map_live_traffic_inspector_btn'),
-          onTap: onOpenInspector,
-          child: SizedBox(
-            height: AppHudConst.pillHeight,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(11, 0, 8, 0),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: dotColor,
-                      shape: BoxShape.circle,
-                      boxShadow: (showLiveConnections && refreshEnabled && !hasError)
-                          ? [BoxShadow(color: dotColor.withValues(alpha: 0.55), blurRadius: 5)]
-                          : null,
+    Widget buildControlsRow({required bool stretch}) {
+      final inspectorBtn = InkWell(
+        key: const ValueKey('map_live_traffic_inspector_btn'),
+        onTap: onOpenInspector,
+        child: SizedBox(
+          height: AppHudConst.pillHeight,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(11, 0, 8, 0),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: dotColor,
+                    shape: BoxShape.circle,
+                    boxShadow: (showLiveConnections && refreshEnabled && !hasError)
+                        ? [BoxShadow(color: dotColor.withValues(alpha: 0.55), blurRadius: 5)]
+                        : null,
+                  ),
+                ),
+                const Gap(6),
+                if (!compact || stretch) ...[
+                  Text(
+                    !showLiveConnections
+                        ? liveStrings.title
+                        : (refreshEnabled ? liveStrings.liveBadge : liveStrings.pausedBadge),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
                     ),
                   ),
-                  const Gap(6),
-                  if (!compact) ...[
+                  if (showLiveConnections) ...[
+                    const Gap(4),
                     Text(
-                      !showLiveConnections
-                          ? liveStrings.title
-                          : (refreshEnabled ? liveStrings.liveBadge : liveStrings.pausedBadge),
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: scheme.onSurface,
-                      ),
+                      '·',
+                      style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
                     ),
-                    if (showLiveConnections) ...[
-                      const Gap(4),
-                      Text(
-                        '·',
-                        style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                      const Gap(4),
-                    ],
+                    const Gap(4),
                   ],
-                  if (showLiveConnections)
-                    Text(
-                      countText,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
                 ],
-              ),
+                if (showLiveConnections)
+                  Text(
+                    countText,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
+      );
 
-        // Optional middle button: 1-tap manual refresh when dynamic refresh is OFF or errored
-        if (showManualRefreshBtn && onManualRefresh != null) ...[
+      return Row(
+        mainAxisSize: stretch ? MainAxisSize.max : MainAxisSize.min,
+        children: [
+          if (stretch) Expanded(child: inspectorBtn) else inspectorBtn,
+
+          // Optional middle button: 1-tap manual refresh when dynamic refresh is OFF or errored
+          if (showManualRefreshBtn && onManualRefresh != null) ...[
+            Container(
+              width: 1,
+              height: 16,
+              color: dividerColor,
+            ),
+            Tooltip(
+              message: liveStrings.refreshNow,
+              child: InkWell(
+                key: const ValueKey('map_live_manual_refresh_btn'),
+                onTap: snapshot.isRefreshing ? null : onManualRefresh,
+                child: SizedBox(
+                  width: 30,
+                  height: AppHudConst.pillHeight,
+                  child: Center(
+                    child: snapshot.isRefreshing
+                        ? SizedBox(
+                            width: 13,
+                            height: 13,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 1.8,
+                              color: scheme.primary,
+                            ),
+                          )
+                        : Icon(
+                            Icons.refresh_rounded,
+                            size: 16,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+
           Container(
             width: 1,
             height: 16,
             color: dividerColor,
           ),
+
+          // Right segment: interval / Off badge -> opens Dynamic Refresh Controls
           Tooltip(
-            message: liveStrings.refreshNow,
+            message: liveStrings.dynamicRefresh,
             child: InkWell(
-              key: const ValueKey('map_live_manual_refresh_btn'),
-              onTap: snapshot.isRefreshing ? null : onManualRefresh,
+              key: const ValueKey('map_live_refresh_controls_btn'),
+              onTap: onOpenRefreshControls,
               child: SizedBox(
-                width: 30,
                 height: AppHudConst.pillHeight,
-                child: Center(
-                  child: snapshot.isRefreshing
-                      ? SizedBox(
-                          width: 13,
-                          height: 13,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 1.8,
-                            color: scheme.primary,
-                          ),
-                        )
-                      : Icon(
-                          Icons.refresh_rounded,
-                          size: 16,
-                          color: scheme.onSurfaceVariant,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 9, 0),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        intervalText,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: (showLiveConnections && refreshEnabled)
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
+                      ),
+                      const Gap(2),
+                      Icon(
+                        Icons.expand_more_rounded,
+                        size: 15,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
         ],
-
-        Container(
-          width: 1,
-          height: 16,
-          color: dividerColor,
-        ),
-
-        // Right segment: interval / Off badge -> opens Dynamic Refresh Controls
-        Tooltip(
-          message: liveStrings.dynamicRefresh,
-          child: InkWell(
-            key: const ValueKey('map_live_refresh_controls_btn'),
-            onTap: onOpenRefreshControls,
-            child: SizedBox(
-              height: AppHudConst.pillHeight,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 9, 0),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      intervalText,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: (showLiveConnections && refreshEnabled)
-                            ? scheme.primary
-                            : scheme.onSurfaceVariant,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    const Gap(2),
-                    Icon(
-                      Icons.expand_more_rounded,
-                      size: 15,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
+      );
+    }
 
     final borderColor = hasError ? semantic.warning.withValues(alpha: 0.55) : null;
 
@@ -215,7 +218,7 @@ class MapLiveTrafficChip extends ConsumerWidget {
             children: [
               SizedBox(
                 height: AppHudConst.pillHeight,
-                child: trafficControlsRow,
+                child: buildControlsRow(stretch: true),
               ),
               Container(
                 height: 1,
@@ -245,7 +248,7 @@ class MapLiveTrafficChip extends ConsumerWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            trafficControlsRow,
+            buildControlsRow(stretch: false),
             if (showSpeed) ...[
               Container(
                 width: 1,

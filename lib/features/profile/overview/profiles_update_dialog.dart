@@ -61,7 +61,9 @@ class ProfilesUpdateDialog extends HookConsumerWidget {
       contentPadding: const EdgeInsets.fromLTRB(24, 28, 24, 8),
       content: ConstrainedBox(
         constraints: AlertDialogConst.boxConstraints,
-        child: AnimatedSize(
+        child: SizedBox(
+          width: 400,
+          child: AnimatedSize(
           duration: _motion,
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
@@ -98,6 +100,7 @@ class ProfilesUpdateDialog extends HookConsumerWidget {
               ),
             ],
           ),
+        ),
         ),
       ),
       actions: [
@@ -225,39 +228,44 @@ class _Steps extends ConsumerWidget {
     final items = run.items ?? const [];
     final theme = Theme.of(context);
     final successColor = AppSemanticColors.of(context).success;
-    return ListView.builder(
-      shrinkWrap: true,
-      itemCount: items.length,
-      itemBuilder: (context, index) {
-        final item = items[index];
-        final (status, color) = switch (item.step) {
-          ProfileUpdateStep.waiting => (t.pages.profiles.updateAll.waiting, theme.colorScheme.outline),
-          ProfileUpdateStep.updating => (t.pages.profiles.updateAll.updating, theme.colorScheme.primary),
-          ProfileUpdateStep.updated => (t.pages.profiles.updateAll.updated, successColor),
-          ProfileUpdateStep.failed => (t.presentShortError(item.error!), theme.colorScheme.error),
-        };
-        return AnimatedOpacity(
-          duration: _motion,
-          opacity: item.step == ProfileUpdateStep.waiting ? .55 : 1,
-          child: ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            leading: SizedBox.square(
-              dimension: 24,
-              child: Center(
-                child: _StepIcon(step: item.step, color: color),
-              ),
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final item in items)
+            Builder(
+              builder: (context) {
+                final (status, color) = switch (item.step) {
+                  ProfileUpdateStep.waiting => (t.pages.profiles.updateAll.waiting, theme.colorScheme.outline),
+                  ProfileUpdateStep.updating => (t.pages.profiles.updateAll.updating, theme.colorScheme.primary),
+                  ProfileUpdateStep.updated => (t.pages.profiles.updateAll.updated, successColor),
+                  ProfileUpdateStep.failed => (t.presentShortError(item.error!), theme.colorScheme.error),
+                };
+                return AnimatedOpacity(
+                  duration: _motion,
+                  opacity: item.step == ProfileUpdateStep.waiting ? .55 : 1,
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: SizedBox.square(
+                      dimension: 24,
+                      child: Center(
+                        child: _StepIcon(step: item.step, color: color),
+                      ),
+                    ),
+                    title: Text(item.profile.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(
+                      status,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: color),
+                    ),
+                  ),
+                );
+              },
             ),
-            title: Text(item.profile.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(
-              status,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: color),
-            ),
-          ),
-        );
-      },
+        ],
+      ),
     );
   }
 }

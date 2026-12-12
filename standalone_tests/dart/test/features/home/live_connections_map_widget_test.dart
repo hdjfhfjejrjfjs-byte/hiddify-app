@@ -211,6 +211,19 @@ void main() {
       await tester.pump();
       expect(container.read(Preferences.liveMapRefreshEnabled), isFalse);
 
+      // Picking an interval while dynamic refresh is OFF auto-enables dynamic refresh (matching LiveConnectionsSheet)
+      await tester.tap(find.byKey(const ValueKey('live_map_interval_3s')));
+      await tester.pump();
+      expect(container.read(Preferences.liveMapRefreshIntervalSeconds), 3);
+      expect(container.read(Preferences.liveMapRefreshEnabled), isTrue);
+
+      // Restore 5s + turn dynamic refresh OFF again to verify frozen polling pause
+      await tester.tap(find.byKey(const ValueKey('live_map_interval_5s')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('live_map_refresh_switch')));
+      await tester.pump();
+      expect(container.read(Preferences.liveMapRefreshEnabled), isFalse);
+
       // Close sheet
       Navigator.of(tester.element(find.byKey(const ValueKey('live_map_refresh_switch')))).pop();
       await tester.pump();
@@ -408,13 +421,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byKey(const ValueKey('live_conn_detail_conn-1')), findsOneWidget);
 
-    // Tap Copy -> inline Copied confirmation
+    // Open More ▾ -> Tap Copy -> shows Copied confirmation banner
+    await tester.tap(find.byKey(const ValueKey('live_conn_block_more_conn-1')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('live_conn_copy_conn-1')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
     expect(find.text('Copied'), findsOneWidget);
-    // Advance past 1.5s copy reset timer so no pending timer remains
-    await tester.pump(const Duration(seconds: 2));
+    // Advance past 4.5s banner auto-dismiss timer & 1.5s copy reset timer so no pending timer remains
+    await tester.pump(const Duration(seconds: 5));
 
     // Failure case on Close surfaces inline error banner without hiding failure
     closerResult = false;
@@ -942,25 +956,27 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      // 1. Failure surfaces inline error banner without closing sockets.
+      // 1. Failure surfaces inline error banner without closing sockets (Block IP is in More ▾ for domain rows).
       failNextBlock = true;
       await tester.tap(find.text('target.example.de'));
       await tester.pump();
-      await tester.ensureVisible(find.byKey(const ValueKey('live_conn_block_ip_conn-a1')));
+      await tester.ensureVisible(find.byKey(const ValueKey('live_conn_block_more_conn-a1')));
       await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('live_conn_block_more_conn-a1')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('live_conn_block_ip_conn-a1')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('live_sheet_action_banner')), findsOneWidget);
       expect(find.text("Couldn't update IP blocklist"), findsOneWidget);
       expect(closedIds, isEmpty);
 
       // 2. Blocking 198.52.10.5 adds 198.52.10.5/32, closes BOTH active sockets for that IP, and offers Undo.
-      await tester.ensureVisible(find.byKey(const ValueKey('live_conn_block_ip_conn-a1')));
+      await tester.ensureVisible(find.byKey(const ValueKey('live_conn_block_more_conn-a1')));
       await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('live_conn_block_more_conn-a1')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('live_conn_block_ip_conn-a1')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
 
       expect(quickBlocked, contains('198.52.10.5/32'));
       expect(closedIds, containsAll(<String>['conn-a1', 'conn-a2']));
@@ -986,14 +1002,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('live_connections_search_clear_btn')));
       await tester.pump();
 
-      // 4. FakeIP connection shows disabled Block IP button (never allows blocking 198.18.x.x),
-      //    AND an enabled Block Domain button that blocks + undoes cleanly.
+      // 4. FakeIP connection with domain surfaces enabled Block Domain inline and never exposes blocking 198.18.x.x.
       await tester.tap(find.text('fakeip.example.com'));
       await tester.pump();
-      final fakeBtn = tester.widget<OutlinedButton>(
-        find.byKey(const ValueKey('live_conn_block_ip_conn-fake')),
-      );
-      expect(fakeBtn.onPressed, isNull);
+      expect(find.byKey(const ValueKey('live_conn_block_ip_conn-fake')), findsNothing);
       final fakeDomainBtnFinder = find.byKey(const ValueKey('live_conn_block_domain_conn-fake'));
       await tester.ensureVisible(fakeDomainBtnFinder);
       await tester.pump();
@@ -1006,15 +1018,17 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 4600));
 
-      // 5. Connection already blocked by another custom rule shows disabled "Blocked" button.
+      // 5. Connection already blocked by another custom rule shows disabled "Blocked" item in More ▾.
       await tester.tap(find.text('already-custom.example.org'));
       await tester.pump();
-      await tester.ensureVisible(find.byKey(const ValueKey('live_conn_block_ip_conn-other-blocked')));
+      await tester.ensureVisible(find.byKey(const ValueKey('live_conn_block_more_conn-other-blocked')));
       await tester.pump();
-      final otherBtn = tester.widget<OutlinedButton>(
+      await tester.tap(find.byKey(const ValueKey('live_conn_block_more_conn-other-blocked')));
+      await tester.pumpAndSettle();
+      final otherMenuItem = tester.widget<PopupMenuItem<String>>(
         find.byKey(const ValueKey('live_conn_block_ip_conn-other-blocked')),
       );
-      expect(otherBtn.onPressed, isNull);
+      expect(otherMenuItem.enabled, isFalse);
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('live_conn_block_ip_conn-other-blocked')),

@@ -192,6 +192,25 @@ extension _LiveConnectionsSheetLists on _LiveConnectionsSheetState {
         final isDomainBlockedByOther =
             blockDomain != null && matchedDomainOrSuffix == null && blocklistState.isDomainBlockedByOtherRule(blockDomain);
         final isAnyBlocked = activeMatches.isNotEmpty || isBlockedByOther || isDomainBlockedByOther;
+        final ActiveBlockMatch? primaryMatch = matchedDomainOrSuffix ?? matchedIpOrSubnet ?? matchedCompanyOrAsn;
+        final String primarySlot;
+        if (primaryMatch != null) {
+          if (identical(primaryMatch, matchedDomainOrSuffix)) {
+            primarySlot = 'domain';
+          } else if (identical(primaryMatch, matchedIpOrSubnet)) {
+            primarySlot = 'ip';
+          } else {
+            primarySlot = 'company';
+          }
+        } else if (blockDomain != null) {
+          primarySlot = 'domain';
+        } else if (blockCidr != null || ipCheck.rejection == QuickBlockIpStatus.fakeIp) {
+          primarySlot = 'ip';
+        } else if (hasCompany) {
+          primarySlot = 'company';
+        } else {
+          primarySlot = 'none';
+        }
         final blockedMethodBadge = activeMatches.isNotEmpty
             ? switch (activeMatches.first.kind) {
                 BlocklistEntryKind.ip => liveStrings.blockedByIpBadge,
@@ -422,7 +441,7 @@ extension _LiveConnectionsSheetLists on _LiveConnectionsSheetState {
 
                       const Gap(8),
 
-                      // 6. Compact inline actions: Copy target + Quick Block/Unblock IP + Close connection
+                      // 6. Compact inline actions: Primary Block/Unblock + More ▾ + Close connection
                       Align(
                         alignment: AlignmentDirectional.centerEnd,
                         child: Wrap(
@@ -431,45 +450,7 @@ extension _LiveConnectionsSheetLists on _LiveConnectionsSheetState {
                           spacing: 8,
                           runSpacing: 6,
                           children: [
-                            TextButton.icon(
-                              key: ValueKey('live_conn_copy_${conn.id}'),
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                foregroundColor: isCopied ? semantic.success : null,
-                              ),
-                              onPressed: () => _copyTarget(conn),
-                              icon: Icon(
-                                isCopied ? Icons.check_rounded : Icons.copy_rounded,
-                                size: 15,
-                              ),
-                              label: Text(isCopied ? liveStrings.copied : liveStrings.copy),
-                            ),
-                            if (activeMatches.length >= 2)
-                              OutlinedButton.icon(
-                                key: ValueKey('live_conn_unblock_all_${conn.id}'),
-                                style: OutlinedButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                  foregroundColor: semantic.success,
-                                  side: BorderSide(color: semantic.success.withValues(alpha: 0.55)),
-                                ),
-                                onPressed: isUnblockingAll
-                                    ? null
-                                    : () => unawaited(_unblockAllActiveMatches(activeMatches, connId: conn.id, t: t)),
-                                icon: isUnblockingAll
-                                    ? SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 1.8,
-                                          color: semantic.success,
-                                        ),
-                                      )
-                                    : const Icon(Icons.done_all_rounded, size: 15),
-                                label: Text(liveStrings.unblockAllMatched(count: activeMatches.length)),
-                              ),
-                            if (blockDomain != null || matchedDomainOrSuffix != null)
+                            if (primarySlot == 'domain')
                               OutlinedButton.icon(
                                 key: ValueKey('live_conn_block_domain_${conn.id}'),
                                 style: OutlinedButton.styleFrom(
@@ -518,8 +499,8 @@ extension _LiveConnectionsSheetLists on _LiveConnectionsSheetState {
                                               ? liveStrings.domainBlockedBadge
                                               : liveStrings.blockDomain),
                                 ),
-                              ),
-                            if (blockCidr != null || matchedIpOrSubnet != null)
+                              )
+                            else if (primarySlot == 'ip' && (blockCidr != null || matchedIpOrSubnet != null))
                               OutlinedButton.icon(
                                 key: ValueKey('live_conn_block_ip_${conn.id}'),
                                 style: OutlinedButton.styleFrom(
@@ -565,7 +546,7 @@ extension _LiveConnectionsSheetLists on _LiveConnectionsSheetState {
                                           : (isBlockedByOther ? liveStrings.ipBlockedBadge : liveStrings.blockIp),
                                 ),
                               )
-                            else if (ipCheck.rejection == QuickBlockIpStatus.fakeIp)
+                            else if (primarySlot == 'ip' && ipCheck.rejection == QuickBlockIpStatus.fakeIp)
                               Tooltip(
                                 message: liveStrings.blockIpFakeHint,
                                 child: OutlinedButton.icon(
@@ -578,8 +559,8 @@ extension _LiveConnectionsSheetLists on _LiveConnectionsSheetState {
                                   icon: const Icon(Icons.block_rounded, size: 15),
                                   label: Text(liveStrings.blockIp),
                                 ),
-                              ),
-                            if (hasCompany || matchedCompanyOrAsn != null)
+                              )
+                            else if (primarySlot == 'company')
                               OutlinedButton.icon(
                                 key: ValueKey('live_conn_block_company_${conn.id}'),
                                 style: OutlinedButton.styleFrom(
@@ -623,188 +604,292 @@ extension _LiveConnectionsSheetLists on _LiveConnectionsSheetState {
                                           : liveStrings.blockCompany,
                                 ),
                               ),
-                            if (rootSuffix != null ||
-                                matchedSuffix != null ||
-                                subnetCidr != null ||
-                                matchedSubnet != null ||
-                                hasCompany ||
-                                matchedCompanyOrAsn != null)
-                              PopupMenuButton<String>(
-                                key: ValueKey('live_conn_block_more_${conn.id}'),
-                                tooltip: liveStrings.blockMoreMenu,
-                                onSelected: (choice) {
-                                  if (choice == 'unblock_suffix' && matchedSuffix != null) {
-                                    unawaited(_unblockActiveMatch(matchedSuffix, connId: conn.id, t: t));
-                                  } else if (choice == 'suffix' && rootSuffix != null) {
-                                    unawaited(_blockConnectionRootSuffix(conn, rootSuffix, t));
-                                  } else if (choice == 'unblock_subnet' && matchedSubnet != null) {
-                                    unawaited(_unblockActiveMatch(matchedSubnet, connId: conn.id, t: t));
-                                  } else if (choice == 'subnet' && subnetCidr != null) {
-                                    unawaited(_blockConnectionSubnet(conn, subnetCidr, t));
-                                  } else if (choice == 'unblock_company' && matchedCompanyOrAsn != null) {
-                                    unawaited(_unblockActiveMatch(matchedCompanyOrAsn, connId: conn.id, t: t));
-                                  } else if (choice == 'company' && hasCompany) {
-                                    unawaited(_blockConnectionCompany(conn, t));
-                                  } else if (choice == 'unblock_all' && activeMatches.length >= 2) {
-                                    unawaited(_unblockAllActiveMatches(activeMatches, connId: conn.id, t: t));
-                                  } else if (choice == 'manage') {
-                                    _openRoutingRulesSettings();
-                                  }
-                                },
-                                itemBuilder: (_) => [
-                                  if (matchedSuffix != null)
-                                    PopupMenuItem(
-                                      value: 'unblock_suffix',
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(Icons.remove_circle_outline_rounded, size: 16, color: semantic.success),
-                                          const Gap(8),
-                                          Flexible(
-                                            child: Text(
-                                              liveStrings.unblockRootSuffix(domain: matchedSuffix.displayTarget),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    )
-                                  else if (rootSuffix != null)
-                                    PopupMenuItem(
-                                      value: 'suffix',
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(Icons.public_off_rounded, size: 16, color: semantic.danger),
-                                          const Gap(8),
-                                          Flexible(
-                                            child: Text(
-                                              liveStrings.blockRootSuffix(domain: rootSuffix),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  if (matchedSubnet != null)
-                                    PopupMenuItem(
-                                      value: 'unblock_subnet',
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(Icons.remove_circle_outline_rounded, size: 16, color: semantic.success),
-                                          const Gap(8),
-                                          Flexible(
-                                            child: Text(
-                                              liveStrings.unblockSubnet(cidr: matchedSubnet.value),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    )
-                                  else if (subnetCidr != null)
-                                    PopupMenuItem(
-                                      value: 'subnet',
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(Icons.hub_outlined, size: 16, color: semantic.warning),
-                                          const Gap(8),
-                                          Flexible(
-                                            child: Text(
-                                              liveStrings.blockSubnet(cidr: subnetCidr),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  if (matchedCompanyOrAsn != null)
-                                    PopupMenuItem(
-                                      value: 'unblock_company',
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(Icons.remove_circle_outline_rounded, size: 16, color: semantic.success),
-                                          const Gap(8),
-                                          Flexible(
-                                            child: Text(
-                                              matchedOrg != null
-                                                  ? liveStrings.unblockCompanyMenu(company: matchedOrg.value)
-                                                  : liveStrings.unblockAsn(asn: matchedAsn!.value),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    )
-                                  else if (hasCompany)
-                                    PopupMenuItem(
-                                      value: 'company',
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(Icons.apartment_rounded, size: 16, color: semantic.warning),
-                                          const Gap(8),
-                                          Flexible(
-                                            child: Text(
-                                              liveStrings.blockCompanyMenu(company: conn.companyLabel),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  if (activeMatches.length >= 2)
-                                    PopupMenuItem(
-                                      value: 'unblock_all',
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(Icons.done_all_rounded, size: 16, color: semantic.success),
-                                          const Gap(8),
-                                          Flexible(
-                                            child: Text(
-                                              liveStrings.unblockAllMatched(count: activeMatches.length),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  const PopupMenuDivider(),
-                                  PopupMenuItem(
-                                    value: 'manage',
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.gpp_bad_outlined, size: 16, color: scheme.primary),
-                                        const Gap(8),
-                                        Text(liveStrings.manageBlocklist),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(20),
-                                    border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.7)),
-                                  ),
+                            PopupMenuButton<String>(
+                              key: ValueKey('live_conn_block_more_${conn.id}'),
+                              tooltip: liveStrings.blockMoreMenu,
+                              onSelected: (choice) {
+                                if (choice == 'copy') {
+                                  _copyTarget(conn, t);
+                                } else if (choice == 'unblock_all' && activeMatches.length >= 2) {
+                                  unawaited(_unblockAllActiveMatches(activeMatches, connId: conn.id, t: t));
+                                } else if (choice == 'unblock_domain' && matchedDomain != null) {
+                                  unawaited(_unblockActiveMatch(matchedDomain, connId: conn.id, t: t));
+                                } else if (choice == 'block_domain' && blockDomain != null) {
+                                  unawaited(_blockConnectionDomain(conn, t));
+                                } else if (choice == 'unblock_suffix' && matchedSuffix != null) {
+                                  unawaited(_unblockActiveMatch(matchedSuffix, connId: conn.id, t: t));
+                                } else if (choice == 'suffix' && rootSuffix != null) {
+                                  unawaited(_blockConnectionRootSuffix(conn, rootSuffix, t));
+                                } else if (choice == 'unblock_ip' && matchedIp != null) {
+                                  unawaited(_unblockActiveMatch(matchedIp, connId: conn.id, t: t));
+                                } else if (choice == 'block_ip' && blockCidr != null) {
+                                  unawaited(_blockConnectionIp(conn, t));
+                                } else if (choice == 'unblock_subnet' && matchedSubnet != null) {
+                                  unawaited(_unblockActiveMatch(matchedSubnet, connId: conn.id, t: t));
+                                } else if (choice == 'subnet' && subnetCidr != null) {
+                                  unawaited(_blockConnectionSubnet(conn, subnetCidr, t));
+                                } else if (choice == 'unblock_company' && matchedCompanyOrAsn != null) {
+                                  unawaited(_unblockActiveMatch(matchedCompanyOrAsn, connId: conn.id, t: t));
+                                } else if (choice == 'company' && hasCompany) {
+                                  unawaited(_blockConnectionCompany(conn, t));
+                                }
+                              },
+                              itemBuilder: (_) => [
+                                PopupMenuItem(
+                                  key: ValueKey('live_conn_copy_${conn.id}'),
+                                  value: 'copy',
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Text(
-                                        liveStrings.blockMoreMenu,
-                                        style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurface),
+                                      Icon(
+                                        isCopied ? Icons.check_rounded : Icons.copy_rounded,
+                                        size: 16,
+                                        color: isCopied ? semantic.success : scheme.onSurfaceVariant,
                                       ),
-                                      const Gap(2),
-                                      Icon(Icons.arrow_drop_down_rounded, size: 16, color: scheme.onSurfaceVariant),
+                                      const Gap(8),
+                                      Text(isCopied ? liveStrings.copied : liveStrings.copy),
                                     ],
                                   ),
                                 ),
+                                if (activeMatches.length >= 2)
+                                  PopupMenuItem(
+                                    key: ValueKey('live_conn_unblock_all_${conn.id}'),
+                                    value: 'unblock_all',
+                                    enabled: !isUnblockingAll,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.done_all_rounded, size: 16, color: semantic.success),
+                                        const Gap(8),
+                                        Flexible(
+                                          child: Text(
+                                            liveStrings.unblockAllMatched(count: activeMatches.length),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                if (primarySlot != 'domain' && matchedDomain != null)
+                                  PopupMenuItem(
+                                    key: ValueKey('live_conn_block_domain_${conn.id}'),
+                                    value: 'unblock_domain',
+                                    enabled: !isBlockingDomain,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.remove_circle_outline_rounded, size: 16, color: semantic.success),
+                                        const Gap(8),
+                                        Flexible(
+                                          child: Text(
+                                            blockDomain != null
+                                                ? liveStrings.unblockDomain
+                                                : liveStrings.unblockDomainTarget(domain: matchedDomain.value),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else if (primarySlot != 'domain' && matchedSuffix == null && blockDomain != null)
+                                  PopupMenuItem(
+                                    key: ValueKey('live_conn_block_domain_${conn.id}'),
+                                    value: 'block_domain',
+                                    enabled: !isBlockingDomain && !isDomainBlockedByOther,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.language_rounded,
+                                          size: 16,
+                                          color: isDomainBlockedByOther ? scheme.onSurfaceVariant : semantic.danger,
+                                        ),
+                                        const Gap(8),
+                                        Flexible(
+                                          child: Text(
+                                            isDomainBlockedByOther
+                                                ? liveStrings.domainBlockedBadge
+                                                : liveStrings.blockDomain,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                if (matchedSuffix != null && !identical(primaryMatch, matchedSuffix))
+                                  PopupMenuItem(
+                                    value: 'unblock_suffix',
+                                    enabled: !isBlockingDomain,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.remove_circle_outline_rounded, size: 16, color: semantic.success),
+                                        const Gap(8),
+                                        Flexible(
+                                          child: Text(
+                                            liveStrings.unblockRootSuffix(domain: matchedSuffix.displayTarget),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else if (matchedSuffix == null && rootSuffix != null)
+                                  PopupMenuItem(
+                                    value: 'suffix',
+                                    enabled: !isBlockingDomain,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.public_off_rounded, size: 16, color: semantic.danger),
+                                        const Gap(8),
+                                        Flexible(
+                                          child: Text(
+                                            liveStrings.blockRootSuffix(domain: rootSuffix),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                if (primarySlot != 'ip' && matchedIp != null)
+                                  PopupMenuItem(
+                                    key: ValueKey('live_conn_block_ip_${conn.id}'),
+                                    value: 'unblock_ip',
+                                    enabled: !isBlocking,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.remove_circle_outline_rounded, size: 16, color: semantic.success),
+                                        const Gap(8),
+                                        Flexible(
+                                          child: Text(
+                                            liveStrings.unblockIp,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else if (primarySlot != 'ip' && matchedSubnet == null && blockCidr != null)
+                                  PopupMenuItem(
+                                    key: ValueKey('live_conn_block_ip_${conn.id}'),
+                                    value: 'block_ip',
+                                    enabled: !isBlocking && !isBlockedByOther,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.block_rounded,
+                                          size: 16,
+                                          color: isBlockedByOther ? scheme.onSurfaceVariant : semantic.danger,
+                                        ),
+                                        const Gap(8),
+                                        Flexible(
+                                          child: Text(
+                                            isBlockedByOther ? liveStrings.ipBlockedBadge : liveStrings.blockIp,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                if (matchedSubnet != null && !identical(primaryMatch, matchedSubnet))
+                                  PopupMenuItem(
+                                    value: 'unblock_subnet',
+                                    enabled: !isBlocking,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.remove_circle_outline_rounded, size: 16, color: semantic.success),
+                                        const Gap(8),
+                                        Flexible(
+                                          child: Text(
+                                            liveStrings.unblockSubnet(cidr: matchedSubnet.value),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else if (matchedSubnet == null && subnetCidr != null)
+                                  PopupMenuItem(
+                                    value: 'subnet',
+                                    enabled: !isBlocking,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.hub_outlined, size: 16, color: semantic.warning),
+                                        const Gap(8),
+                                        Flexible(
+                                          child: Text(
+                                            liveStrings.blockSubnet(cidr: subnetCidr),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                if (matchedCompanyOrAsn != null && !identical(primaryMatch, matchedCompanyOrAsn))
+                                  PopupMenuItem(
+                                    key: ValueKey('live_conn_block_company_${conn.id}'),
+                                    value: 'unblock_company',
+                                    enabled: !isBlockingCompany,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.remove_circle_outline_rounded, size: 16, color: semantic.success),
+                                        const Gap(8),
+                                        Flexible(
+                                          child: Text(
+                                            matchedOrg != null
+                                                ? liveStrings.unblockCompanyMenu(company: matchedOrg.value)
+                                                : liveStrings.unblockAsn(asn: matchedAsn!.value),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else if (matchedCompanyOrAsn == null && primarySlot != 'company' && hasCompany)
+                                  PopupMenuItem(
+                                    key: ValueKey('live_conn_block_company_${conn.id}'),
+                                    value: 'company',
+                                    enabled: !isBlockingCompany,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.apartment_rounded, size: 16, color: semantic.warning),
+                                        const Gap(8),
+                                        Flexible(
+                                          child: Text(
+                                            liveStrings.blockCompanyMenu(company: conn.companyLabel),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.7)),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      liveStrings.blockMoreMenu,
+                                      style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurface),
+                                    ),
+                                    const Gap(2),
+                                    Icon(Icons.arrow_drop_down_rounded, size: 16, color: scheme.onSurfaceVariant),
+                                  ],
+                                ),
                               ),
+                            ),
                             if (!isHistoricalBlocked)
                               FilledButton.tonalIcon(
                                 key: ValueKey('live_conn_close_${conn.id}'),

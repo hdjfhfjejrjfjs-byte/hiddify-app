@@ -28,6 +28,7 @@ class SortProfilesDialog extends HookConsumerWidget {
 
                 return ListTile(
                   dense: true,
+                  contentPadding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
                   title: Text(e.present(t)),
                   subtitle: selected
                       ? Text(

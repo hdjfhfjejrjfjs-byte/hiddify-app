@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -59,8 +61,9 @@ void main() {
       final page = tester.getRect(find.byType(SingleChildScrollView));
       expect(button.overlaps(page), isFalse, reason: 'button $button lies over the page $page');
       expect(button.bottom, lessThanOrEqualTo(size.height));
-      // it stays at the end, where it was
-      expect(button.right, closeTo(size.width - 16, 1));
+      // stays aligned to the trailing edge of the centered maxWidth: 620 form column
+      final expectedColumnRight = (size.width + math.min(size.width, 620.0)) / 2;
+      expect(button.right, closeTo(expectedColumnRight - 16, 1));
     });
   }
 }

@@ -624,6 +624,7 @@ class _PinnedOptions extends ConsumerWidget {
       children: [
         // the goal and the test interval are on their own page (#2522)
         ListTile(
+          leading: const Icon(Icons.auto_awesome_rounded),
           title: Text(t.pages.settings.autoSelect.title),
           subtitle: Text(ref.watch(ConfigOptions.defaultProxy).present(t)),
           trailing: const Icon(Icons.chevron_right_rounded),

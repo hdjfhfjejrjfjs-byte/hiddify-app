@@ -285,7 +285,7 @@ class _ItemForm extends StatelessWidget {
                 leading: const Icon(Icons.alt_route_rounded),
                 title: Text(s.connectionOptions),
                 subtitle: Text(s.connectionOptionsHint, maxLines: 2, overflow: TextOverflow.ellipsis),
-                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
+                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 children: [
                   ObjectFields(
                     scope: scope,

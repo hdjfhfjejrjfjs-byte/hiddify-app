@@ -92,6 +92,7 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
                         child: Form(
                           key: formKey,
                           child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Padding(
                                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -136,7 +137,11 @@ class ProfileDetailsPage extends HookConsumerWidget with PresLogger {
                                 Padding(
                                   key: const ValueKey('profile_details_provider_links'),
                                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                                  child: ProfileLinkButtons(webPageUrl: webPageUrl, supportUrl: supportUrl),
+                                  child: ProfileLinkButtons(
+                                    webPageUrl: webPageUrl,
+                                    supportUrl: supportUrl,
+                                    standalone: true,
+                                  ),
                                 ),
                               if (lock?.content == ProfileProtection.fields)
                                 ListTile(

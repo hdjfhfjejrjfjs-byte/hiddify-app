@@ -140,8 +140,8 @@ class HomeGeoIpMap extends HookConsumerWidget {
     final hopOutbound = card?.hop;
 
     final chainColor = switch (chainStatus) {
-      ChainStatus.extraSecurity => ChainType.extraSecurity.colors(extraSecMode).$1,
-      ChainStatus.unblocker => ChainType.unblocker.colors(unblockerMode).$1,
+      ChainStatus.extraSecurity => ChainType.extraSecurity.colors(extraSecMode, brightness: theme.brightness).$1,
+      ChainStatus.unblocker => ChainType.unblocker.colors(unblockerMode, brightness: theme.brightness).$1,
       ChainStatus.off => null,
     };
     final chainLabel = switch (chainStatus) {
@@ -708,6 +708,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
                                                     dangerColor: semantic.danger,
                                                     hoveredHubId: hoveredHubId.value,
                                                     selectedHubId: selectedHubId.value,
+                                                    palette: mapPalette,
                                                   ),
                                                 ),
                                               )
@@ -724,6 +725,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
                                                   dangerColor: semantic.danger,
                                                   hoveredHubId: hoveredHubId.value,
                                                   selectedHubId: selectedHubId.value,
+                                                  palette: mapPalette,
                                                 ),
                                               ),
                                       ),
@@ -741,6 +743,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
                                                   routeHops: effectiveRouteHops,
                                                   routePhase: pulseCtrl.value,
                                                   routeAlpha: effectiveRouteAlpha,
+                                                  palette: mapPalette,
                                                 ),
                                               ),
                                             )
@@ -750,6 +753,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
                                                 routeHops: effectiveRouteHops,
                                                 routePhase: 0.0,
                                                 routeAlpha: effectiveRouteAlpha,
+                                                palette: mapPalette,
                                               ),
                                             ),
                                     ),
@@ -929,37 +933,49 @@ class HomeGeoIpMap extends HookConsumerWidget {
                             },
                           ),
 
-                      // 5. Origin & Multi-Hop Relay Markers (anchored directly above each hop's dot)
+                      // 5. Origin & Multi-Hop Relay Markers (anchored directly above each hop's dot, flipping below near top bar)
                       for (final (hop, displayPt, pinOpacity) in resolvedPinScreens)
-                        Positioned(
-                          left: displayPt.dx.clamp(92.0, math.max(92.0, viewW - 92.0)),
-                          top: displayPt.dy.clamp(56.0, math.max(56.0, viewH - 20.0)),
-                          child: FractionalTranslation(
-                            translation: const Offset(-0.5, -1.0),
-                            child: Opacity(
-                              opacity: pinOpacity,
-                              child: MapRouteHopPin(
-                                hop: hop,
-                                roleLabel: hop.role == MapHopRole.origin
-                                    ? mapStrings.origin
-                                    : mapStrings.hop(n: hop.stepIndex),
-                                estimatedLabel: mapStrings.estimated,
-                                compact: camZoom.value < 1.85 || viewW < 520,
-                                onTap: () {
-                                  if (hop.role == MapHopRole.origin) {
-                                    animateCameraTo(hop.worldPos, math.max(camZoom.value, 2.4), durationMs: 420, detach: true);
-                                    unawaited(ref.read(originGeoNotifierProvider.notifier).refresh(force: true));
-                                  } else if (hop.outbound != null) {
-                                    unawaited(
-                                      ref.read(dialogNotifierProvider.notifier).showProxyInfo(outboundInfo: hop.outbound!),
-                                    );
-                                  } else {
-                                    animateCameraTo(hop.worldPos, math.max(camZoom.value, 2.6), durationMs: 420, detach: true);
-                                  }
-                                },
+                        Builder(
+                          builder: (context) {
+                            final isPinCompact = camZoom.value < 1.85 || viewW < 520;
+                            final halfPinW = isPinCompact ? 98.0 : 124.0;
+                            final minX = math.min(halfPinW, viewW * 0.5);
+                            final maxX = math.max(minX, viewW - halfPinW);
+                            final flipBelow = displayPt.dy < 106.0;
+                            final minY = flipBelow ? 58.0 : 106.0;
+                            final maxY = math.max(minY, viewH - (flipBelow ? 64.0 : 20.0));
+                            final targetY = (flipBelow ? displayPt.dy + 12.0 : displayPt.dy).clamp(minY, maxY);
+                            return Positioned(
+                              left: displayPt.dx.clamp(minX, maxX),
+                              top: targetY,
+                              child: FractionalTranslation(
+                                translation: Offset(-0.5, flipBelow ? 0.0 : -1.0),
+                                child: Opacity(
+                                  opacity: pinOpacity,
+                                  child: MapRouteHopPin(
+                                    hop: hop,
+                                    roleLabel: hop.role == MapHopRole.origin
+                                        ? mapStrings.origin
+                                        : mapStrings.hop(n: hop.stepIndex),
+                                    estimatedLabel: mapStrings.estimated,
+                                    compact: isPinCompact,
+                                    onTap: () {
+                                      if (hop.role == MapHopRole.origin) {
+                                        animateCameraTo(hop.worldPos, math.max(camZoom.value, 2.4), durationMs: 420, detach: true);
+                                        unawaited(ref.read(originGeoNotifierProvider.notifier).refresh(force: true));
+                                      } else if (hop.outbound != null) {
+                                        unawaited(
+                                          ref.read(dialogNotifierProvider.notifier).showProxyInfo(outboundInfo: hop.outbound!),
+                                        );
+                                      } else {
+                                        animateCameraTo(hop.worldPos, math.max(camZoom.value, 2.6), durationMs: 420, detach: true);
+                                      }
+                                    },
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
+                            );
+                          },
                         ),
 
                       // 6. Active Exit Sonar Beacon (at exact geographic pin) & Viewport-Clamped Glass HUD Card
@@ -1200,7 +1216,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      constraints: const BoxConstraints(maxWidth: 460),
+      constraints: BottomSheetConst.boxConstraints,
       builder: (sheetCtx) {
         final theme = Theme.of(sheetCtx);
         final scheme = theme.colorScheme;
@@ -1214,7 +1230,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 16, 10),
+                  padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 16, 10),
                   child: Row(
                     children: [
                       IPCountryFlag(countryCode: cluster.countryCode, size: 28),

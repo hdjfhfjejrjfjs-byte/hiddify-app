@@ -9,7 +9,6 @@ import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/features/auto_start/notifier/auto_start_notifier.dart';
 import 'package:hiddify/features/common/general_pref_tiles.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
-import 'package:hiddify/features/home/model/live_connection_models.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/settings/widget/preference_tile.dart';
@@ -45,64 +44,6 @@ class GeneralPage extends HookConsumerWidget {
             secondary: const Icon(Icons.flag_rounded),
             onChanged: ref.read(Preferences.autoCheckIp.notifier).update,
           ),
-          SwitchListTile.adaptive(
-            key: const ValueKey('settings_live_map_show_switch'),
-            title: Text(t.pages.home.map.live.showLiveArcs),
-            subtitle: Text(t.pages.home.map.live.showLiveArcsHint),
-            secondary: const Icon(Icons.hub_rounded),
-            value: ref.watch(Preferences.liveMapShowConnections),
-            onChanged: ref.read(Preferences.liveMapShowConnections.notifier).update,
-          ),
-          if (ref.watch(Preferences.liveMapShowConnections)) ...[
-            SwitchListTile.adaptive(
-              key: const ValueKey('settings_live_map_refresh_switch'),
-              title: Text(t.pages.home.map.live.dynamicRefresh),
-              subtitle: Text(
-                ref.watch(Preferences.liveMapRefreshEnabled)
-                    ? t.pages.home.map.live.dynamicRefreshHintOn(
-                        sec: ref.watch(Preferences.liveMapRefreshIntervalSeconds),
-                      )
-                    : t.pages.home.map.live.dynamicRefreshHintOff,
-              ),
-              secondary: const Icon(Icons.sync_rounded),
-              value: ref.watch(Preferences.liveMapRefreshEnabled),
-              onChanged: ref.read(Preferences.liveMapRefreshEnabled.notifier).update,
-            ),
-            ListTile(
-              key: const ValueKey('settings_live_map_interval_tile'),
-              enabled: ref.watch(Preferences.liveMapRefreshEnabled),
-              leading: const Icon(Icons.schedule_rounded),
-              title: Text(t.pages.home.map.live.refreshInterval),
-              subtitle: Text(
-                t.pages.home.map.live.intervalSeconds(
-                  sec: ref.watch(Preferences.liveMapRefreshIntervalSeconds),
-                ),
-              ),
-              onTap: () async {
-                final current = ref.read(Preferences.liveMapRefreshIntervalSeconds);
-                final picked = await showDialog<int>(
-                  context: context,
-                  builder: (dialogCtx) => SimpleDialog(
-                    title: Text(t.pages.home.map.live.refreshInterval),
-                    children: [
-                      for (final sec in kLiveMapRefreshIntervalPresets)
-                        ListTile(
-                          leading: Icon(
-                            current == sec ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                            color: current == sec ? Theme.of(dialogCtx).colorScheme.primary : null,
-                          ),
-                          title: Text(t.pages.home.map.live.intervalSeconds(sec: sec)),
-                          onTap: () => Navigator.of(dialogCtx).pop(sec),
-                        ),
-                    ],
-                  ),
-                );
-                if (picked != null) {
-                  await ref.read(Preferences.liveMapRefreshIntervalSeconds.notifier).update(picked);
-                }
-              },
-            ),
-          ],
           if (PlatformUtils.isAndroid) ...[
             SwitchListTile.adaptive(
               title: Text(t.pages.settings.general.dynamicNotification),

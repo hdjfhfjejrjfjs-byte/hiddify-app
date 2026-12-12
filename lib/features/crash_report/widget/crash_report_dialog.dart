@@ -785,23 +785,26 @@ class _DestinationPicker extends StatelessWidget {
       children: [
         for (final (index, row) in rows.indexed) ...[
           if (index > 0) const SizedBox(height: gap + 8),
-          Row(
-            children: [
-              for (final (i, option) in row.indexed) ...[
-                if (i > 0) const SizedBox(width: gap),
-                Expanded(
-                  child: _DestinationTile(
-                    icon: option.icon,
-                    label: option.label,
-                    selected: option.channel == selected,
-                    badge: option.channel == recommended ? recommendedLabel : null,
-                    onTap: onChanged == null ? null : () => onChanged!(option.channel),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, option) in row.indexed) ...[
+                  if (i > 0) const SizedBox(width: gap),
+                  Expanded(
+                    child: _DestinationTile(
+                      icon: option.icon,
+                      label: option.label,
+                      selected: option.channel == selected,
+                      badge: option.channel == recommended ? recommendedLabel : null,
+                      onTap: onChanged == null ? null : () => onChanged!(option.channel),
+                    ),
                   ),
-                ),
+                ],
+                // a short last row keeps the tiles the size of the others
+                for (var i = row.length; i < perRow; i++) ...[const SizedBox(width: gap), const Spacer()],
               ],
-              // a short last row keeps the tiles the size of the others
-              for (var i = row.length; i < perRow; i++) ...[const SizedBox(width: gap), const Spacer()],
-            ],
+            ),
           ),
         ],
       ],
@@ -889,27 +892,35 @@ class _DestinationTile extends StatelessWidget {
             if (badge case final badge?)
               Positioned(
                 top: -10,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(99),
-                    color: colors.primary,
-                    // a ring of the dialog's own color lifts the pill off the tile's border
-                    border: Border.all(color: colors.surfaceContainerHigh, width: 2),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.auto_awesome_rounded, size: 11, color: colors.onPrimary),
-                      const SizedBox(width: 4),
-                      Text(
-                        badge,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.onPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
+                left: 4,
+                right: 4,
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(99),
+                        color: colors.primary,
+                        // a ring of the dialog's own color lifts the pill off the tile's border
+                        border: Border.all(color: colors.surfaceContainerHigh, width: 2),
                       ),
-                    ],
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.auto_awesome_rounded, size: 11, color: colors.onPrimary),
+                          const SizedBox(width: 4),
+                          Text(
+                            badge,
+                            maxLines: 1,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),

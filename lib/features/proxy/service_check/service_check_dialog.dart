@@ -94,7 +94,7 @@ class ServiceCheckBody extends ConsumerWidget {
       }
       return const Padding(
         padding: EdgeInsets.all(24),
-        child: Center(child: CircularProgressIndicator()),
+        child: Center(heightFactor: 1, child: CircularProgressIndicator()),
       );
     }
     if (!scrolls) return ServiceCheckResults(report);

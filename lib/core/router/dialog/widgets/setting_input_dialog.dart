@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -73,19 +75,25 @@ class SettingInputDialog<T> extends HookConsumerWidget with PresLogger {
       }
     }
 
+    final availableDialogWidth = math.min(
+      AlertDialogConst.maxWidth,
+      math.max(AlertDialogConst.minWidth, MediaQuery.sizeOf(context).width - 128),
+    );
+
     return AlertDialog(
       title: Text(title),
       icon: icon != null ? Icon(icon) : null,
       content: ConstrainedBox(
         constraints: AlertDialogConst.boxConstraints,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (possibleValues != null)
-                LayoutBuilder(
-                  builder: (context, constraints) => RawAutocomplete<String>(
+        child: SizedBox(
+          width: availableDialogWidth,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (possibleValues != null)
+                  RawAutocomplete<String>(
                     textEditingController: textController,
                     focusNode: inputFocusNode,
                     optionsBuilder: (textEditingValue) {
@@ -114,6 +122,7 @@ class SettingInputDialog<T> extends HookConsumerWidget with PresLogger {
                           if (errorMessage.value != null) errorMessage.value = null;
                         },
                         decoration: InputDecoration(
+                          isDense: true,
                           hintText: title,
                           errorText: errorMessage.value,
                         ),
@@ -128,7 +137,7 @@ class SettingInputDialog<T> extends HookConsumerWidget with PresLogger {
                           clipBehavior: Clip.antiAlias,
                           child: ConstrainedBox(
                             constraints: BoxConstraints(
-                              maxWidth: constraints.maxWidth,
+                              maxWidth: availableDialogWidth,
                               maxHeight: 220,
                             ),
                             child: ListView.builder(
@@ -153,8 +162,7 @@ class SettingInputDialog<T> extends HookConsumerWidget with PresLogger {
                         ),
                       );
                     },
-                  ),
-                )
+                  )
               else
                 Column(
                   mainAxisSize: MainAxisSize.min,
@@ -180,7 +188,8 @@ class SettingInputDialog<T> extends HookConsumerWidget with PresLogger {
                     ],
                   ],
                 ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

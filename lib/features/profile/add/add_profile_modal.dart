@@ -116,13 +116,17 @@ class AddProfileOptions extends HookConsumerWidget {
         : AddProfileModalConst.fixBtnsItemCount;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final fixBtnsHeight = (constraints.maxWidth - AddProfileModalConst.fixBtnsGap * gapCount) / itemCount;
+        final rawFixBtnsHeight = (constraints.maxWidth - AddProfileModalConst.fixBtnsGap * gapCount) / itemCount;
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        final minFixHeight = 76.0 * math.max(1.0, textScale);
+        final fixBtnsHeight = math.max(rawFixBtnsHeight, minFixHeight);
+        final navHeight = AddProfileModalConst.navBarHeight + (isDesktop ? 0.0 : 18.0);
         final phoneHeight = showPhonePanel ? PhoneImportPanel.heightOf(context) + AddProfileModalConst.fixBtnsGap : 0;
-        final fullHeight = fixBtnsHeight + phoneHeight + AddProfileModalConst.navBarHeight + 32;
-        final initial = !freeSwitch ? fullHeight : fullHeight + 180;
-        var min = !freeSwitch ? fullHeight : fullHeight + 100;
-        var max = !freeSwitch ? fullHeight / constraints.maxHeight : 0.85;
-        if (isDesktop) {
+        final fullHeight = fixBtnsHeight + phoneHeight + navHeight + 32;
+        final initial = !freeSwitch ? fullHeight : fullHeight + (isDesktop ? 240 : 180);
+        var min = !freeSwitch ? fullHeight : fullHeight + 148;
+        var max = !freeSwitch ? fullHeight / constraints.maxHeight : (isDesktop ? 0.78 : 0.85);
+        if (isDesktop && !freeSwitch) {
           min = initial;
           max = initial / constraints.maxHeight;
         }

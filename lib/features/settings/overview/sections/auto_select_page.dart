@@ -2,6 +2,7 @@ import 'package:dartx/dartx.dart';
 import 'package:flutter/material.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/widget/section_header.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
@@ -23,7 +24,7 @@ class AutoSelectPage extends ConsumerWidget {
     final mode = ref.watch(ConfigOptions.defaultProxy);
     final list = ListView(
       children: [
-        _Header(a.goal),
+        SectionHeader(a.goal, padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 4)),
         RadioGroup<DefaultProxy>(
           groupValue: mode,
           onChanged: (value) async {
@@ -58,21 +59,6 @@ class AutoSelectPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(a.title)),
       body: list,
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  const _Header(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 4),
-      child: Text(text, style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
     );
   }
 }

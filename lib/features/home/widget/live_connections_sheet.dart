@@ -477,29 +477,37 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
                   ),
                   IconButton(
                     key: const ValueKey('live_sheet_open_blocklist_btn'),
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                     tooltip: liveStrings.manageBlocklist,
                     onPressed: _openRoutingRulesSettings,
-                    icon: Icon(Icons.gpp_bad_outlined, color: semantic.danger),
+                    icon: Icon(Icons.gpp_bad_outlined, size: 20, color: semantic.danger),
                   ),
                   IconButton(
                     key: const ValueKey('live_sheet_toggle_refresh_btn'),
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                     tooltip: refreshEnabled ? liveStrings.dynamicRefreshOff : liveStrings.dynamicRefresh,
                     onPressed: () => ref.read(Preferences.liveMapRefreshEnabled.notifier).update(!refreshEnabled),
                     icon: Icon(
                       refreshEnabled ? Icons.pause_circle_outline_rounded : Icons.play_circle_outline_rounded,
+                      size: 20,
                       color: refreshEnabled ? semantic.success : scheme.onSurfaceVariant,
                     ),
                   ),
                   IconButton(
                     key: const ValueKey('live_sheet_manual_refresh_btn'),
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                     tooltip: liveStrings.refreshNow,
                     onPressed: snapshot.isRefreshing
                         ? null
                         : () => unawaited(ref.read(liveConnectionsNotifierProvider.notifier).refreshNow()),
                     icon: snapshot.isRefreshing
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.refresh_rounded),
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.refresh_rounded, size: 20),
                   ),
+                  const Gap(2),
                   ActionChip(
                     key: const ValueKey('live_sheet_interval_chip'),
                     visualDensity: VisualDensity.compact,
@@ -666,93 +674,124 @@ class _LiveConnectionsSheetState extends ConsumerState<LiveConnectionsSheet> {
 
             // Inline action feedback banner (always visible inside modal sheet, with optional Undo)
             if (_bannerMessage != null && _bannerMessage!.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
-                child: Container(
-                  key: const ValueKey('live_sheet_action_banner'),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: (_bannerIsError ? semantic.danger : semantic.success).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: (_bannerIsError ? semantic.danger : semantic.success).withValues(alpha: 0.35),
+              Builder(
+                builder: (context) {
+                  final hasUndo = _bannerUndoCidr != null ||
+                      _bannerUndoSubnet != null ||
+                      _bannerUndoDomain != null ||
+                      _bannerUndoSuffix != null ||
+                      _bannerUndoCompany != null ||
+                      (_bannerRestoreMatches != null && _bannerRestoreMatches!.isNotEmpty);
+                  final hasBannerActions = hasUndo || _bannerShowManageRule;
+                  final stackActions = hasBannerActions && dims.initialWidth < 480;
+
+                  final actionWidgets = <Widget>[
+                    if (hasUndo)
+                      TextButton(
+                        key: const ValueKey('live_sheet_banner_undo_btn'),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: _bannerUndoBusy
+                            ? null
+                            : () => unawaited(
+                                  (_bannerRestoreMatches != null && _bannerRestoreMatches!.isNotEmpty)
+                                      ? _restoreUnblockedMatches(_bannerRestoreMatches!, t: t)
+                                      : _bannerUndoCompany != null
+                                          ? _unblockCompany(
+                                              asn: _bannerUndoCompany!.asn,
+                                              org: _bannerUndoCompany!.org,
+                                              t: t,
+                                            )
+                                          : _bannerUndoSuffix != null
+                                              ? _unblockSuffix(_bannerUndoSuffix!, t: t)
+                                              : _bannerUndoDomain != null
+                                                  ? _unblockDomain(_bannerUndoDomain!, t: t)
+                                                  : _bannerUndoSubnet != null
+                                                      ? _unblockSubnet(_bannerUndoSubnet!, t: t)
+                                                      : _unblockIp(_bannerUndoCidr!, t: t),
+                                ),
+                        child: Text(liveStrings.blockIpUndo),
+                      ),
+                    if (_bannerShowManageRule)
+                      TextButton(
+                        key: const ValueKey('live_sheet_banner_manage_btn'),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: _openRoutingRulesSettings,
+                        child: Text(liveStrings.manageBlocklist),
+                      ),
+                  ];
+
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+                    child: Container(
+                      key: const ValueKey('live_sheet_action_banner'),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: (_bannerIsError ? semantic.danger : semantic.success).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: (_bannerIsError ? semantic.danger : semantic.success).withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                _bannerIsError ? Icons.warning_amber_rounded : Icons.check_circle_outline_rounded,
+                                size: 16,
+                                color: _bannerIsError ? semantic.danger : semantic.success,
+                              ),
+                              const Gap(6),
+                              Expanded(
+                                child: Text(
+                                  _bannerMessage!,
+                                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurface),
+                                ),
+                              ),
+                              if (!stackActions && actionWidgets.isNotEmpty) ...[
+                                const Gap(4),
+                                for (var i = 0; i < actionWidgets.length; i++) ...[
+                                  if (i > 0) const Gap(2),
+                                  actionWidgets[i],
+                                ],
+                              ],
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                                icon: const Icon(Icons.close_rounded, size: 16),
+                                onPressed: () => setState(_clearBanner),
+                              ),
+                            ],
+                          ),
+                          if (stackActions) ...[
+                            const Gap(4),
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: Wrap(
+                                spacing: 4,
+                                runSpacing: 2,
+                                children: actionWidgets,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        _bannerIsError ? Icons.warning_amber_rounded : Icons.check_circle_outline_rounded,
-                        size: 16,
-                        color: _bannerIsError ? semantic.danger : semantic.success,
-                      ),
-                      const Gap(6),
-                      Expanded(
-                        child: Text(
-                          _bannerMessage!,
-                          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurface),
-                        ),
-                      ),
-                      if (_bannerUndoCidr != null ||
-                          _bannerUndoSubnet != null ||
-                          _bannerUndoDomain != null ||
-                          _bannerUndoSuffix != null ||
-                          _bannerUndoCompany != null ||
-                          (_bannerRestoreMatches != null && _bannerRestoreMatches!.isNotEmpty)) ...[
-                        const Gap(4),
-                        TextButton(
-                          key: const ValueKey('live_sheet_banner_undo_btn'),
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          onPressed: _bannerUndoBusy
-                              ? null
-                              : () => unawaited(
-                                    (_bannerRestoreMatches != null && _bannerRestoreMatches!.isNotEmpty)
-                                        ? _restoreUnblockedMatches(_bannerRestoreMatches!, t: t)
-                                        : _bannerUndoCompany != null
-                                            ? _unblockCompany(
-                                                asn: _bannerUndoCompany!.asn,
-                                                org: _bannerUndoCompany!.org,
-                                                t: t,
-                                              )
-                                            : _bannerUndoSuffix != null
-                                                ? _unblockSuffix(_bannerUndoSuffix!, t: t)
-                                                : _bannerUndoDomain != null
-                                                    ? _unblockDomain(_bannerUndoDomain!, t: t)
-                                                    : _bannerUndoSubnet != null
-                                                        ? _unblockSubnet(_bannerUndoSubnet!, t: t)
-                                                        : _unblockIp(_bannerUndoCidr!, t: t),
-                                  ),
-                          child: Text(liveStrings.blockIpUndo),
-                        ),
-                      ],
-                      if (_bannerShowManageRule) ...[
-                        const Gap(2),
-                        TextButton(
-                          key: const ValueKey('live_sheet_banner_manage_btn'),
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          onPressed: _openRoutingRulesSettings,
-                          child: Text(liveStrings.manageBlocklist),
-                        ),
-                      ],
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                        icon: const Icon(Icons.close_rounded, size: 16),
-                        onPressed: () => setState(_clearBanner),
-                      ),
-                    ],
-                  ),
-                ),
+                  );
+                },
               ),
 
             // Compact Connections search bar (kept outside Expanded list so keyboard focus never drops)

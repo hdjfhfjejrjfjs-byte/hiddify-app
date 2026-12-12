@@ -47,25 +47,27 @@ class RemoveInactiveProfilesDialog extends HookConsumerWidget {
             Text(strings.hint, style: theme.textTheme.bodyMedium),
             const SizedBox(height: 8),
             Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final item in inactive)
-                    CheckboxListTile.adaptive(
-                      contentPadding: EdgeInsets.zero,
-                      value: checked.value.contains(item.profile.id),
-                      onChanged: (value) => checked.value = value ?? false
-                          ? {...checked.value, item.profile.id}
-                          : ({...checked.value}..remove(item.profile.id)),
-                      title: Text(
-                        item.profile.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontFamily: PlatformUtils.isWindows ? FontFamily.emoji : null),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final item in inactive)
+                      CheckboxListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        value: checked.value.contains(item.profile.id),
+                        onChanged: (value) => checked.value = value ?? false
+                            ? {...checked.value, item.profile.id}
+                            : ({...checked.value}..remove(item.profile.id)),
+                        title: Text(
+                          item.profile.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontFamily: PlatformUtils.isWindows ? FontFamily.emoji : null),
+                        ),
+                        subtitle: Text(reason(item), style: TextStyle(color: colors.error)),
                       ),
-                      subtitle: Text(reason(item), style: TextStyle(color: colors.error)),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],

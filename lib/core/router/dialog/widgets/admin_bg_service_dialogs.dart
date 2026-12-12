@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
+import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -71,51 +72,71 @@ class VpnAdminBgServiceDialog extends ConsumerWidget {
       );
     }
 
+    final killSwitchEnabled = ref.watch(FirewallPreferences.isEnabled);
+
     return AlertDialog(
       icon: const Icon(Icons.shield_rounded),
       title: Text(d.title),
       content: ConstrainedBox(
         constraints: AlertDialogConst.boxConstraints,
         child: SingleChildScrollView(
-          child: _ModeChoices(
-            vpn: _ModeCard(
-              icon: Icons.apps_rounded,
-              title: d.vpnMode,
-              covers: d.allApps,
-              requirement: _isAppImage ? d.needsAdminAppImage : d.needsAdmin,
-              requirementIcon: Icons.admin_panel_settings_rounded,
-              action: d.useVpn,
-              badge: d.recommended,
-              help: _ModeHelp(
-                what: d.helpVpn.what,
-                pros: d.helpVpn.pros,
-                cons: d.helpVpn.cons,
-                prosTitle: d.helpProsTitle,
-                consTitle: d.helpConsTitle,
-                whatTitle: d.helpWhatTitle,
-                tooltip: d.helpTooltip,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _ModeChoices(
+                vpn: _ModeCard(
+                  icon: Icons.apps_rounded,
+                  title: d.vpnMode,
+                  covers: d.allApps,
+                  requirement: _isAppImage ? d.needsAdminAppImage : d.needsAdmin,
+                  requirementIcon: Icons.admin_panel_settings_rounded,
+                  action: d.useVpn,
+                  badge: d.recommended,
+                  help: _ModeHelp(
+                    what: d.helpVpn.what,
+                    pros: d.helpVpn.pros,
+                    cons: d.helpVpn.cons,
+                    prosTitle: d.helpProsTitle,
+                    consTitle: d.helpConsTitle,
+                    whatTitle: d.helpWhatTitle,
+                    tooltip: d.helpTooltip,
+                  ),
+                  onTap: () => close(VpnAdminBgDialogResult.connectWithAdmin),
+                ),
+                systemProxy: killSwitchEnabled
+                    ? null
+                    : _ModeCard(
+                        icon: Icons.web_rounded,
+                        title: d.systemProxyMode,
+                        covers: d.someApps,
+                        footnote: d.someAppsExcept,
+                        requirement: d.noAdmin,
+                        requirementIcon: Icons.check_circle_rounded,
+                        action: d.useSystemProxy,
+                        help: _ModeHelp(
+                          what: d.helpSystemProxy.what,
+                          pros: d.helpSystemProxy.pros,
+                          cons: d.helpSystemProxy.cons,
+                          prosTitle: d.helpProsTitle,
+                          consTitle: d.helpConsTitle,
+                          whatTitle: d.helpWhatTitle,
+                          tooltip: d.helpTooltip,
+                        ),
+                        onTap: () => close(VpnAdminBgDialogResult.switchToSystemProxy),
+                      ),
               ),
-              onTap: () => close(VpnAdminBgDialogResult.connectWithAdmin),
-            ),
-            systemProxy: _ModeCard(
-              icon: Icons.web_rounded,
-              title: d.systemProxyMode,
-              covers: d.someApps,
-              footnote: d.someAppsExcept,
-              requirement: d.noAdmin,
-              requirementIcon: Icons.check_circle_rounded,
-              action: d.useSystemProxy,
-              help: _ModeHelp(
-                what: d.helpSystemProxy.what,
-                pros: d.helpSystemProxy.pros,
-                cons: d.helpSystemProxy.cons,
-                prosTitle: d.helpProsTitle,
-                consTitle: d.helpConsTitle,
-                whatTitle: d.helpWhatTitle,
-                tooltip: d.helpTooltip,
-              ),
-              onTap: () => close(VpnAdminBgDialogResult.switchToSystemProxy),
-            ),
+              if (killSwitchEnabled) ...[
+                const Gap(10),
+                Text(
+                  t.pages.killSwitch.modeLocked,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),
@@ -133,18 +154,22 @@ class VpnAdminBgServiceDialog extends ConsumerWidget {
 /// one above the other in a narrow window. Decided by the window, as an alert dialog measures its
 /// content first, which a LayoutBuilder can not take part in.
 class _ModeChoices extends StatelessWidget {
-  const _ModeChoices({required this.vpn, required this.systemProxy});
+  const _ModeChoices({required this.vpn, this.systemProxy});
 
   final _ModeCard vpn;
-  final _ModeCard systemProxy;
+  final _ModeCard? systemProxy;
 
   @override
   Widget build(BuildContext context) {
+    final proxy = systemProxy;
+    if (proxy == null) {
+      return vpn;
+    }
     if (MediaQuery.sizeOf(context).width < 600) {
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [vpn, const Gap(12), systemProxy],
+        children: [vpn, const Gap(12), proxy],
       );
     }
     return IntrinsicHeight(
@@ -153,7 +178,7 @@ class _ModeChoices extends StatelessWidget {
         children: [
           Expanded(child: vpn.sideBySide()),
           const Gap(12),
-          Expanded(child: systemProxy.sideBySide()),
+          Expanded(child: proxy.sideBySide()),
         ],
       ),
     );
@@ -508,6 +533,7 @@ class _ProxyAdminBgServiceDialogState extends ConsumerState<ProxyAdminBgServiceD
                 ...widget.proxies.map(
                   (p) => ListTile(
                     dense: true,
+                    contentPadding: EdgeInsets.zero,
                     title: Text(p.summary.isNotEmpty ? p.summary : p.tag),
                     subtitle: p.detail.isNotEmpty ? Text(p.detail) : null,
                   ),

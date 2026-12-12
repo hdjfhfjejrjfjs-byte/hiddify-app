@@ -31,7 +31,10 @@ class HomePage extends HookConsumerWidget {
       ),
     );
 
-    final showVersionBadge = !isConnected || MediaQuery.sizeOf(context).width >= 440;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final showVersionBadge = !isConnected || screenWidth >= 560;
+    final compactBar = screenWidth < 480;
+    final actionDensity = compactBar ? VisualDensity.compact : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -59,23 +62,25 @@ class HomePage extends HookConsumerWidget {
         ),
         actions: [
           const HomeTopBarConnectedAction(),
-          const Gap(4),
+          Gap(compactBar ? 2 : 4),
           IconButton(
+            visualDensity: actionDensity,
             tooltip: t.pages.leakTest.title,
             icon: const Icon(Icons.policy_rounded),
             onPressed: () => context.goNamed('leakTest'),
           ),
-          const HomeQuickSettingsIconButton(),
+          HomeQuickSettingsIconButton(compact: compactBar),
           Semantics(
             key: const ValueKey("profile_add_button"),
             label: t.pages.profiles.add,
             child: IconButton(
+              visualDensity: actionDensity,
               tooltip: t.pages.profiles.add,
               icon: const Icon(Icons.add_rounded),
               onPressed: () => ref.read(bottomSheetsNotifierProvider.notifier).showAddProfile(),
             ),
           ),
-          const Gap(8),
+          Gap(compactBar ? 4 : 8),
         ],
       ),
       body: Stack(

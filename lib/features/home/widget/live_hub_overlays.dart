@@ -116,7 +116,7 @@ Future<LiveDestinationHub?> showOverlappingHubsPickerSheet(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    constraints: const BoxConstraints(maxWidth: 460),
+    constraints: BottomSheetConst.boxConstraints,
     builder: (_) => _OverlappingHubsPickerSheet(
       hubs: hubs,
       placeLabel: placeLabel,
@@ -149,7 +149,7 @@ class _OverlappingHubsPickerSheet extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 16, 10),
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 16, 10),
               child: Row(
                 children: [
                   if (primaryCountry.length == 2) ...[

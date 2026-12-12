@@ -48,7 +48,8 @@ class FreeBtn extends ConsumerWidget {
                         style: theme.textTheme.titleSmall!.copyWith(color: theme.colorScheme.onSurface),
                       ),
                     ),
-                    if (freeProfile.neededFeatures != null)
+                    if (freeProfile.neededFeatures != null) ...[
+                      const Gap(8),
                       Flexible(
                         flex: 0,
                         child: FittedBox(
@@ -68,6 +69,7 @@ class FreeBtn extends ConsumerWidget {
                           ),
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),

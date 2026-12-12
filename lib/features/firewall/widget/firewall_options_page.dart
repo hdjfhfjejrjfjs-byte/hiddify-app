@@ -13,7 +13,6 @@ import 'package:hiddify/features/firewall/model/firewall_models.dart';
 import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
-import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Prompts the user for confirmation before enabling [KillSwitchMode.strict], matching Amnezia's
@@ -56,11 +55,7 @@ Future<void> selectFirewallMode(
   final current = ref.read(FirewallPreferences.mode);
   if (current == target) return;
   final status = ref.read(firewallNotifierProvider);
-  final isHostFirewall =
-      status.backend != FirewallBackendKind.iosNetworkExtension &&
-      status.backend != FirewallBackendKind.macosNetworkExtension &&
-      status.backend != FirewallBackendKind.androidVpnLockdown &&
-      !PlatformUtils.isAndroid;
+  final isHostFirewall = status.isHostFirewallBackend;
   if (target == KillSwitchMode.strict && isHostFirewall) {
     final ok = await confirmStrictKillSwitchDialog(context, t);
     if (!ok || !context.mounted) return;
@@ -218,15 +213,12 @@ class FirewallOptionsPage extends ConsumerWidget {
     final allowedCidrs = ref.watch(FirewallPreferences.allowedCidrs);
     final allowedDns = ref.watch(FirewallPreferences.allowedDns);
     final globalBlocklist = ref.watch(blocklistNotifierProvider);
-    final syncedBlockedIpCount = globalBlocklist.enabledIpCount;
+    final syncedBlockedIpCount = globalBlocklist.enabledIpCidrs.length;
     final serviceMode = ref.watch(ConfigOptions.serviceMode);
     final status = ref.watch(firewallNotifierProvider);
-    final isAppleNeBackend =
-        status.backend == FirewallBackendKind.iosNetworkExtension ||
-        status.backend == FirewallBackendKind.macosNetworkExtension;
-    final isAndroidBackend =
-        status.backend == FirewallBackendKind.androidVpnLockdown || PlatformUtils.isAndroid;
-    final isHostFirewall = !isAppleNeBackend && !isAndroidBackend;
+    final isAppleNeBackend = status.isAppleNeBackend;
+    final isAndroidBackend = status.isAndroidBackend;
+    final isHostFirewall = status.isHostFirewallBackend;
     final requiresTunNotice =
         mode == KillSwitchMode.soft &&
         serviceMode != ServiceMode.tun &&
@@ -388,8 +380,13 @@ class FirewallOptionsPage extends ConsumerWidget {
                           icon: const Icon(Icons.restart_alt_rounded, size: 16),
                           label: Text(text.emergencyReset),
                           onPressed: () async {
-                            await ref.read(firewallNotifierProvider.notifier).emergencyReset();
-                            ref.read(inAppNotificationControllerProvider).showSuccessToast(text.emergencyResetDone);
+                            final st = await ref.read(firewallNotifierProvider.notifier).emergencyReset();
+                            final notifier = ref.read(inAppNotificationControllerProvider);
+                            if (st.ok && !st.installedInKernel) {
+                              notifier.showSuccessToast(text.emergencyResetDone);
+                            } else {
+                              notifier.showErrorToast(st.lastError ?? text.privilegeNeeded);
+                            }
                           },
                         ),
                       if (isAndroidBackend) ...[
@@ -737,6 +734,7 @@ class FirewallExceptionChipSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final visibleItems = items.where((e) => e.trim().isNotEmpty).toList(growable: false);
 
     return Padding(
       key: sectionKey,
@@ -767,7 +765,7 @@ class FirewallExceptionChipSection extends StatelessWidget {
           const Gap(6),
           Padding(
             padding: EdgeInsetsDirectional.only(start: chipsStartInset),
-            child: items.isEmpty
+            child: visibleItems.isEmpty
                 ? Text(
                     emptyLabel,
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -778,7 +776,7 @@ class FirewallExceptionChipSection extends StatelessWidget {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      for (final item in items)
+                      for (final item in visibleItems)
                         InputChip(
                           visualDensity: VisualDensity.compact,
                           label: Text(item, style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),

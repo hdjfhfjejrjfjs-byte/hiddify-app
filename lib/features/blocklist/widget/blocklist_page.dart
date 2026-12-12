@@ -11,9 +11,7 @@ import 'package:hiddify/features/blocklist/model/blocklist_models.dart';
 import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
 import 'package:hiddify/features/blocklist/notifier/quick_blocklist_controller.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
-import 'package:hiddify/features/firewall/model/firewall_models.dart';
 import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
-import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Dedicated Global Blocklist management page.
@@ -138,11 +136,7 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
     final cache = ref.watch(blocklistCacheServiceProvider);
     final fwMode = ref.watch(FirewallPreferences.mode);
     final fwStatus = ref.watch(firewallNotifierProvider);
-    final isHostFirewall =
-        fwStatus.backend != FirewallBackendKind.iosNetworkExtension &&
-        fwStatus.backend != FirewallBackendKind.macosNetworkExtension &&
-        fwStatus.backend != FirewallBackendKind.androidVpnLockdown &&
-        !PlatformUtils.isAndroid;
+    final isHostFirewall = fwStatus.isHostFirewallBackend;
 
     final q = _searchQuery.trim().toLowerCase();
     final filtered = state.entries.where((e) {
@@ -211,8 +205,12 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
         icon: const Icon(Icons.add_rounded),
         label: Text(t.pages.settings.firewall.addEntry),
       ),
-      body: CustomScrollView(
-        key: const ValueKey('blocklist_scroll_view'),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 860),
+          child: CustomScrollView(
+            key: const ValueKey('blocklist_scroll_view'),
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
@@ -285,7 +283,7 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
                             text.subtitle,
                             style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                           ),
-                           if (isHostFirewall && (state.enabledIpCount > 0 || state.enabledCompanyCount > 0)) ...[
+                          if (isHostFirewall && state.enabledIpCidrs.isNotEmpty) ...[
                             const Gap(6),
                             Row(
                               children: [
@@ -353,28 +351,32 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
                             style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
                           ),
                           const Gap(6),
-                          SegmentedButton<BlocklistRejectMode>(
-                            key: const ValueKey('blocklist_reject_mode_segmented'),
-                            segments: [
-                              ButtonSegment(
-                                value: BlocklistRejectMode.defaultReject,
-                                icon: const Icon(Icons.bolt_rounded, size: 16),
-                                label: Text(text.rejectModeFast, overflow: TextOverflow.ellipsis),
-                              ),
-                              ButtonSegment(
-                                value: BlocklistRejectMode.drop,
-                                icon: const Icon(Icons.visibility_off_rounded, size: 16),
-                                label: Text(text.rejectModeDrop, overflow: TextOverflow.ellipsis),
-                              ),
-                            ],
-                            selected: {state.rejectMode},
-                            onSelectionChanged: (sel) {
-                              if (sel.isNotEmpty) {
-                                unawaited(
-                                  ref.read(blocklistNotifierProvider.notifier).setRejectMode(sel.first),
-                                );
-                              }
-                            },
+                          SizedBox(
+                            width: double.infinity,
+                            child: SegmentedButton<BlocklistRejectMode>(
+                              key: const ValueKey('blocklist_reject_mode_segmented'),
+                              showSelectedIcon: false,
+                              segments: [
+                                ButtonSegment(
+                                  value: BlocklistRejectMode.defaultReject,
+                                  icon: const Icon(Icons.bolt_rounded, size: 16),
+                                  label: Text(text.rejectModeFast, overflow: TextOverflow.ellipsis),
+                                ),
+                                ButtonSegment(
+                                  value: BlocklistRejectMode.drop,
+                                  icon: const Icon(Icons.visibility_off_rounded, size: 16),
+                                  label: Text(text.rejectModeDrop, overflow: TextOverflow.ellipsis),
+                                ),
+                              ],
+                              selected: {state.rejectMode},
+                              onSelectionChanged: (sel) {
+                                if (sel.isNotEmpty) {
+                                  unawaited(
+                                    ref.read(blocklistNotifierProvider.notifier).setRejectMode(sel.first),
+                                  );
+                                }
+                              },
+                            ),
                           ),
                           const Gap(6),
                           Text(
@@ -531,6 +533,8 @@ class _BlocklistPageState extends ConsumerState<BlocklistPage> {
             ),
         ],
       ),
+        ),
+      ),
     );
   }
 }
@@ -598,10 +602,11 @@ class _BlocklistEntryTile extends ConsumerWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        child: Builder(
+          builder: (context) {
+            final isCompact = MediaQuery.sizeOf(context).width < 460;
+            final badge = Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
               decoration: BoxDecoration(
                 color: kindColor.withValues(alpha: entry.enabled ? 0.14 : 0.06),
                 borderRadius: BorderRadius.circular(6),
@@ -613,82 +618,98 @@ class _BlocklistEntryTile extends ConsumerWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-            ),
-            const Gap(10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    entry.displayValue,
-                    textDirection: TextDirection.ltr,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontFamily: 'monospace',
-                      fontWeight: FontWeight.w600,
-                      color: entry.enabled ? scheme.onSurface : scheme.onSurfaceVariant,
-                      decoration: entry.enabled ? null : TextDecoration.lineThrough,
-                    ),
-                  ),
-                  if (entry.note.isNotEmpty ||
-                      entry.hits > 0 ||
-                      entry.lastHitMs > 0 ||
-                      entry.cachedPrefixes.isNotEmpty) ...[
-                    const Gap(2),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 2,
-                      children: [
-                        if (entry.cachedPrefixes.isNotEmpty)
-                          Text(
-                            text.cachedPrefixesBadge(count: entry.cachedPrefixes.length),
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        if (entry.hits > 0)
-                          Text(
-                            text.hitsCount(hits: entry.hits),
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: semantic.danger,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        if (entry.lastHitMs > 0)
-                          Text(
-                            _formatBlocklistTimestamp(entry.lastHitMs),
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        if (entry.note.isNotEmpty)
-                          Text(
-                            entry.note,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                          ),
-                      ],
-                    ),
-                  ],
+            );
+            final hasMeta =
+                entry.note.isNotEmpty ||
+                entry.hits > 0 ||
+                entry.lastHitMs > 0 ||
+                entry.cachedPrefixes.isNotEmpty;
+
+            return Row(
+              children: [
+                if (!isCompact) ...[
+                  badge,
+                  const Gap(10),
                 ],
-              ),
-            ),
-            Switch.adaptive(
-              value: entry.enabled,
-              onChanged: onToggle,
-            ),
-            IconButton(
-              tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
-              icon: Icon(Icons.delete_outline_rounded, size: 20, color: scheme.onSurfaceVariant),
-              onPressed: onDelete,
-            ),
-          ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        entry.displayValue,
+                        textDirection: TextDirection.ltr,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontFamily: 'monospace',
+                          fontWeight: FontWeight.w600,
+                          color: entry.enabled ? scheme.onSurface : scheme.onSurfaceVariant,
+                          decoration: entry.enabled ? null : TextDecoration.lineThrough,
+                        ),
+                      ),
+                      if (isCompact || hasMeta) ...[
+                        const Gap(3),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 3,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (isCompact) badge,
+                            if (entry.cachedPrefixes.isNotEmpty)
+                              Text(
+                                text.cachedPrefixesBadge(count: entry.cachedPrefixes.length),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: scheme.primary,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            if (entry.hits > 0)
+                              Text(
+                                text.hitsCount(hits: entry.hits),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: semantic.danger,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            if (entry.lastHitMs > 0)
+                              Text(
+                                _formatBlocklistTimestamp(entry.lastHitMs),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            if (entry.note.isNotEmpty)
+                              Text(
+                                entry.note,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const Gap(4),
+                Switch.adaptive(
+                  value: entry.enabled,
+                  onChanged: onToggle,
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
+                  icon: Icon(Icons.delete_outline_rounded, size: 20, color: scheme.onSurfaceVariant),
+                  onPressed: onDelete,
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -1049,61 +1070,76 @@ class _RecentBlockedEventsCard extends ConsumerWidget {
                         );
                         final primaryMatch = evMatches.isNotEmpty ? evMatches.first : null;
                         return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          padding: const EdgeInsets.symmetric(vertical: 4),
                           child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               if (ev.timestampMs > 0) ...[
-                                Text(
-                                  _formatBlocklistTimestamp(ev.timestampMs),
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    fontFamily: 'monospace',
-                                    color: scheme.onSurfaceVariant,
-                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Text(
+                                    _formatBlocklistTimestamp(ev.timestampMs),
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontFamily: 'monospace',
+                                      color: scheme.onSurfaceVariant,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                    ),
                                   ),
                                 ),
                                 const Gap(8),
                               ],
                               Expanded(
-                                child: Text(
-                                  ev.destinationPort.isNotEmpty ? '${ev.target}:${ev.destinationPort}' : ev.target,
-                                  textDirection: TextDirection.ltr,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontFamily: 'monospace',
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      ev.destinationPort.isNotEmpty ? '${ev.target}:${ev.destinationPort}' : ev.target,
+                                      textDirection: TextDirection.ltr,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        fontFamily: 'monospace',
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    if (primaryMatch != null || ev.processName.isNotEmpty) ...[
+                                      const Gap(2),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        children: [
+                                          if (primaryMatch != null)
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                              decoration: BoxDecoration(
+                                                color: semantic.danger.withValues(alpha: 0.12),
+                                                borderRadius: BorderRadius.circular(5),
+                                              ),
+                                              child: Text(
+                                                '${kindShortLabel(primaryMatch.kind)} · ${primaryMatch.displayTarget}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: theme.textTheme.labelSmall?.copyWith(
+                                                  color: semantic.danger,
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                          if (ev.processName.isNotEmpty)
+                                            Text(
+                                              ev.processName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
-                              if (primaryMatch != null) ...[
-                                const Gap(6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                  decoration: BoxDecoration(
-                                    color: semantic.danger.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(5),
-                                  ),
-                                  child: Text(
-                                    '${kindShortLabel(primaryMatch.kind)} · ${primaryMatch.displayTarget}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: semantic.danger,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              if (ev.processName.isNotEmpty) ...[
-                                const Gap(8),
-                                Text(
-                                  ev.processName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
-                                ),
-                              ],
                               if (evMatches.isNotEmpty) ...[
                                 const Gap(6),
                                 TextButton(

@@ -779,7 +779,7 @@ class JsonInput extends HookWidget {
 
 /// A rounded panel that groups the fields of one object.
 class SectionCard extends StatelessWidget {
-  const SectionCard({super.key, required this.child, this.padding = const EdgeInsets.fromLTRB(16, 8, 8, 8)});
+  const SectionCard({super.key, required this.child, this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 10)});
 
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -1273,14 +1273,14 @@ class ObjectListField extends StatelessWidget {
             ),
             for (final (i, item) in list.indexed)
               Padding(
-                padding: const EdgeInsets.only(bottom: 8, right: 8),
+                padding: const EdgeInsets.only(bottom: 8),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: theme.colorScheme.surface,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+                    padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 12, 6),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [

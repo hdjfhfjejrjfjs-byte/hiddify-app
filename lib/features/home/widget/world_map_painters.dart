@@ -742,6 +742,7 @@ class LiveTrafficArcsPainter extends CustomPainter {
     required this.dangerColor,
     this.hoveredHubId,
     this.selectedHubId,
+    this.palette,
   });
 
   final List<LiveArcGeometry> geometries;
@@ -755,6 +756,7 @@ class LiveTrafficArcsPainter extends CustomPainter {
   final Color dangerColor;
   final String? hoveredHubId;
   final String? selectedHubId;
+  final MapThemePalette? palette;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -784,7 +786,8 @@ class LiveTrafficArcsPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.0 * inv
-          ..color = (isDark ? Colors.white : Colors.blueGrey.shade700).withValues(alpha: 0.16),
+          ..color = (palette?.countryLabel ?? (isDark ? Colors.white : Colors.blueGrey.shade700))
+              .withValues(alpha: palette != null ? 0.22 : 0.16),
       );
     }
 
@@ -879,7 +882,7 @@ class LiveTrafficArcsPainter extends CustomPainter {
           canvas.drawCircle(
             pt,
             (isFocused ? 2.2 : 1.7) * inv,
-            Paint()..color = Colors.white.withValues(alpha: 0.92 * effectiveAlpha),
+            Paint()..color = (palette?.beaconRing ?? Colors.white).withValues(alpha: 0.92 * effectiveAlpha),
           );
         }
       }
@@ -903,7 +906,7 @@ class LiveTrafficArcsPainter extends CustomPainter {
         canvas.drawCircle(
           destPos,
           radius + 0.9 * inv,
-          Paint()..color = Colors.white.withValues(alpha: isDimmed ? 0.25 : 0.92),
+          Paint()..color = (palette?.beaconRing ?? Colors.white).withValues(alpha: isDimmed ? 0.25 : 0.92),
         );
         canvas.drawCircle(
           destPos,
@@ -912,10 +915,12 @@ class LiveTrafficArcsPainter extends CustomPainter {
         );
       } else {
         // Hollow-ringed dot for Direct and Blocked hubs.
+        final hollowFill =
+            palette?.oceanBase ?? (trueBlack ? Colors.black : (isDark ? const Color(0xFF0E131B) : Colors.white));
         canvas.drawCircle(
           destPos,
           radius,
-          Paint()..color = (isDark ? const Color(0xFF0E131B) : Colors.white).withValues(alpha: isDimmed ? 0.3 : 0.92),
+          Paint()..color = hollowFill.withValues(alpha: isDimmed ? 0.3 : 0.92),
         );
         canvas.drawCircle(
           destPos,
@@ -959,6 +964,7 @@ class LiveTrafficArcsPainter extends CustomPainter {
       old.successColor != successColor ||
       old.infoColor != infoColor ||
       old.dangerColor != dangerColor ||
+      old.palette != palette ||
       !_sameGeometries(old.geometries, geometries);
 
   static bool _sameGeometries(List<LiveArcGeometry> a, List<LiveArcGeometry> b) {
@@ -993,12 +999,14 @@ class VectorWorldRoutePainter extends CustomPainter {
     required this.routeHops,
     required this.routePhase,
     required this.routeAlpha,
+    this.palette,
   });
 
   final double scale;
   final List<MapRouteHop> routeHops;
   final double routePhase;
   final double routeAlpha;
+  final MapThemePalette? palette;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1038,7 +1046,7 @@ class VectorWorldRoutePainter extends CustomPainter {
       canvas.drawCircle(
         pos,
         outerR,
-        Paint()..color = Colors.white.withValues(alpha: 0.92 * routeAlpha),
+        Paint()..color = (palette?.beaconRing ?? Colors.white).withValues(alpha: 0.92 * routeAlpha),
       );
       canvas.drawCircle(
         pos,
@@ -1115,7 +1123,7 @@ class VectorWorldRoutePainter extends CustomPainter {
         canvas.drawCircle(
           tangent.position,
           2.2 * inv,
-          Paint()..color = Colors.white.withValues(alpha: 0.95 * alpha),
+          Paint()..color = (palette?.beaconRing ?? Colors.white).withValues(alpha: 0.95 * alpha),
         );
       }
     }
@@ -1126,6 +1134,7 @@ class VectorWorldRoutePainter extends CustomPainter {
       old.scale != scale ||
       old.routePhase != routePhase ||
       old.routeAlpha != routeAlpha ||
+      old.palette != palette ||
       !_sameRouteGeometry(old.routeHops, routeHops);
 
   static bool _sameRouteGeometry(List<MapRouteHop> a, List<MapRouteHop> b) {

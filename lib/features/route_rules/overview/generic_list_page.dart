@@ -67,23 +67,29 @@ class GenericListPage extends HookConsumerWidget {
             ),
       body: list.isEmpty
           ? EmptyStateView(icon: Icons.playlist_add_rounded, message: t.common.empty)
-          : ListView.builder(
-              padding: const EdgeInsets.only(bottom: 88),
-              itemBuilder: (context, index) => GenericListTile(
-                value: list[index],
-                onRemove: () => ref.read(provider.notifier).remove(index),
-                onUpdate: () async {
-                  final result = await ref
-                      .read(dialogNotifierProvider.notifier)
-                      .showSettingText(
-                        label: t.pages.settings.routing.routeRule.genericList.update,
-                        value: '${list[index]}',
-                        validator: ruleEnum.validator(t),
-                      );
-                  if (result is String) ref.read(provider.notifier).update(index, result);
-                },
+          : Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 860),
+                child: ListView.builder(
+                  padding: const EdgeInsets.only(bottom: 88),
+                  itemBuilder: (context, index) => GenericListTile(
+                    value: list[index],
+                    onRemove: () => ref.read(provider.notifier).remove(index),
+                    onUpdate: () async {
+                      final result = await ref
+                          .read(dialogNotifierProvider.notifier)
+                          .showSettingText(
+                            label: t.pages.settings.routing.routeRule.genericList.update,
+                            value: '${list[index]}',
+                            validator: ruleEnum.validator(t),
+                          );
+                      if (result is String) ref.read(provider.notifier).update(index, result);
+                    },
+                  ),
+                  itemCount: list.length,
+                ),
               ),
-              itemCount: list.length,
             ),
     );
   }

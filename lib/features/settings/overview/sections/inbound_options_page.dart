@@ -98,7 +98,7 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
               return v != null && v >= 576 && v <= 65535;
             },
           ),
-          _GroupHeader(text.localProxy),
+          SectionHeader(text.localProxy),
           ValuePreferenceWidget(
             value: mixedPort,
             preferences: ref.watch(ConfigOptions.mixedPort.notifier),
@@ -128,7 +128,7 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
             value: localAuth,
             onChanged: ref.read(ConfigOptions.localProxyAuth.notifier).update,
           ),
-          _GroupHeader(text.lanGroup),
+          SectionHeader(text.lanGroup),
           const LanSharingPreferenceWidget(),
           ValuePreferenceWidget(
             value: lanPort,
@@ -140,7 +140,7 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
             validateInput: portApartFrom(mixedPort),
           ),
           const _ProxySecretTile(),
-          if (tproxy || redirect || direct) _GroupHeader(text.otherPorts),
+          if (tproxy || redirect || direct) SectionHeader(text.otherPorts),
           if (tproxy)
             ValuePreferenceWidget(
               value: ref.watch(ConfigOptions.tproxyPort),
@@ -186,16 +186,6 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
       body: list,
     );
   }
-}
-
-/// The title of a group of settings on the page.
-class _GroupHeader extends StatelessWidget {
-  const _GroupHeader(this.title);
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) => SectionHeader(title);
 }
 
 /// The password of the user "hiddify" that the LAN sharing port asks for, and the local port while

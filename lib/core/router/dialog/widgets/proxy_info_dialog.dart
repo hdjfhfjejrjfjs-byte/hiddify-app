@@ -665,11 +665,15 @@ class _SpeedTile extends StatelessWidget {
         ),
       ),
       (_, _, true) => Icon(Icons.close_rounded, key: const ValueKey('failed'), size: 24, color: s.error),
-      _ => Text(
-        hint ?? '—',
-        key: const ValueKey('hint'),
-        textAlign: TextAlign.center,
-        style: theme.textTheme.labelSmall?.copyWith(color: s.primary, letterSpacing: .3),
+      _ => FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          hint ?? '—',
+          key: const ValueKey('hint'),
+          maxLines: 1,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.labelSmall?.copyWith(color: s.primary, letterSpacing: .3),
+        ),
       ),
     };
     return Material(

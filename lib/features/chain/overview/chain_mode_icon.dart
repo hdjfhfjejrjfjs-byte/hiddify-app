@@ -30,7 +30,7 @@ class ChainTypeIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (main, accent) = type.colors(mode);
+    final (main, accent) = type.colors(mode, brightness: Theme.of(context).brightness);
     final still = Theme.of(context).colorScheme.onSurfaceVariant;
     final icon = SizedBox.square(
       dimension: 22,

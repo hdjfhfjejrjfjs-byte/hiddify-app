@@ -1,12 +1,15 @@
 part of 'live_connections_sheet.dart';
 
 extension _LiveConnectionsSheetBlockActions on _LiveConnectionsSheetState {
-  void _copyTarget(LiveConnectionEntry conn) {
+  void _copyTarget(LiveConnectionEntry conn, Translations t) {
     final text = conn.displayTarget;
     if (text.isEmpty) return;
     unawaited(Clipboard.setData(ClipboardData(text: text)).catchError((_) {}));
     _copyResetTimer?.cancel();
-    _rebuildSheetState(() => _copiedConnId = conn.id);
+    _rebuildSheetState(() {
+      _copiedConnId = conn.id;
+      _showBanner(t.pages.home.map.live.copied);
+    });
     _copyResetTimer = Timer(const Duration(milliseconds: 1500), () {
       if (mounted && _copiedConnId == conn.id) {
         _rebuildSheetState(() => _copiedConnId = null);

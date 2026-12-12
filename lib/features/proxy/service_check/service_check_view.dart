@@ -19,8 +19,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 typedef ServiceBrand = ({String name, IconData icon, Color color});
 
 /// The brand of service [id], its name in the app's language where it is not a brand.
-ServiceBrand serviceBrand(Translations t, String id) {
+ServiceBrand serviceBrand(Translations t, String id, {Color? neutralColor}) {
   final names = t.dialogs.serviceCheck.services;
+  final neutral = neutralColor ?? const Color(0xFF9E9E9E);
   return switch (id) {
     'chatgpt' => (name: 'ChatGPT', icon: Icons.chat_bubble_outline_rounded, color: const Color(0xFF10A37F)),
     'claude' => (name: 'Claude', icon: Icons.auto_awesome_rounded, color: const Color(0xFFD97757)),
@@ -37,11 +38,11 @@ ServiceBrand serviceBrand(Translations t, String id) {
     'wikipedia_editing' => (
       name: names.wikipediaEditing,
       icon: Icons.edit_note_rounded,
-      color: const Color(0xFF9E9E9E),
+      color: neutral,
     ),
     'steam' => (name: names.steam, icon: Icons.sports_esports_outlined, color: const Color(0xFF66C0F4)),
-    'ip_type' => (name: names.ipType, icon: Icons.dns_outlined, color: const Color(0xFF9E9E9E)),
-    _ => (name: id, icon: Icons.public_rounded, color: const Color(0xFF9E9E9E)),
+    'ip_type' => (name: names.ipType, icon: Icons.dns_outlined, color: neutral),
+    _ => (name: id, icon: Icons.public_rounded, color: neutral),
   };
 }
 
@@ -184,7 +185,7 @@ class ServiceCheckRow extends ConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final theme = Theme.of(context);
     final s = theme.colorScheme;
-    final brand = serviceBrand(t, result.id);
+    final brand = serviceBrand(t, result.id, neutralColor: s.onSurfaceVariant);
     final (status, statusColor, badge) = serviceStatusLook(context, t, result.status);
     final detail = serviceDetail(t, result.detail);
     final checking = badge == null;
@@ -324,7 +325,7 @@ class ServiceCheckDetails extends ConsumerWidget {
     final strings = t.dialogs.serviceCheck;
     final sheet = strings.sheet;
     final theme = Theme.of(context);
-    final brand = serviceBrand(t, result.id);
+    final brand = serviceBrand(t, result.id, neutralColor: theme.colorScheme.onSurfaceVariant);
     final (status, statusColor, badge) = serviceStatusLook(context, t, result.status);
     final detail = serviceDetail(t, result.detail);
 
