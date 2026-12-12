@@ -60,7 +60,12 @@ class RuleTile extends HookConsumerWidget {
     final theme = Theme.of(context);
     final builtin = BuiltinRule.of(rule);
     final killSwitch = ref.watch(FirewallPreferences.isEnabled);
-    final lockedByFirewall = killSwitch && builtin == BuiltinRule.bypassRegion;
+    final allowLan = ref.watch(FirewallPreferences.allowLan);
+    final lockedByFirewall =
+        killSwitch &&
+        (builtin == BuiltinRule.bypassRegion ||
+            builtin == BuiltinRule.systemDirect ||
+            (!allowLan && builtin == BuiltinRule.bypassLan));
     final region = killSwitch ? Region.other : ref.watch(ConfigOptions.region);
     final scrollController = useScrollController();
     ref.listen(rulesNotifierProvider, (_, _) {
@@ -128,6 +133,10 @@ class RuleTile extends HookConsumerWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
+                  if (builtin != null) ...[
+                    const SizedBox(width: 6),
+                    Icon(Icons.lock_outline_rounded, size: 14, color: theme.colorScheme.onSurfaceVariant),
+                  ],
                 ],
               ),
               subtitle: Text(
@@ -139,17 +148,7 @@ class RuleTile extends HookConsumerWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              leading: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ReorderableDragStartListener(index: index, child: const Icon(Icons.drag_handle_rounded)),
-                  // a built-in rule: switch and move it, nothing else
-                  if (builtin != null) ...[
-                    const SizedBox(width: 6),
-                    Icon(Icons.lock_outline_rounded, size: 16, color: theme.colorScheme.onSurfaceVariant),
-                  ],
-                ],
-              ),
+              leading: ReorderableDragStartListener(index: index, child: const Icon(Icons.drag_handle_rounded)),
               trailing: Switch.adaptive(
                 value: !lockedByFirewall && rule.enabled,
                 onChanged: lockedByFirewall

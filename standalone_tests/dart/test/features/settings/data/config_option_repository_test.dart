@@ -119,4 +119,47 @@ void main() {
       expect(merged['connection-test-url'], 'https://example.com');
     });
   });
+
+  group('serializeRouteRulesForCore & withKillSwitch regression guards', () {
+    test('splits rules combining ruleSets and domain matchers cleanly without AND-intersection', () {
+      final serialized = ConfigOptionRepository.serializeRouteRulesForCore([BuiltinRule.blockTelemetry.rule]);
+      final rules = (serialized['rules'] as List).cast<Map<String, dynamic>>();
+      expect(rules, hasLength(2));
+      expect(rules[0]['domain_suffix'], isNotEmpty);
+      expect(rules[0].containsKey('rule_set'), isFalse);
+      expect(rules[1]['rule_set'], isNotEmpty);
+      expect(rules[1].containsKey('domain'), isFalse);
+      expect(rules[1].containsKey('domain_suffix'), isFalse);
+    });
+
+    test('withKillSwitch strips bypassRegion, systemDirect, and conditionally bypassLan', () {
+      final rules = [
+        {'name': BuiltinRule.bypassLan.key, 'outbound': 'direct'},
+        {'name': BuiltinRule.systemDirect.key, 'outbound': 'direct'},
+        {'name': BuiltinRule.bypassRegion.key, 'outbound': 'direct'},
+        {'name': BuiltinRule.blockTelemetry.key, 'outbound': 'block'},
+      ];
+      final allowLanOn = ConfigOptionRepository.withKillSwitch({
+        'kill-switch': true,
+        'kill-switch-allow-lan': true,
+        'route-rule': {'rules': rules},
+      });
+      final namesWhenAllowLan = ((allowLanOn['route-rule'] as Map)['rules'] as List)
+          .cast<Map<String, dynamic>>()
+          .map((r) => r['name'])
+          .toList();
+      expect(namesWhenAllowLan, [BuiltinRule.bypassLan.key, BuiltinRule.blockTelemetry.key]);
+
+      final allowLanOff = ConfigOptionRepository.withKillSwitch({
+        'kill-switch': true,
+        'kill-switch-allow-lan': false,
+        'route-rule': {'rules': rules},
+      });
+      final namesWhenNoLan = ((allowLanOff['route-rule'] as Map)['rules'] as List)
+          .cast<Map<String, dynamic>>()
+          .map((r) => r['name'])
+          .toList();
+      expect(namesWhenNoLan, [BuiltinRule.blockTelemetry.key]);
+    });
+  });
 }

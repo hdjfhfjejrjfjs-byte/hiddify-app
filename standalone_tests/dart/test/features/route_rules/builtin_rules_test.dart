@@ -105,6 +105,7 @@ void main() {
 
   const defaults = [
     'builtin:bypassLan on',
+    'builtin:blockTelemetry on',
     'builtin:systemDirect off',
     'builtin:blockAds off',
     'builtin:bypassRegion on',
@@ -119,7 +120,12 @@ void main() {
 
     test('leaves the region rule out while the region is Other', () async {
       final container = await open(region: Region.other);
-      expect(current(container), ['builtin:bypassLan on', 'builtin:systemDirect off', 'builtin:blockAds off']);
+      expect(current(container), [
+        'builtin:bypassLan on',
+        'builtin:blockTelemetry on',
+        'builtin:systemDirect off',
+        'builtin:blockAds off',
+      ]);
     });
   });
 
@@ -129,6 +135,7 @@ void main() {
         custom('a'),
         builtin(BuiltinRule.bypassRegion, enabled: false),
         builtin(BuiltinRule.bypassLan, enabled: false),
+        builtin(BuiltinRule.blockTelemetry, enabled: false),
         custom('b', enabled: false),
         builtin(BuiltinRule.systemDirect, enabled: false),
         builtin(BuiltinRule.blockAds, enabled: true),
@@ -138,6 +145,7 @@ void main() {
         'a on',
         'builtin:bypassRegion off',
         'builtin:bypassLan off',
+        'builtin:blockTelemetry off',
         'b off',
         'builtin:systemDirect off',
         'builtin:blockAds on',
@@ -147,6 +155,7 @@ void main() {
     test("takes each built-in rule's content from the app", () async {
       save([
         Rule(name: 'builtin:bypassLan', enabled: true, outbound: Outbound.proxy, ipCidrs: ['1.2.3.4/32']),
+        Rule(name: 'builtin:blockTelemetry', enabled: true, outbound: Outbound.direct, domains: ['example.com']),
         // saved under the name the rule had when it only held Apple's services
         Rule(name: 'builtin:appleDirect', outbound: Outbound.block, domainSuffixes: ['example.com']),
         Rule(name: 'builtin:blockAds', enabled: true, outbound: Outbound.direct, domains: ['example.com']),
@@ -161,6 +170,7 @@ void main() {
       }
       expect(current(container), [
         'builtin:bypassLan on',
+        'builtin:blockTelemetry on',
         'builtin:systemDirect off',
         'builtin:blockAds on',
         'builtin:bypassRegion off',
@@ -172,6 +182,7 @@ void main() {
       final container = await open();
       expect(current(container), [
         'builtin:bypassLan on',
+        'builtin:blockTelemetry on',
         'builtin:systemDirect off',
         'builtin:bypassRegion on',
         'a on',
@@ -185,6 +196,7 @@ void main() {
         custom('a'),
         builtin(BuiltinRule.blockAds, enabled: false),
         builtin(BuiltinRule.bypassLan, enabled: true),
+        builtin(BuiltinRule.blockTelemetry, enabled: true),
         builtin(BuiltinRule.bypassRegion, enabled: true),
         builtin(BuiltinRule.systemDirect, enabled: true),
       ]);
@@ -193,6 +205,7 @@ void main() {
         'builtin:blockAds on',
         'a on',
         'builtin:bypassLan on',
+        'builtin:blockTelemetry on',
         'builtin:bypassRegion on',
         'builtin:systemDirect on',
       ]);
@@ -203,11 +216,18 @@ void main() {
         custom('a'),
         builtin(BuiltinRule.bypassRegion, enabled: true),
         builtin(BuiltinRule.bypassLan, enabled: true),
+        builtin(BuiltinRule.blockTelemetry, enabled: true),
         builtin(BuiltinRule.blockAds, enabled: false),
         builtin(BuiltinRule.systemDirect, enabled: true),
       ]);
       final container = await open(region: Region.other);
-      expect(current(container), ['a on', 'builtin:bypassLan on', 'builtin:blockAds off', 'builtin:systemDirect on']);
+      expect(current(container), [
+        'a on',
+        'builtin:bypassLan on',
+        'builtin:blockTelemetry on',
+        'builtin:blockAds off',
+        'builtin:systemDirect on',
+      ]);
     });
   });
 
@@ -217,6 +237,7 @@ void main() {
         custom('a'),
         builtin(BuiltinRule.bypassRegion, enabled: false),
         builtin(BuiltinRule.bypassLan, enabled: true),
+        builtin(BuiltinRule.blockTelemetry, enabled: true),
         builtin(BuiltinRule.blockAds, enabled: false),
         builtin(BuiltinRule.systemDirect, enabled: true),
       ]);
@@ -227,13 +248,20 @@ void main() {
       final container = await openSaved();
 
       await changeRegion(container, Region.other);
-      expect(current(container), ['a on', 'builtin:bypassLan on', 'builtin:blockAds off', 'builtin:systemDirect on']);
+      expect(current(container), [
+        'a on',
+        'builtin:bypassLan on',
+        'builtin:blockTelemetry on',
+        'builtin:blockAds off',
+        'builtin:systemDirect on',
+      ]);
 
       await changeRegion(container, Region.cn);
       expect(current(container), [
         'builtin:bypassRegion on',
         'a on',
         'builtin:bypassLan on',
+        'builtin:blockTelemetry on',
         'builtin:blockAds off',
         'builtin:systemDirect on',
       ]);
@@ -246,6 +274,7 @@ void main() {
         'a on',
         'builtin:bypassRegion off',
         'builtin:bypassLan on',
+        'builtin:blockTelemetry on',
         'builtin:blockAds off',
         'builtin:systemDirect on',
       ]);
@@ -271,11 +300,12 @@ void main() {
     test("switches and moves a built-in rule, and the list keeps it", () async {
       final container = await open();
       final notifier = container.read(rulesNotifierProvider.notifier);
-      await notifier.updateEnabled(true, 2);
-      await notifier.reorder(2, 0);
+      await notifier.updateEnabled(true, 3);
+      await notifier.reorder(3, 0);
       final expected = [
         'builtin:blockAds on',
         'builtin:bypassLan on',
+        'builtin:blockTelemetry on',
         'builtin:systemDirect off',
         'builtin:bypassRegion on',
       ];
@@ -316,6 +346,7 @@ void main() {
           .importRules(base64.encode(utf8.encode(jsonEncode(imported.writeToJson()))));
       expect(current(container), [
         'builtin:bypassLan on',
+        'builtin:blockTelemetry on',
         'builtin:systemDirect off',
         'builtin:bypassRegion on',
         'a on',
@@ -334,6 +365,7 @@ void main() {
     final container = await open();
     final json = RouteRule(rules: container.read(rulesNotifierProvider)).toProto3Json()! as Map<String, dynamic>;
     const geo = 'https://raw.githubusercontent.com/hiddify/hiddify-geo/rule-set';
+    const geosite = 'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set';
     expect(json, {
       'rules': [
         {
@@ -358,10 +390,48 @@ void main() {
         },
         {
           'list_order': 1,
+          'enabled': true,
+          'name': 'builtin:blockTelemetry',
+          'outbound': 'block',
+          'rule_set': [
+            '$geosite/geosite-category-telemetry.srs',
+            '$geosite/geosite-apple@ads.srs',
+          ],
+          'domain_suffix': [
+            'metrics.apple.com',
+            'metrics.icloud.com',
+            'securemetrics.apple.com',
+            'supportmetrics.apple.com',
+            'xp.apple.com',
+            'idiagnostics.apple.com',
+            'diagnostics.apple.com',
+            'diagassets.apple.com',
+            'iphonesubmissions.apple.com',
+            'radarsubmissions.apple.com',
+            'databeacon.apple.com',
+            'datacollection.apple.com',
+            'books-analytics-events.apple.com',
+            'notes-analytics-events.apple.com',
+            'stocks-analytics-events.apple.com',
+            'weather-analytics-events.apple.com',
+            'news-events.apple.com',
+            'news-app-events.apple.com',
+            'freeform-events.apple.com',
+            'app-events.infoapps.apple.com',
+            'fbs.smoot.apple.com',
+            'aios-otel-collector.g.apple.com',
+            'securemetrics.v.aaplimg.com',
+            'supportmetrics.v.aaplimg.com',
+            'xp.v.aaplimg.com',
+            'iphonesubmissions.v.aaplimg.com',
+          ],
+        },
+        {
+          'list_order': 2,
           'enabled': false,
           'name': 'builtin:systemDirect',
           'outbound': 'direct',
-          'rule_set': ['https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-apple.srs'],
+          'rule_set': ['$geosite/geosite-apple.srs'],
           'domain_suffix': [
             'apple.com',
             'icloud.com',
@@ -377,7 +447,7 @@ void main() {
           ],
         },
         {
-          'list_order': 2,
+          'list_order': 3,
           'enabled': false,
           'name': 'builtin:blockAds',
           'outbound': 'block',
@@ -391,7 +461,7 @@ void main() {
           ],
         },
         {
-          'list_order': 3,
+          'list_order': 4,
           'enabled': true,
           'name': 'builtin:bypassRegion',
           'outbound': 'direct',
@@ -399,6 +469,26 @@ void main() {
         },
       ],
     });
+  });
+
+  test('serializeRouteRulesForCore splits built-in rule_set + domain_suffix into two OR sibling rules', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final container = await open();
+    final serialized = ConfigOptionRepository.serializeRouteRulesForCore(container.read(rulesNotifierProvider));
+    final rules = (serialized['rules'] as List).cast<Map<String, dynamic>>();
+
+    final telemetryRules = rules.where((r) => r['name'] == 'builtin:blockTelemetry').toList();
+    expect(telemetryRules, hasLength(2));
+    expect(telemetryRules[0]['enabled'], isTrue);
+    expect(telemetryRules[0]['outbound'], 'block');
+    expect(telemetryRules[0].containsKey('domain_suffix'), isTrue);
+    expect(telemetryRules[0].containsKey('rule_set'), isFalse);
+    expect(telemetryRules[1]['enabled'], isTrue);
+    expect(telemetryRules[1]['outbound'], 'block');
+    expect(telemetryRules[1].containsKey('rule_set'), isTrue);
+    expect(telemetryRules[1].containsKey('domain_suffix'), isFalse);
+    expect([for (final r in rules) r['list_order']], List.generate(rules.length, (i) => i));
   });
 
   test("the system's services rule follows the platform", () async {
@@ -468,8 +558,9 @@ void main() {
 
     testWidgets('marks each built-in rule and names the region rule after the region', (tester) async {
       await show(tester);
-      expect(lock, findsNWidgets(4));
+      expect(lock, findsNWidgets(5));
       expect(find.text('Bypass LAN'), findsOneWidget);
+      expect(find.text('Telemetry and trackers'), findsOneWidget);
       expect(find.text('Android services'), findsOneWidget);
       expect(find.text('Ads and malware'), findsOneWidget);
       expect(find.text('Sites in Iran'), findsOneWidget);
@@ -479,7 +570,7 @@ void main() {
       await show(tester);
       await tester.tap(find.text('Ads and malware'));
       await tester.pumpAndSettle();
-      expect(find.text('rule page 2'), findsOneWidget);
+      expect(find.text('rule page 3'), findsOneWidget);
     });
 
     testWidgets('offers to duplicate a built-in rule on a long press, not to delete it', (tester) async {
@@ -506,14 +597,14 @@ void main() {
       await tester.tap(find.text('Other').last);
       await tester.pumpAndSettle();
       expect(find.textContaining('Sites in'), findsNothing);
-      expect(lock, findsNWidgets(3));
+      expect(lock, findsNWidgets(4));
 
       await tester.tap(find.text('Region'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('China').last);
       await tester.pumpAndSettle();
       expect(find.text('Sites in China'), findsOneWidget);
-      expect(lock, findsNWidgets(4));
+      expect(lock, findsNWidgets(5));
     });
   });
 }

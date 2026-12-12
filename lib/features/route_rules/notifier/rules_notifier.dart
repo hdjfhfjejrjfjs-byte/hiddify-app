@@ -21,6 +21,7 @@ part 'rules_notifier.g.dart';
 /// only switch and move them, and their content comes from here, so an update can change it.
 enum BuiltinRule {
   bypassLan(enabledByDefault: true),
+  blockTelemetry(enabledByDefault: true),
   systemDirect(enabledByDefault: false),
   blockAds(enabledByDefault: false),
   bypassRegion(enabledByDefault: true);
@@ -40,6 +41,7 @@ enum BuiltinRule {
 
   String present(Translations t, Region region) => switch (this) {
     bypassLan => t.pages.settings.routing.builtinRules.bypassLan,
+    blockTelemetry => t.pages.settings.routing.builtinRules.blockTelemetry,
     systemDirect => switch (defaultTargetPlatform) {
       TargetPlatform.iOS || TargetPlatform.macOS => t.pages.settings.routing.builtinRules.systemDirect.apple,
       TargetPlatform.windows => t.pages.settings.routing.builtinRules.systemDirect.microsoft,

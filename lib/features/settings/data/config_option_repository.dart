@@ -684,7 +684,7 @@ abstract class ConfigOptions {
         ),
         profile: SingboxUnblockerProfileOption(id: ref.watch(unblockerProfileId)),
       ),
-      routeRule: RouteRule(rules: ref.watch(rulesNotifierProvider)).toProto3Json()! as Map<String, dynamic>,
+      routeRule: ConfigOptionRepository.serializeRouteRulesForCore(ref.watch(rulesNotifierProvider)),
       blocklist: ref.watch(blocklistNotifierProvider.select((s) => s.toCoreJson())),
     );
   }
@@ -737,6 +737,50 @@ class ConfigOptionRepository with ExceptionHandler, InfraLogger {
   static Map<String, dynamic> keepOwnBlockQuic(Map<String, dynamic> own, Map<String, dynamic> merged) =>
       own['block-quic'] == null ? merged : {...merged, 'block-quic': own['block-quic']};
 
+  /// Serializes app route rules into proto3 JSON for `hiddify-core`.
+  ///
+  /// Built-in rules that carry both remote `rule_set`s and inline domain matchers (such as
+  /// `builtin:blockTelemetry` and `builtin:systemDirect`) are split into two adjacent sibling rules
+  /// because sing-box combines `domain_*` and `rule_set` inside a single rule with logical AND.
+  @visibleForTesting
+  static Map<String, dynamic> serializeRouteRulesForCore(List<Rule> rules) {
+    final expanded = <Rule>[];
+    for (final rule in rules) {
+      final hasDomainMatcher =
+          rule.domains.isNotEmpty ||
+          rule.domainSuffixes.isNotEmpty ||
+          rule.domainKeywords.isNotEmpty ||
+          rule.domainRegexes.isNotEmpty;
+      final hasNonDomainMatcher =
+          rule.ipCidrs.isNotEmpty ||
+          rule.sourceIpCidrs.isNotEmpty ||
+          rule.portRanges.isNotEmpty ||
+          rule.sourcePortRanges.isNotEmpty ||
+          rule.processNames.isNotEmpty ||
+          rule.processPaths.isNotEmpty ||
+          rule.packageNames.isNotEmpty ||
+          rule.protocols.isNotEmpty ||
+          rule.network != Network.all;
+      if (rule.ruleSets.isNotEmpty && hasDomainMatcher && !hasNonDomainMatcher) {
+        final inlineOnly = rule.deepCopy()..ruleSets.clear();
+        final ruleSetOnly = rule.deepCopy()
+          ..domains.clear()
+          ..domainSuffixes.clear()
+          ..domainKeywords.clear()
+          ..domainRegexes.clear();
+        expanded
+          ..add(inlineOnly)
+          ..add(ruleSetOnly);
+      } else {
+        expanded.add(rule.deepCopy());
+      }
+    }
+    for (var i = 0; i < expanded.length; i++) {
+      expanded[i].listOrder = i;
+    }
+    return RouteRule(rules: expanded).toProto3Json()! as Map<String, dynamic>;
+  }
+
   /// The kill switch on [options]: VPN mode (router mode stays, it is a VPN for the network), routes
   /// that no app goes around, and no region bypass, by the core's region rules or the region rule
   /// of the routing list. Without these, a proxy-mode app, a route around the TUN or a site of the
@@ -744,6 +788,12 @@ class ConfigOptionRepository with ExceptionHandler, InfraLogger {
   @visibleForTesting
   static Map<String, dynamic> withKillSwitch(Map<String, dynamic> options) {
     final rules = options['route-rule'] is Map ? (options['route-rule'] as Map)['rules'] : null;
+    final allowLan = options['kill-switch-allow-lan'] != false;
+    final strippedBuiltins = <String>{
+      BuiltinRule.bypassRegion.key,
+      BuiltinRule.systemDirect.key,
+      if (!allowLan) BuiltinRule.bypassLan.key,
+    };
     return {
       ...options,
       'enable-tun': true,
@@ -755,7 +805,7 @@ class ConfigOptionRepository with ExceptionHandler, InfraLogger {
           ...(options['route-rule'] as Map).cast<String, dynamic>(),
           'rules': [
             for (final rule in rules)
-              if (rule is! Map || rule['name'] != BuiltinRule.bypassRegion.key) rule,
+              if (rule is! Map || !strippedBuiltins.contains(rule['name'])) rule,
           ],
         },
     };

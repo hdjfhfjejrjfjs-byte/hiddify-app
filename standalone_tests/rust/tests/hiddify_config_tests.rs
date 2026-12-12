@@ -130,13 +130,13 @@ mod lib_tests {
             &route_rules::with_builtins_pb_json("", "ir", "ios").unwrap(),
         )
         .unwrap();
-        assert_eq!(rules_ir["1"].as_array().unwrap().len(), 4);
+        assert_eq!(rules_ir["1"].as_array().unwrap().len(), 5);
 
         let rules_other: Value = serde_json::from_str(
             &route_rules::with_builtins_pb_json("", "other", "ios").unwrap(),
         )
         .unwrap();
-        assert_eq!(rules_other["1"].as_array().unwrap().len(), 3);
+        assert_eq!(rules_other["1"].as_array().unwrap().len(), 4);
     }
 }
 

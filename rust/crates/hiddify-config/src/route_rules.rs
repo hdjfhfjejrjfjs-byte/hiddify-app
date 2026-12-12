@@ -19,14 +19,16 @@ const OUTBOUND_BLOCK: i64 = 3;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BuiltinRuleKind {
     BypassLan,
+    BlockTelemetry,
     SystemDirect,
     BlockAds,
     BypassRegion,
 }
 
 impl BuiltinRuleKind {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::BypassLan,
+        Self::BlockTelemetry,
         Self::SystemDirect,
         Self::BlockAds,
         Self::BypassRegion,
@@ -35,6 +37,7 @@ impl BuiltinRuleKind {
     pub fn short_name(self) -> &'static str {
         match self {
             Self::BypassLan => "bypassLan",
+            Self::BlockTelemetry => "blockTelemetry",
             Self::SystemDirect => "systemDirect",
             Self::BlockAds => "blockAds",
             Self::BypassRegion => "bypassRegion",
@@ -44,6 +47,7 @@ impl BuiltinRuleKind {
     pub fn key(self) -> &'static str {
         match self {
             Self::BypassLan => "builtin:bypassLan",
+            Self::BlockTelemetry => "builtin:blockTelemetry",
             Self::SystemDirect => "builtin:systemDirect",
             Self::BlockAds => "builtin:blockAds",
             Self::BypassRegion => "builtin:bypassRegion",
@@ -52,7 +56,7 @@ impl BuiltinRuleKind {
 
     pub fn enabled_by_default(self) -> bool {
         match self {
-            Self::BypassLan | Self::BypassRegion => true,
+            Self::BypassLan | Self::BlockTelemetry | Self::BypassRegion => true,
             Self::SystemDirect | Self::BlockAds => false,
         }
     }
@@ -60,6 +64,7 @@ impl BuiltinRuleKind {
     pub fn from_rule_name(name: &str) -> Option<Self> {
         match name {
             "builtin:bypassLan" => Some(Self::BypassLan),
+            "builtin:blockTelemetry" => Some(Self::BlockTelemetry),
             "builtin:systemDirect" | "builtin:appleDirect" => Some(Self::SystemDirect),
             "builtin:blockAds" => Some(Self::BlockAds),
             "builtin:bypassRegion" => Some(Self::BypassRegion),
@@ -70,6 +75,7 @@ impl BuiltinRuleKind {
     pub fn from_short_name(short: &str) -> Option<Self> {
         match short {
             "bypassLan" => Some(Self::BypassLan),
+            "blockTelemetry" => Some(Self::BlockTelemetry),
             "systemDirect" => Some(Self::SystemDirect),
             "blockAds" => Some(Self::BlockAds),
             "bypassRegion" => Some(Self::BypassRegion),
@@ -99,6 +105,48 @@ impl BuiltinRuleKind {
                         "::1/128",
                         "ff00::/8",
                         "::/128",
+                    ]),
+                );
+            }
+            Self::BlockTelemetry => {
+                rule.insert("3".to_string(), json!(self.key()));
+                rule.insert("4".to_string(), json!(OUTBOUND_BLOCK));
+                rule.insert(
+                    "5".to_string(),
+                    json!([
+                        format!("{GEOSITE_URL}/geosite-category-telemetry.srs"),
+                        format!("{GEOSITE_URL}/geosite-apple@ads.srs"),
+                    ]),
+                );
+                rule.insert(
+                    "16".to_string(),
+                    json!([
+                        "metrics.apple.com",
+                        "metrics.icloud.com",
+                        "securemetrics.apple.com",
+                        "supportmetrics.apple.com",
+                        "xp.apple.com",
+                        "idiagnostics.apple.com",
+                        "diagnostics.apple.com",
+                        "diagassets.apple.com",
+                        "iphonesubmissions.apple.com",
+                        "radarsubmissions.apple.com",
+                        "databeacon.apple.com",
+                        "datacollection.apple.com",
+                        "books-analytics-events.apple.com",
+                        "notes-analytics-events.apple.com",
+                        "stocks-analytics-events.apple.com",
+                        "weather-analytics-events.apple.com",
+                        "news-events.apple.com",
+                        "news-app-events.apple.com",
+                        "freeform-events.apple.com",
+                        "app-events.infoapps.apple.com",
+                        "fbs.smoot.apple.com",
+                        "aios-otel-collector.g.apple.com",
+                        "securemetrics.v.aaplimg.com",
+                        "supportmetrics.v.aaplimg.com",
+                        "xp.v.aaplimg.com",
+                        "iphonesubmissions.v.aaplimg.com",
                     ]),
                 );
             }
@@ -296,13 +344,37 @@ pub fn with_builtins_pb_json(
         }
     }
 
+    // Preserve canonical ordering on upgrade: if `BypassLan` already existed in saved rules and
+    // `BlockTelemetry` is being injected as a newly added built-in, insert `BlockTelemetry`
+    // immediately after `BypassLan` instead of prepending it before LAN bypass.
+    let mut deferred_telemetry: Option<Map<String, Value>> = None;
+    let has_saved_bypass_lan = rules
+        .iter()
+        .any(|r| r.get("3").and_then(Value::as_str) == Some(BuiltinRuleKind::BypassLan.key()));
+
     let mut combined = Vec::with_capacity(missing.len() + rules.len());
     for builtin in missing {
         let mut fresh = builtin.build_pb_map(platform);
         fresh.insert("2".to_string(), json!(builtin.enabled_by_default()));
-        combined.push(fresh);
+        if builtin == BuiltinRuleKind::BlockTelemetry && has_saved_bypass_lan {
+            deferred_telemetry = Some(fresh);
+        } else {
+            combined.push(fresh);
+        }
     }
-    combined.extend(rules);
+    for rule in rules {
+        let is_bypass_lan =
+            rule.get("3").and_then(Value::as_str) == Some(BuiltinRuleKind::BypassLan.key());
+        combined.push(rule);
+        if is_bypass_lan {
+            if let Some(tel) = deferred_telemetry.take() {
+                combined.push(tel);
+            }
+        }
+    }
+    if let Some(tel) = deferred_telemetry {
+        combined.push(tel);
+    }
 
     encode_rules_array(combined)
 }
@@ -336,4 +408,49 @@ pub fn duplicate_rule_pb_json(
     let insert_at = idx + 1;
     current.insert(insert_at, copy);
     Ok((encode_rules_array(current)?, insert_at as i64))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn block_telemetry_is_enabled_by_default_with_srs_and_apple_domains() {
+        let out = with_builtins_pb_json("{}", "cn", "macos").unwrap();
+        let root: Value = serde_json::from_str(&out).unwrap();
+        let rules = root["1"].as_array().unwrap();
+        assert_eq!(rules.len(), 5);
+        assert_eq!(rules[0]["3"], "builtin:bypassLan");
+        assert_eq!(rules[0]["2"], true);
+        assert_eq!(rules[1]["3"], "builtin:blockTelemetry");
+        assert_eq!(rules[1]["2"], true);
+        assert_eq!(rules[1]["4"], OUTBOUND_BLOCK);
+        let rule_sets = rules[1]["5"].as_array().unwrap();
+        assert!(rule_sets
+            .iter()
+            .any(|v| v.as_str().unwrap().ends_with("/geosite-category-telemetry.srs")));
+        let suffixes = rules[1]["16"].as_array().unwrap();
+        assert!(suffixes.iter().any(|v| v == "metrics.apple.com"));
+        assert!(suffixes.iter().any(|v| v == "xp.apple.com"));
+    }
+
+    #[test]
+    fn upgrading_saved_rules_without_block_telemetry_prepends_it_enabled() {
+        let legacy = json!({
+            "1": [
+                {"1": 0, "2": true, "3": "builtin:bypassLan", "4": OUTBOUND_DIRECT},
+                {"1": 1, "2": false, "3": "builtin:systemDirect", "4": OUTBOUND_DIRECT},
+                {"1": 2, "2": false, "3": "builtin:blockAds", "4": OUTBOUND_BLOCK},
+                {"1": 3, "2": true, "3": "builtin:bypassRegion", "4": OUTBOUND_DIRECT}
+            ]
+        })
+        .to_string();
+        let out = with_builtins_pb_json(&legacy, "cn", "macos").unwrap();
+        let root: Value = serde_json::from_str(&out).unwrap();
+        let rules = root["1"].as_array().unwrap();
+        assert_eq!(rules.len(), 5);
+        assert_eq!(rules[0]["3"], "builtin:bypassLan");
+        assert_eq!(rules[1]["3"], "builtin:blockTelemetry");
+        assert_eq!(rules[1]["2"], true);
+    }
 }
