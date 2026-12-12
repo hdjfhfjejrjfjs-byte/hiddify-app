@@ -205,7 +205,7 @@ ensure_xcode() {
 is_compatible_flutter() {
   local ver="$1"
   [[ -n "$ver" ]] || return 1
-  # 满足 pubspec.yaml ^3.38.5：>= 3.38.5 且主版本为 3
+  # 满足 pubspec.yaml ^3.47.9：>= REQUIRED_FLUTTER 且主版本一致
   local req_major cur_major
   req_major="${REQUIRED_FLUTTER%%.*}"
   cur_major="${ver%%.*}"

@@ -32,13 +32,13 @@ When contributing a complex change to the Hiddify repository, please discuss the
 Core engine changes belong in [`hiddify-core`](https://github.com/hiddify/hiddify-core). App-side Rust FFI modules live under `rust/` (built via `./scripts/build_rust.sh` or `make rust-<platform>`), and decoupled Rust, Dart, and packaging test suites live under `standalone_tests/`.
 
 ### Working with the Flutter Code
-Hiddify uses [Flutter](https://flutter.dev) (`3.38.5`), make sure that you have the correct version installed before starting development. You can use the following commands to check your installed version:
+Hiddify uses [Flutter](https://flutter.dev) (`3.47.9`), make sure that you have the correct version installed before starting development. You can use the following commands to check your installed version:
 
 ```shell
 $ flutter --version
 
 # example response
-Flutter 3.38.5 • channel stable • https://github.com/flutter/flutter.git
+Flutter 3.47.9 • channel stable • https://github.com/flutter/flutter.git
 ```
 
 
@@ -46,21 +46,17 @@ We recommend using [Visual Studio Code](https://docs.flutter.dev/development/too
 
 #### Setting up the Environment
 
-We have extensive use of code generation in the form of [freezed](https://github.com/rrousselGit/freezed), [riverpod](https://github.com/rrousselGit/riverpod), etc. So it's generate these before running the code. Execute the following make commands in order:
-Assuming you have not built `hiddify-core` from source and want to use [existing releases](https://github.com/hiddify/hiddify-core/releases) alongside local Rust FFI modules, run the following command (based on your target platform):
-
+We make extensive use of code generation (`freezed`, `riverpod`, `slang`, `drift`). Run the prepare target for your platform to fetch Dart dependencies, generate code, compile `hiddify-core` from the submodule, and build the local Rust FFI modules:
 
 - `make windows-prepare`
-- `make linux-prepare` 
+- `make linux-prepare`
 - `make macos-prepare`
 - `make ios-prepare`
 - `make android-prepare`
 
-
-##### build the `hiddify-core` from source (Optional)
-If you want to build the `hiddify-core` from source after `make prepare`, use:
+On macOS / iOS you can also use `./build.sh` (interactive wizard or CLI flags; run `./build.sh --help`). To rebuild only `hiddify-core` libraries directly:
 - `make build-windows-libs`
-- `make build-linux-libs` 
+- `make build-linux-libs`
 - `make build-macos-libs`
 - `make build-ios-libs`
 - `make build-android-libs`

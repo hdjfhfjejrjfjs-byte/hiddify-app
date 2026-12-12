@@ -13,31 +13,7 @@ GREEN  := echo -e "$(green)
 YELLOW := echo -e "$(yellow)
 DONE := $(reset)"
 
-MKDIR := mkdir -p
-RM  := rm -rf
 SEP :=/
-
-ifeq ($(OS),Windows_NT)
-    ifeq ($(IS_GITHUB_ACTIONS),)
-		# MKDIR := -mkdir
-		RM := rmdir /s /q
-		# SEP:=\\
-	endif
-endif
-
-
-# Define sed command based on the OS
-ifeq ($(OS),Windows_NT)
-    # Windows (Assume Git Bash or similar sed is available, or standard syntax)
-    SED := sed -i
-else
-	ifeq ($(shell uname),Darwin) # macOS
-    	SED :=sed -i ''
-	else # Linux
-    	SED :=sed -i
-	endif
-endif
-
 
 CORE_DIR ?= hiddify-core
 CORE_REPO_URL ?= $(shell git config -f .gitmodules submodule.hiddify-core.url 2>/dev/null || echo https://github.com/hdjfhfjejrjfjs-byte/hiddify-core.git)
@@ -46,18 +22,7 @@ SINGBOX_BRANCH ?= v5
 BINDIR=$(CORE_DIR)$(SEP)bin
 ANDROID_OUT=android$(SEP)app$(SEP)libs
 IOS_OUT=ios$(SEP)Frameworks
-DESKTOP_OUT=$(CORE_DIR)$(SEP)bin
-GEO_ASSETS_DIR=assets$(SEP)core
-
-CORE_PRODUCT_NAME=hiddify-core
-CORE_NAME=hiddify-lib
 LIB_NAME=hiddify-core
-
-ifeq ($(CHANNEL),prod)
-	CORE_URL=https://github.com/hiddify/hiddify-core/releases/download/v$(core.version)
-else
-	CORE_URL=https://github.com/hiddify/hiddify-core/releases/download/draft
-endif
 
 ifeq ($(CHANNEL),prod)
 	TARGET=lib/main_prod.dart
@@ -170,7 +135,6 @@ generate_kotlin_protos: ensure-core-submodule
 
 generate_go_protoc: ensure-core-submodule
 	make -C $(CORE_DIR) -f Makefile protos
-	echo "SED: $(SED)"
 generate_dart_protoc: ensure-core-submodule
 	mkdir -p lib/hiddifycore/generated
 	protoc --dart_out=grpc:lib/hiddifycore/generated --proto_path=$(CORE_DIR)/ $(shell find $(CORE_DIR)/v2 -name "*.proto" 2>/dev/null) google/protobuf/timestamp.proto ; \
@@ -290,10 +254,6 @@ linux-flutter-sync:
 windows-install-deps:
 	dart pub global activate fastforge
 # 	choco install innosetup -y
-	
-gen_translations: #generating missing translations using google translate
-	cd .github && bash sync_translate.sh
-	make translate
 
 android-release: android-apk-release android-aab-release
 
@@ -542,11 +502,6 @@ macos-libs: build-macos-libs
 
 ios-libs: build-ios-libs
 
-get-geo-assets:
-	echo ""
-	# curl -L https://github.com/SagerNet/sing-geoip/releases/latest/download/geoip.db -o $(GEO_ASSETS_DIR)/geoip.db
-	# curl -L https://github.com/SagerNet/sing-geosite/releases/latest/download/geosite.db -o $(GEO_ASSETS_DIR)/geosite.db
-
 build-headers: ensure-core-submodule
 	make -C $(CORE_DIR) -f Makefile headers
 	test -f $(BINDIR)/desktop.h
@@ -638,12 +593,4 @@ rust-windows:
 
 release: # Create a new tag for release.
 	@CORE_VERSION=$(core.version) bash -c ".github/change_version.sh "
-
-
-
-ios-temp-prepare: 
-	make ios-prepare
-	flutter build ios-framework
-	cd ios
-	pod install
 

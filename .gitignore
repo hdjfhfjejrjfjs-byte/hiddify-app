@@ -50,6 +50,7 @@ _unused_translations*.json
 **/*.dylib
 **/*.so
 **/*.xcframework
+ios/Frameworks/*.zip
 /dist/
 /dist_docker/
 
@@ -84,7 +85,6 @@ windows/sign.cer
 # Local-only legacy non-Rust & dead-code archive (not tracked in Git)
 /archive/
 /.agents/
-/ui_prototype/
 
 # Standalone test suite build outputs
 /standalone_tests/rust/target/
@@ -100,7 +100,5 @@ windows/sign.cer
 *.tmp
 /rust/target/
 /rust/dist/
-/macos/Frameworks/hiddify-firewall-ctl
 **/hiddify-firewall-ctl
 **/hiddify-firewall-ctl.exe
-.env

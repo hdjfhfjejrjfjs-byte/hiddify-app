@@ -250,20 +250,6 @@ build_ios() {
     esac
 }
 
-prebuild_desktop_targets() {
-    local targets=("$@")
-    [[ ${#targets[@]} -gt 0 ]] || return 0
-    local target_flags=()
-    local t
-    for t in "${targets[@]}"; do
-        ensure_target "${t}"
-        target_flags+=(--target "${t}")
-    done
-    echo "==> Parallel Cargo build (-j ${JOBS}) of hiddify-ffi + hiddify-firewall for targets: ${targets[*]}..."
-    MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET}" \
-        cargo build -j "${JOBS}" --manifest-path "${RUST_DIR}/Cargo.toml" --release -p hiddify-ffi -p hiddify-firewall ${target_flags[@]+"${target_flags[@]}"}
-}
-
 build_macos() {
     local macos_arch="${1:-${MACOS_ARCH:-universal}}"
     mkdir -p "${ROOT_DIR}/macos/Frameworks"
@@ -274,7 +260,7 @@ build_macos() {
         arm64)
             echo "==> Building arm64 libhiddify_rust.dylib + hiddify-firewall-ctl (-j ${JOBS}) for macOS..."
             if [[ "${SKIP_CARGO_BUILD:-0}" != "1" ]]; then
-                prebuild_desktop_targets aarch64-apple-darwin
+                prebuild_targets aarch64-apple-darwin
             fi
             cp -f "${RUST_DIR}/target/aarch64-apple-darwin/release/libhiddify_rust.dylib" "${out_dylib}"
             cp -f "${RUST_DIR}/target/aarch64-apple-darwin/release/hiddify-firewall-ctl" "${out_ctl}"
@@ -282,7 +268,7 @@ build_macos() {
         x86_64)
             echo "==> Building x86_64 libhiddify_rust.dylib + hiddify-firewall-ctl (-j ${JOBS}) for macOS..."
             if [[ "${SKIP_CARGO_BUILD:-0}" != "1" ]]; then
-                prebuild_desktop_targets x86_64-apple-darwin
+                prebuild_targets x86_64-apple-darwin
             fi
             cp -f "${RUST_DIR}/target/x86_64-apple-darwin/release/libhiddify_rust.dylib" "${out_dylib}"
             cp -f "${RUST_DIR}/target/x86_64-apple-darwin/release/hiddify-firewall-ctl" "${out_ctl}"
@@ -290,7 +276,7 @@ build_macos() {
         universal|all)
             echo "==> Building Universal2 libhiddify_rust.dylib + hiddify-firewall-ctl (-j ${JOBS}) for macOS..."
             if [[ "${SKIP_CARGO_BUILD:-0}" != "1" ]]; then
-                prebuild_desktop_targets aarch64-apple-darwin x86_64-apple-darwin
+                prebuild_targets aarch64-apple-darwin x86_64-apple-darwin
             fi
             lipo -create \
                 "${RUST_DIR}/target/aarch64-apple-darwin/release/libhiddify_rust.dylib" \

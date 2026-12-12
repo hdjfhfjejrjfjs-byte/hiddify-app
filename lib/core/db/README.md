@@ -2,7 +2,7 @@
 
 Local SQLite via [drift](https://drift.simonbinder.eu).
 
-> **Applies to `drift` / `drift_dev` 2.26.x** (see `pubspec.lock`). The migration
+> **Applies to `drift` / `drift_dev` 2.35.x** (see `pubspec.lock`). The migration
 > tooling and CLI change between major versions — re-check the docs if that bumps.
 >
 > Official docs: [Migrations](https://drift.simonbinder.eu/Migrations/) ·
@@ -16,8 +16,8 @@ crash the app on startup or lose profiles — treat every schema change as sensi
 - `db.dart` — **the only file edited by hand**: table definitions, `schemaVersion`, and
   the `MigrationStrategy` (`stepByStep`).
 - **Generated, do not edit:** `db.g.dart` (gitignored), `db.steps.dart` (versioned schema
-  snapshots), `schemas/db/drift_schema_vN.json`, `test/drift/db/generated/*`.
-- `test/drift/db/migration_test.dart` — hand-editable migration tests.
+  snapshots), `schemas/db/drift_schema_vN.json`, `standalone_tests/dart/test/drift/db/generated/*`.
+- `standalone_tests/dart/test/drift/db/migration_test.dart` — hand-editable migration tests.
 
 ## How it works
 
@@ -40,7 +40,7 @@ Each step gets a `Migrator m` and the **target version's `schema` snapshot** —
    ```sh
    dart run drift_dev schema dump lib/core/db/db.dart lib/core/db/schemas/db
    dart run drift_dev schema steps lib/core/db/schemas/db lib/core/db/db.steps.dart
-   dart run drift_dev schema generate --data-classes --companions lib/core/db/schemas/db test/drift/db/generated
+   dart run drift_dev schema generate --data-classes --companions lib/core/db/schemas/db standalone_tests/dart/test/drift/db/generated
    ```
 3. Add the matching step in `stepByStep`, e.g.:
    ```dart
@@ -50,7 +50,7 @@ Each step gets a `Migrator m` and the **target version's `schema` snapshot** —
    ```
    (Other ops: `dropColumn`, `renameColumn`, `createTable`, `alterTable(TableMigration(...))`.)
 4. Regenerate main code: `dart run build_runner build --delete-conflicting-outputs`
-5. Test: `flutter test test/drift/db/migration_test.dart` — the "simple migrations" group
+5. Test: `(cd standalone_tests/dart && flutter test test/drift/db/migration_test.dart)` — the "simple migrations" group
    auto-tests every version pair. Only add a data-integrity test when a step *transforms
    existing data* (changes a column's type/constraints); add-only-column steps don't need one.
 

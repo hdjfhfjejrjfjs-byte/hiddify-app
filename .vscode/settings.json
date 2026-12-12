@@ -19,7 +19,9 @@
         "**/.git/objects/**": true,
         "**/.dart_tool/**": true,
         "**/build/**": true,
+        "**/build_output/**": true,
         "**/dist/**": true,
+        "**/archive/**": true,
         "**/node_modules/**": true,
         "**/.venv/**": true,
         "**/ios/Pods/**": true,
@@ -32,7 +34,9 @@
     "search.exclude": {
         "**/.dart_tool": true,
         "**/build": true,
+        "**/build_output": true,
         "**/dist": true,
+        "**/archive": true,
         "**/node_modules": true,
         "**/.venv": true,
         "**/ios/Pods": true,
@@ -52,5 +56,5 @@
     "git.repositoryScanMaxDepth": 1,
     "git.autoRepositoryDetection": "openEditors",
 
-    "dart.analysisExcludedFolders": ["hiddify-core", "rust/target", "standalone_tests", "build", "dist", ".dart_tool"]
+    "dart.analysisExcludedFolders": ["hiddify-core", "rust/target", "standalone_tests", "archive", "build", "build_output", "dist", ".dart_tool"]
 }

@@ -133,6 +133,15 @@ probe_repo_update() {
   fi
 }
 
+_build_scripts_hash() {
+  (
+    shasum -a 256 "$SCRIPT_DIR/build.sh" 2>/dev/null || true
+    for f in "$SCRIPT_DIR"/scripts/build_lib/*.sh; do
+      [[ -f "$f" ]] && shasum -a 256 "$f" 2>/dev/null || true
+    done
+  ) | shasum -a 256 | awk '{print $1}'
+}
+
 sync_main_app_repo() {
   local branch="$1"
   if repo_has_local_edits "$ROOT_DIR"; then
@@ -140,7 +149,7 @@ sync_main_app_repo() {
     return 1
   fi
   local before_script_hash after_script_hash
-  before_script_hash="$(shasum -a 256 "$SCRIPT_DIR/build.sh" 2>/dev/null | awk '{print $1}' || true)"
+  before_script_hash="$(_build_scripts_hash)"
 
   log_info "正在同步 hiddify-app (origin/$branch)..."
   if git_https_cmd "$ROOT_DIR" fetch --no-tags origin "$branch" \
@@ -148,9 +157,9 @@ sync_main_app_repo() {
     local new_head
     new_head="$(git -C "$ROOT_DIR" rev-parse --short=7 HEAD 2>/dev/null || echo 'unknown')"
     log_ok "hiddify-app 已更新至 $new_head"
-    after_script_hash="$(shasum -a 256 "$SCRIPT_DIR/build.sh" 2>/dev/null | awk '{print $1}' || true)"
+    after_script_hash="$(_build_scripts_hash)"
     if [[ -n "$before_script_hash" && "$before_script_hash" != "$after_script_hash" ]]; then
-      log_info "检测到 build.sh 本身已更新，正在自动重新加载新版构建脚本..."
+      log_info "检测到构建脚本 (build.sh / scripts/build_lib/*.sh) 已更新，正在自动重新加载..."
       tui_cleanup
       exec "$SCRIPT_DIR/build.sh"
     fi

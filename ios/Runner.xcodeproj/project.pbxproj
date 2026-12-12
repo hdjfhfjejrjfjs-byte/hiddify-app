@@ -46,8 +46,6 @@
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		A11F1501294A63AB00263BE1 /* MtlsGrpcSmokeTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11F1511294A618700263BE1 /* MtlsGrpcSmokeTest.swift */; };
-		A11F1502294A63AB00263BE2 /* mtls_client.crt in Resources */ = {isa = PBXBuildFile; fileRef = A11F1512294A618700263BE2 /* mtls_client.crt */; };
-		A11F1503294A63AB00263BE3 /* mtls_client.p12 in Resources */ = {isa = PBXBuildFile; fileRef = A11F1513294A618700263BE3 /* mtls_client.p12 */; };
 		A11F1504294A63AB00263BE4 /* HiddifyCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 413270682C8A9BA2003A1E9B /* HiddifyCore.xcframework */; };
 		C5867E4FF87978F6963D1985 /* WidgetShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56834DF8BA9C4AF0FDD16502 /* WidgetShared.swift */; };
 		C8F35DFE592D031BCA207D6B /* FilePath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03E392CE2ADDEFC8000ADF15 /* FilePath.swift */; };
@@ -130,33 +128,8 @@
 		03E392D12ADDF1F4000ADF15 /* ExtensionPlatformInterface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionPlatformInterface.swift; sourceTree = "<group>"; };
 		03E392D32ADDF262000ADF15 /* Extension+RunBlocking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Extension+RunBlocking.swift"; sourceTree = "<group>"; };
 		040FA3EB0673B72D60CC7145 /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
-		0736954E2B1FEB3E007249BE /* mobile_scanner.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = mobile_scanner.xcframework; path = ../build/ios/framework/Release/mobile_scanner.xcframework; sourceTree = "<group>"; };
 		0736958A2B3AC96D007249BE /* Bundle+Properties.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Bundle+Properties.swift"; sourceTree = "<group>"; };
 		0736958E2B3B8047007249BE /* PlatformMethodHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformMethodHandler.swift; sourceTree = "<group>"; };
-		07A63A832B1E728C00CAFA4D /* Release */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Release; path = ../build/ios/framework/release; sourceTree = "<group>"; };
-		07A63A842B1E72AE00CAFA4D /* App.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = App.xcframework; path = ../build/ios/framework/release/App.xcframework; sourceTree = "<group>"; };
-		07A63A872B1E72C800CAFA4D /* Flutter.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = Flutter.xcframework; path = ../build/ios/framework/release/Flutter.xcframework; sourceTree = "<group>"; };
-		07A63A8C2B1E72FA00CAFA4D /* GTMSessionFetcher.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = GTMSessionFetcher.xcframework; path = ../build/ios/framework/release/GTMSessionFetcher.xcframework; sourceTree = "<group>"; };
-		07A63A8D2B1E72FB00CAFA4D /* package_info_plus.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = package_info_plus.xcframework; path = ../build/ios/framework/release/package_info_plus.xcframework; sourceTree = "<group>"; };
-		07A63A8E2B1E72FB00CAFA4D /* SentryPrivate.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = SentryPrivate.xcframework; path = ../build/ios/framework/release/SentryPrivate.xcframework; sourceTree = "<group>"; };
-		07A63A8F2B1E72FB00CAFA4D /* share_plus.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = share_plus.xcframework; path = ../build/ios/framework/release/share_plus.xcframework; sourceTree = "<group>"; };
-		07A63A902B1E72FB00CAFA4D /* url_launcher_ios.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = url_launcher_ios.xcframework; path = ../build/ios/framework/release/url_launcher_ios.xcframework; sourceTree = "<group>"; };
-		07A63A912B1E72FB00CAFA4D /* mobile_scanner.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = mobile_scanner.xcframework; path = ../build/ios/framework/release/mobile_scanner.xcframework; sourceTree = "<group>"; };
-		07A63A922B1E72FB00CAFA4D /* sqlite3_flutter_libs.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = sqlite3_flutter_libs.xcframework; path = ../build/ios/framework/release/sqlite3_flutter_libs.xcframework; sourceTree = "<group>"; };
-		07A63A942B1E72FB00CAFA4D /* flutter_native_splash.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = flutter_native_splash.xcframework; path = ../build/ios/framework/release/flutter_native_splash.xcframework; sourceTree = "<group>"; };
-		07A63A952B1E72FB00CAFA4D /* FBLPromises.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = FBLPromises.xcframework; path = ../build/ios/framework/release/FBLPromises.xcframework; sourceTree = "<group>"; };
-		07A63A962B1E72FB00CAFA4D /* GoogleUtilities.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = GoogleUtilities.xcframework; path = ../build/ios/framework/release/GoogleUtilities.xcframework; sourceTree = "<group>"; };
-		07A63A972B1E72FB00CAFA4D /* device_info_plus.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = device_info_plus.xcframework; path = ../build/ios/framework/release/device_info_plus.xcframework; sourceTree = "<group>"; };
-		07A63A982B1E72FB00CAFA4D /* GoogleDataTransport.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = GoogleDataTransport.xcframework; path = ../build/ios/framework/release/GoogleDataTransport.xcframework; sourceTree = "<group>"; };
-		07A63A992B1E72FB00CAFA4D /* sentry_flutter.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = sentry_flutter.xcframework; path = ../build/ios/framework/release/sentry_flutter.xcframework; sourceTree = "<group>"; };
-		07A63A9A2B1E72FB00CAFA4D /* protocol_handler.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = protocol_handler.xcframework; path = ../build/ios/framework/release/protocol_handler.xcframework; sourceTree = "<group>"; };
-		07A63A9B2B1E72FC00CAFA4D /* sqlite3.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = sqlite3.xcframework; path = ../build/ios/framework/release/sqlite3.xcframework; sourceTree = "<group>"; };
-		07A63A9C2B1E72FC00CAFA4D /* GoogleToolboxForMac.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = GoogleToolboxForMac.xcframework; path = ../build/ios/framework/release/GoogleToolboxForMac.xcframework; sourceTree = "<group>"; };
-		07A63A9D2B1E72FC00CAFA4D /* GoogleUtilitiesComponents.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = GoogleUtilitiesComponents.xcframework; path = ../build/ios/framework/release/GoogleUtilitiesComponents.xcframework; sourceTree = "<group>"; };
-		07A63A9E2B1E72FC00CAFA4D /* nanopb.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = nanopb.xcframework; path = ../build/ios/framework/release/nanopb.xcframework; sourceTree = "<group>"; };
-		07A63A9F2B1E72FC00CAFA4D /* path_provider_foundation.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = path_provider_foundation.xcframework; path = ../build/ios/framework/release/path_provider_foundation.xcframework; sourceTree = "<group>"; };
-		07A63AA02B1E72FC00CAFA4D /* shared_preferences_foundation.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = shared_preferences_foundation.xcframework; path = ../build/ios/framework/release/shared_preferences_foundation.xcframework; sourceTree = "<group>"; };
-		07A63AA12B1E72FC00CAFA4D /* Sentry.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = Sentry.xcframework; path = ../build/ios/framework/release/Sentry.xcframework; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		2B82840EA2D26551C9980011 /* HiddifyWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = HiddifyWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -190,8 +163,6 @@
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		9AC67B4DCF829F5B6F63AA7D /* Pods-Runner-HiddifyPacketTunnel.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner-HiddifyPacketTunnel.release.xcconfig"; path = "Target Support Files/Pods-Runner-HiddifyPacketTunnel/Pods-Runner-HiddifyPacketTunnel.release.xcconfig"; sourceTree = "<group>"; };
 		A11F1511294A618700263BE1 /* MtlsGrpcSmokeTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MtlsGrpcSmokeTest.swift; sourceTree = "<group>"; };
-		A11F1512294A618700263BE2 /* mtls_client.crt */ = {isa = PBXFileReference; lastKnownFileType = text; path = mtls_client.crt; sourceTree = "<group>"; };
-		A11F1513294A618700263BE3 /* mtls_client.p12 */ = {isa = PBXFileReference; lastKnownFileType = file; path = mtls_client.p12; sourceTree = "<group>"; };
 		ACB69F3816167B6DA665749A /* Shabnam.ttf */ = {isa = PBXFileReference; includeInIndex = 1; path = Shabnam.ttf; sourceTree = "<group>"; };
 		AFB1F7CC796AACFE229D1F89 /* HiddifyWidgetViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HiddifyWidgetViews.swift; sourceTree = "<group>"; };
 		B12D089C9529CC6B13D0D593 /* Profile.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Profile.xcconfig; path = Flutter/Profile.xcconfig; sourceTree = "<group>"; };
@@ -348,7 +319,6 @@
 			children = (
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
 				A11F1511294A618700263BE1 /* MtlsGrpcSmokeTest.swift */,
-				A11F1514294A618700263BE4 /* Fixtures */,
 			);
 			path = RunnerTests;
 			sourceTree = "<group>";
@@ -423,45 +393,11 @@
 			path = Runner;
 			sourceTree = "<group>";
 		};
-		A11F1514294A618700263BE4 /* Fixtures */ = {
-			isa = PBXGroup;
-			children = (
-				A11F1512294A618700263BE2 /* mtls_client.crt */,
-				A11F1513294A618700263BE3 /* mtls_client.p12 */,
-			);
-			path = Fixtures;
-			sourceTree = "<group>";
-		};
 		B8133545EEE13EDD5549E6A3 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
 				413270682C8A9BA2003A1E9B /* HiddifyCore.xcframework */,
 				C0DE00000000000000000021 /* HiddifyRust.xcframework */,
-				0736954E2B1FEB3E007249BE /* mobile_scanner.xcframework */,
-				07A63A972B1E72FB00CAFA4D /* device_info_plus.xcframework */,
-				07A63A952B1E72FB00CAFA4D /* FBLPromises.xcframework */,
-				07A63A942B1E72FB00CAFA4D /* flutter_native_splash.xcframework */,
-				07A63A982B1E72FB00CAFA4D /* GoogleDataTransport.xcframework */,
-				07A63A9C2B1E72FC00CAFA4D /* GoogleToolboxForMac.xcframework */,
-				07A63A962B1E72FB00CAFA4D /* GoogleUtilities.xcframework */,
-				07A63A9D2B1E72FC00CAFA4D /* GoogleUtilitiesComponents.xcframework */,
-				07A63A8C2B1E72FA00CAFA4D /* GTMSessionFetcher.xcframework */,
-				07A63A912B1E72FB00CAFA4D /* mobile_scanner.xcframework */,
-				07A63A9E2B1E72FC00CAFA4D /* nanopb.xcframework */,
-				07A63A8D2B1E72FB00CAFA4D /* package_info_plus.xcframework */,
-				07A63A9F2B1E72FC00CAFA4D /* path_provider_foundation.xcframework */,
-				07A63A9A2B1E72FB00CAFA4D /* protocol_handler.xcframework */,
-				07A63A992B1E72FB00CAFA4D /* sentry_flutter.xcframework */,
-				07A63AA12B1E72FC00CAFA4D /* Sentry.xcframework */,
-				07A63A8E2B1E72FB00CAFA4D /* SentryPrivate.xcframework */,
-				07A63A8F2B1E72FB00CAFA4D /* share_plus.xcframework */,
-				07A63AA02B1E72FC00CAFA4D /* shared_preferences_foundation.xcframework */,
-				07A63A922B1E72FB00CAFA4D /* sqlite3_flutter_libs.xcframework */,
-				07A63A9B2B1E72FC00CAFA4D /* sqlite3.xcframework */,
-				07A63A902B1E72FB00CAFA4D /* url_launcher_ios.xcframework */,
-				07A63A872B1E72C800CAFA4D /* Flutter.xcframework */,
-				07A63A842B1E72AE00CAFA4D /* App.xcframework */,
-				07A63A832B1E728C00CAFA4D /* Release */,
 				60F1D4AAC33ACF5C8307310D /* Pods_Runner.framework */,
 				03E392B72ADDA00E000ADF15 /* NetworkExtension.framework */,
 				30560DB3EFDF5E86AAD00AB8 /* Pods_RunnerTests.framework */,
@@ -623,8 +559,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A11F1502294A63AB00263BE2 /* mtls_client.crt in Resources */,
-				A11F1503294A63AB00263BE3 /* mtls_client.p12 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1130,8 +1064,6 @@
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				LD_RUNPATH_SEARCH_PATHS = (
-					"$(PROJECT_DIR)/build/ios/framework/$(CONFIGURATION)",
-					"$(PROJECT_DIR)/../build/ios/framework/$(CONFIGURATION)",
 					"$(SDKROOT)/usr/lib/swift",
 					"$(TOOLCHAIN_DIR)/usr/lib/swift-5.5/$(PLATFORM_NAME)",
 					"$(inherited)",
@@ -1372,8 +1304,6 @@
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				LD_RUNPATH_SEARCH_PATHS = (
-					"$(PROJECT_DIR)/build/ios/framework/$(CONFIGURATION)",
-					"$(PROJECT_DIR)/../build/ios/framework/$(CONFIGURATION)",
 					"$(SDKROOT)/usr/lib/swift",
 					"$(TOOLCHAIN_DIR)/usr/lib/swift-5.5/$(PLATFORM_NAME)",
 					"$(inherited)",
@@ -1423,8 +1353,6 @@
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				LD_RUNPATH_SEARCH_PATHS = (
-					"$(PROJECT_DIR)/build/ios/framework/$(CONFIGURATION)",
-					"$(PROJECT_DIR)/../build/ios/framework/$(CONFIGURATION)",
 					"$(SDKROOT)/usr/lib/swift",
 					"$(TOOLCHAIN_DIR)/usr/lib/swift-5.5/$(PLATFORM_NAME)",
 					"$(inherited)",

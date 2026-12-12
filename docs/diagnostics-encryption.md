@@ -29,12 +29,12 @@ diagnostics-<time>/
                            the background core's own zip
 ```
 
-The core makes the whole report and encrypts it (`hiddify-core/rust`),
-so a report the core makes on its own is encrypted the same way as
-one the app asks for; the app only adds its own files: `ExtraFiles` (its logs, `app-info.json`,
-the user's description) go in the sensitive part, `GenericFiles` (its exceptions with their stack
-traces) stay readable. The text is scrubbed of
-addresses, links and secrets before it is encrypted.
+Both `hiddify-core/rust` and the app-side Rust diagnostics exporter (`rust/crates/hiddify-diagnostics/src/report_export.rs`)
+produce the same two-part scrubbed + `age`-encrypted ZIP layout: the core produces reports when running,
+while `hiddify-diagnostics` provides the app-side exporter and fallback when the core is offline.
+The app supplies its own files: `ExtraFiles` (its logs, `app-info.json`, the user's description) go in the
+sensitive part, while `GenericFiles` (its exceptions with their stack traces) stay readable. All text is
+scrubbed of addresses, links, and secrets before encryption.
 
 **Local only** is the only way to get the sensitive part in the clear: it has two buttons,
 **Save** (the same file the other ways send) and **Save an unencrypted copy**
@@ -53,15 +53,11 @@ the user to look inside.
    Keep `hiddify-diagnostics.key` private and backed up: a report encrypted to it can not be
    opened without it.
 
-2. Put the public key (`age1…`) in the hiddify-core repository's `DIAGNOSTICS_PUBLIC_KEY` Actions
-   secret. The core's Makefile passes `DIAGNOSTICS_PUBLIC_KEY` at compile time when the variable is
-   set, and stops the build when it is not an age key; `build.yml` passes the secret to every core
-   build, the standalone binaries too. A local build gets it the same way:
-   `make macos DIAGNOSTICS_PUBLIC_KEY=age1…`. Without it, the embedded diagnostics public key
-   is empty and reports are in the clear.
-
-The app build needs nothing: it asks the core for the report and the core answers whether it is
-encrypted (`ExportDiagnosticsResponse.encrypted`).
+2. Provide the public key (`age1…`) via the `DIAGNOSTICS_PUBLIC_KEY` environment variable / Actions
+   secret when building `hiddify-core` (passed by its Makefile at compile time) and/or when building the
+   app-side Rust library (`rust/crates/hiddify-diagnostics` reads `DIAGNOSTICS_PUBLIC_KEY` at compile
+   time / runtime export). Without it, the embedded diagnostics public key is empty and reports are
+   written unencrypted.
 
 ## What changes in a build with a key
 

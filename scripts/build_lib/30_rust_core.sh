@@ -520,7 +520,7 @@ prepare_core_libs() {
   fi
 
   local core_targets=() app_rust_targets=() needed_rust_targets=()
-  if [[ "$PLATFORM" == "all" || "$PLATFORM" == "macos" ]]; then
+  if [[ "$need_macos_core" == true || "$need_macos_rust" == true ]]; then
     local mac_triples=()
     case "$MACOS_ARCH" in
       arm64)  mac_triples=(aarch64-apple-darwin) ;;

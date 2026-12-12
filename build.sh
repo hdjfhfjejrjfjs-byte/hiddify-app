@@ -146,7 +146,12 @@ for non-interactive macOS / iOS builds:
   --channel <prod|dev>             Build channel / Dart entrypoint (default: prod)
   --sign <auto|unsigned|adhoc>     Code signing mode (also accepts developer-id, signed, app-store)
   --skip-codegen                   Skip build_runner / slang when generated files exist
+  --skip-rust                      Skip compiling hiddify-core and Rust FFI libraries
   --force                          Force rebuild of Rust FFI, hiddify-core, and dependencies
+  --dmg                            Package macOS .app into a distributable .dmg image
+  --clean                          Clean Flutter and native build caches before building
+  --check-only                     Verify toolchains, SDKs, and signing setup without building
+  --trollstore                     Build unsigned iOS IPA configured for TrollStore installation
   -h, --help                       Show this help message and exit
 EOF
 }
