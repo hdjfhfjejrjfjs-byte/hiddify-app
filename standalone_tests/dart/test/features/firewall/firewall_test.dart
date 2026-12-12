@@ -752,4 +752,75 @@ void main() {
 
     addTearDown(() => unawaited(connCtrl.close()));
   });
+
+  testWidgets('FirewallOptionsPage uses balanced horizontal banner and 3-column mode grid on desktop', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(680, 680);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    SharedPreferences.setMockInitialValues({'kill_switch_mode': 'strict'});
+    final prefs = await SharedPreferences.getInstance();
+    final connCtrl = StreamController<ConnectionStatus>.broadcast();
+    final fakeRepo = _FakeFirewallRepository();
+    final builtTranslations = (await tester.runAsync(AppLocale.zhCn.build))!;
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+        translationsProvider.overrideWith((_) => Future.value(builtTranslations)),
+        appDirectoriesProvider.overrideWith(() => _StubAppDirectories(tempDir)),
+        connectionNotifierProvider.overrideWith(() => _ControllableConnectionNotifier(connCtrl)),
+        mainOutboundsNotifierProvider.overrideWith(_EmptyMainOutbounds.new),
+        activeProfileProvider.overrideWith(_StubActiveProfile.new),
+        firewallRepositoryProvider.overrideWithValue(fakeRepo),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(() => unawaited(connCtrl.close()));
+
+    await container.read(sharedPreferencesProvider.future);
+    await container.read(translationsProvider.future);
+    await container.read(appDirectoriesProvider.future);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme(AppThemeMode.black, 'zh-CN').darkTheme(null).copyWith(platform: TargetPlatform.macOS),
+          home: const Scaffold(body: FirewallOptionsPage(embedded: true)),
+        ),
+      ),
+    );
+    connCtrl.add(const Connected());
+    await tester.pumpAndSettle();
+
+    // 1. Adaptive switch theme on macOS uses ColorScheme.primary rather than Cupertino neon green
+    final theme = Theme.of(tester.element(find.byKey(const ValueKey('firewall_options_list'))));
+    final adaptedSwitchTheme = theme.getAdaptation<SwitchThemeData>()!.adapt(theme, const SwitchThemeData());
+    expect(adaptedSwitchTheme.trackColor!.resolve({WidgetState.selected}), theme.colorScheme.primary);
+
+    // 2. Status banner lays out action buttons to the right of the status headline and renders · separator
+    final headlineRect = tester.getRect(find.text(builtTranslations.pages.settings.firewall.statusActive));
+    final inspectBtnRect = tester.getRect(find.byKey(const ValueKey('firewall_inspect_rules_btn')));
+    expect(inspectBtnRect.left, greaterThan(headlineRect.right));
+    expect(find.text('·'), findsOneWidget);
+
+    // 3. All 3 mode cards align side-by-side in one equal-height horizontal row
+    final offRect = tester.getRect(find.byKey(const ValueKey('firewall_mode_card_off')));
+    final softRect = tester.getRect(find.byKey(const ValueKey('firewall_mode_card_soft')));
+    final strictRect = tester.getRect(find.byKey(const ValueKey('firewall_mode_card_strict')));
+    expect((offRect.top - softRect.top).abs(), lessThan(1.0));
+    expect((softRect.top - strictRect.top).abs(), lessThan(1.0));
+    expect((offRect.height - strictRect.height).abs(), lessThan(1.0));
+    expect(offRect.right, lessThan(softRect.left));
+    expect(softRect.right, lessThan(strictRect.left));
+
+    // 4. Compact horizontal layout brings multiple leak protection toggles into initial viewport
+    final allowLanRect = tester.getRect(find.byKey(const ValueKey('firewall_switch_allow_lan')));
+    final blockIpv6Rect = tester.getRect(find.byKey(const ValueKey('firewall_switch_block_ipv6')));
+    expect(allowLanRect.bottom, lessThanOrEqualTo(680));
+    expect(blockIpv6Rect.bottom, lessThanOrEqualTo(680));
+    expect(tester.takeException(), isNull);
+  });
 }

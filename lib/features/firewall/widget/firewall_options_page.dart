@@ -242,171 +242,276 @@ class FirewallOptionsPage extends ConsumerWidget {
             _ => (scheme.onSurfaceVariant, Icons.shield_outlined, text.statusOff),
           };
 
+    final statusBannerBorderRadius = BorderRadius.circular(12);
+    final innerCardShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.55)),
+    );
+
+    final statusActions = <Widget>[
+      if (!isAndroidBackend)
+        OutlinedButton.icon(
+          key: const ValueKey('firewall_inspect_rules_btn'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: scheme.onSurface,
+            backgroundColor: scheme.surfaceContainerHigh.withValues(alpha: 0.72),
+            side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.75)),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            minimumSize: const Size(0, 34),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.compact,
+          ),
+          icon: const Icon(Icons.code_rounded, size: 15),
+          label: Text(text.inspectRules),
+          onPressed: () => showFirewallRulePreviewSheet(context, ref, t),
+        ),
+      if (!isAndroidBackend && (mode.isEnabled || status.active || status.installedInKernel))
+        OutlinedButton.icon(
+          key: const ValueKey('firewall_emergency_reset_btn'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: semantic.danger,
+            backgroundColor: Color.alphaBlend(
+              semantic.danger.withValues(alpha: 0.14),
+              scheme.surfaceContainerHigh,
+            ),
+            side: BorderSide(color: semantic.danger.withValues(alpha: 0.45)),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            minimumSize: const Size(0, 34),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.compact,
+          ),
+          icon: const Icon(Icons.restart_alt_rounded, size: 15),
+          label: Text(text.emergencyReset),
+          onPressed: () async {
+            final st = await ref.read(firewallNotifierProvider.notifier).emergencyReset();
+            final notifier = ref.read(inAppNotificationControllerProvider);
+            if (st.ok && !st.installedInKernel) {
+              notifier.showSuccessToast(text.emergencyResetDone);
+            } else {
+              notifier.showErrorToast(st.lastError ?? text.privilegeNeeded);
+            }
+          },
+        ),
+      if (isAndroidBackend) ...[
+        FilledButton.tonalIcon(
+          key: const ValueKey('firewall_android_vpn_settings_btn'),
+          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+          label: Text(text.openSystemVpnSettings),
+          onPressed: () => _platformChannel.invokeMethod<void>('open_vpn_settings'),
+        ),
+        OutlinedButton.icon(
+          key: const ValueKey('firewall_android_refresh_btn'),
+          icon: const Icon(Icons.refresh_rounded, size: 16),
+          label: Text(t.pages.home.map.live.refreshNow),
+          onPressed: () => ref.read(firewallNotifierProvider.notifier).refreshPlatformStatus(),
+        ),
+      ],
+    ];
+
+    final statusSummary = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(statusIcon, color: statusColor, size: 20),
+            const Gap(8),
+            Flexible(
+              child: Text(
+                statusHeadline,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: statusColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const Gap(4),
+        Wrap(
+          spacing: 6,
+          runSpacing: 2,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              text.backendLabel(backend: status.backend.displayLabel),
+              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            if (status.active && status.activeRuleCount > 0) ...[
+              Text(
+                '·',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                text.rulesCount(n: status.activeRuleCount),
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+
+    final leakProtectionTiles = <Widget>[
+      SwitchListTile.adaptive(
+        key: const ValueKey('firewall_switch_allow_lan'),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+        secondary: Icon(Icons.lan_rounded, size: 22, color: scheme.onSurfaceVariant),
+        title: Text(text.allowLan),
+        subtitle: Text(text.allowLanHint),
+        value: allowLan,
+        onChanged: ref.read(firewallNotifierProvider.notifier).setAllowLan,
+      ),
+      if (isHostFirewall)
+        SwitchListTile.adaptive(
+          key: const ValueKey('firewall_switch_block_ipv6'),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+          secondary: Icon(Icons.vpn_lock_rounded, size: 22, color: scheme.onSurfaceVariant),
+          title: Text(text.blockIpv6),
+          subtitle: Text(text.blockIpv6Hint),
+          value: blockIpv6,
+          onChanged: ref.read(firewallNotifierProvider.notifier).setBlockIpv6,
+        ),
+      SwitchListTile.adaptive(
+        key: const ValueKey('firewall_switch_dns_protection'),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+        secondary: Icon(Icons.dns_rounded, size: 22, color: scheme.onSurfaceVariant),
+        title: Text(text.dnsLeakProtection),
+        subtitle: Text(text.dnsLeakProtectionHint),
+        value: dnsProtection,
+        onChanged: ref.read(firewallNotifierProvider.notifier).setDnsLeakProtection,
+      ),
+      SwitchListTile.adaptive(
+        key: const ValueKey('firewall_switch_hold_to_stop'),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+        secondary: Icon(Icons.touch_app_rounded, size: 22, color: scheme.onSurfaceVariant),
+        title: Text(t.pages.killSwitch.hold),
+        subtitle: Text(t.pages.killSwitch.holdSubtitle),
+        value: holdToStop,
+        onChanged: ref.read(firewallNotifierProvider.notifier).setHoldToStop,
+      ),
+    ];
+
     final list = ListView(
       key: const ValueKey('firewall_options_list'),
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       children: [
-        // 1. Live Engine Status Card
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: Color.alphaBlend(statusColor.withValues(alpha: 0.10), scheme.surfaceContainer),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: statusColor.withValues(alpha: 0.40)),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(statusIcon, color: statusColor, size: 22),
-                      const Gap(10),
-                      Expanded(
-                        child: Text(
-                          statusHeadline,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            color: statusColor,
-                            fontWeight: FontWeight.w600,
+        // 1. Live Engine Status Banner
+        DecoratedBox(
+          key: const ValueKey('firewall_status_banner'),
+          decoration: BoxDecoration(
+            color: Color.alphaBlend(statusColor.withValues(alpha: 0.08), scheme.surfaceContainer),
+            borderRadius: statusBannerBorderRadius,
+            border: Border.all(color: statusColor.withValues(alpha: 0.34)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final horizontalHeader = constraints.maxWidth >= 460 && statusActions.isNotEmpty;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (horizontalHeader)
+                      Row(
+                        children: [
+                          Expanded(child: statusSummary),
+                          const Gap(12),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.end,
+                            children: statusActions,
                           ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Gap(6),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 4,
-                    children: [
+                        ],
+                      )
+                    else
+                      statusSummary,
+                    if (status.leftoverRecovered) ...[
+                      const Gap(8),
                       Text(
-                        text.backendLabel(backend: status.backend.displayLabel),
-                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                        text.leftoverRecovered,
+                        style: theme.textTheme.bodySmall?.copyWith(color: semantic.info),
                       ),
-                      if (status.active && status.activeRuleCount > 0)
-                        Text(
-                          text.rulesCount(n: status.activeRuleCount),
-                          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                        ),
                     ],
-                  ),
-                  if (status.leftoverRecovered) ...[
-                    const Gap(6),
-                    Text(
-                      text.leftoverRecovered,
-                      style: theme.textTheme.bodySmall?.copyWith(color: semantic.info),
-                    ),
-                  ],
-                  if (requiresTunNotice) ...[
-                    const Gap(6),
-                    Text(
-                      text.statusRequiresTunHint,
-                      key: const ValueKey('firewall_requires_tun_hint'),
-                      style: theme.textTheme.bodySmall?.copyWith(color: semantic.info),
-                    ),
-                  ],
-                  if (isAndroidBackend && !status.strictLockdown) ...[
-                    const Gap(6),
-                    Text(
-                      text.statusAndroidLockdownHint,
-                      key: const ValueKey('firewall_android_lockdown_hint'),
-                      style: theme.textTheme.bodySmall?.copyWith(color: semantic.info),
-                    ),
-                  ],
-                  if (status.lastError != null && status.lastError!.trim().isNotEmpty) ...[
-                    const Gap(8),
-                    DecoratedBox(
-                      key: const ValueKey('firewall_last_error_banner'),
-                      decoration: BoxDecoration(
-                        color: scheme.errorContainer.withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(10),
+                    if (requiresTunNotice) ...[
+                      const Gap(8),
+                      Text(
+                        text.statusRequiresTunHint,
+                        key: const ValueKey('firewall_requires_tun_hint'),
+                        style: theme.textTheme.bodySmall?.copyWith(color: semantic.info),
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(Icons.error_outline_rounded, size: 16, color: scheme.error),
-                            const Gap(8),
-                            Expanded(
-                              child: SelectableText(
-                                status.lastError!,
-                                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onErrorContainer),
+                    ],
+                    if (isAndroidBackend && !status.strictLockdown) ...[
+                      const Gap(8),
+                      Text(
+                        text.statusAndroidLockdownHint,
+                        key: const ValueKey('firewall_android_lockdown_hint'),
+                        style: theme.textTheme.bodySmall?.copyWith(color: semantic.info),
+                      ),
+                    ],
+                    if (status.lastError != null && status.lastError!.trim().isNotEmpty) ...[
+                      const Gap(8),
+                      DecoratedBox(
+                        key: const ValueKey('firewall_last_error_banner'),
+                        decoration: BoxDecoration(
+                          color: scheme.errorContainer.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.error_outline_rounded, size: 16, color: scheme.error),
+                              const Gap(8),
+                              Expanded(
+                                child: SelectableText(
+                                  status.lastError!,
+                                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onErrorContainer),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                  if (status.needsDesktopPrivilege) ...[
-                    const Gap(8),
-                    Row(
-                      children: [
-                        Icon(Icons.admin_panel_settings_outlined, size: 16, color: scheme.error),
-                        const Gap(6),
-                        Expanded(
-                          child: Text(
-                            text.privilegeNeeded,
-                            style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
-                          ),
-                        ),
-                        if (status.elevationAvailable)
-                          TextButton(
-                            key: const ValueKey('firewall_elevate_btn'),
-                            onPressed: () => ref.read(firewallNotifierProvider.notifier).requestElevationAndApply(),
-                            child: Text(text.elevateAction),
-                          ),
-                      ],
-                    ),
-                  ],
-                  const Gap(10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      if (!isAndroidBackend)
-                        OutlinedButton.icon(
-                          key: const ValueKey('firewall_inspect_rules_btn'),
-                          icon: const Icon(Icons.code_rounded, size: 16),
-                          label: Text(text.inspectRules),
-                          onPressed: () => showFirewallRulePreviewSheet(context, ref, t),
-                        ),
-                      if (!isAndroidBackend && (mode.isEnabled || status.active || status.installedInKernel))
-                        OutlinedButton.icon(
-                          key: const ValueKey('firewall_emergency_reset_btn'),
-                          style: OutlinedButton.styleFrom(foregroundColor: scheme.error),
-                          icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                          label: Text(text.emergencyReset),
-                          onPressed: () async {
-                            final st = await ref.read(firewallNotifierProvider.notifier).emergencyReset();
-                            final notifier = ref.read(inAppNotificationControllerProvider);
-                            if (st.ok && !st.installedInKernel) {
-                              notifier.showSuccessToast(text.emergencyResetDone);
-                            } else {
-                              notifier.showErrorToast(st.lastError ?? text.privilegeNeeded);
-                            }
-                          },
-                        ),
-                      if (isAndroidBackend) ...[
-                        FilledButton.tonalIcon(
-                          key: const ValueKey('firewall_android_vpn_settings_btn'),
-                          icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                          label: Text(text.openSystemVpnSettings),
-                          onPressed: () => _platformChannel.invokeMethod<void>('open_vpn_settings'),
-                        ),
-                        OutlinedButton.icon(
-                          key: const ValueKey('firewall_android_refresh_btn'),
-                          icon: const Icon(Icons.refresh_rounded, size: 16),
-                          label: Text(t.pages.home.map.live.refreshNow),
-                          onPressed: () => ref.read(firewallNotifierProvider.notifier).refreshPlatformStatus(),
-                        ),
-                      ],
                     ],
-                  ),
-                ],
-              ),
+                    if (status.needsDesktopPrivilege) ...[
+                      const Gap(8),
+                      Row(
+                        children: [
+                          Icon(Icons.admin_panel_settings_outlined, size: 16, color: scheme.error),
+                          const Gap(6),
+                          Expanded(
+                            child: Text(
+                              text.privilegeNeeded,
+                              style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+                            ),
+                          ),
+                          if (status.elevationAvailable)
+                            TextButton(
+                              key: const ValueKey('firewall_elevate_btn'),
+                              onPressed: () => ref.read(firewallNotifierProvider.notifier).requestElevationAndApply(),
+                              child: Text(text.elevateAction),
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (!horizontalHeader && statusActions.isNotEmpty) ...[
+                      const Gap(12),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: statusActions,
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -414,162 +519,118 @@ class FirewallOptionsPage extends ConsumerWidget {
         // 2. KillSwitch Operating Mode (Desktop host firewall & Apple NetworkExtension only;
         // Android enforces VPN lockdown exclusively via OS system VPN settings)
         if (!isAndroidBackend) ...[
-          SectionHeader(text.modeSection),
-          for (final candidate in KillSwitchMode.values)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Material(
-                color: mode == candidate
-                    ? scheme.secondaryContainer.withValues(alpha: 0.78)
-                    : scheme.surfaceContainer,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(
-                    color: mode == candidate
-                        ? scheme.primary.withValues(alpha: 0.55)
-                        : scheme.outlineVariant.withValues(alpha: 0.50),
+          SectionHeader(text.modeSection, padding: const EdgeInsets.only(top: 18, bottom: 10)),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final useRowGrid = constraints.maxWidth >= 520;
+              final modeCards = [
+                for (final candidate in KillSwitchMode.values)
+                  _FirewallModeCard(
+                    candidate: candidate,
+                    selected: mode == candidate,
+                    compactRow: !useRowGrid,
+                    title: candidate.presentTitle(t),
+                    description: candidate.presentDescription(t),
+                    onTap: () => selectFirewallMode(context, ref, candidate, t),
                   ),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  key: ValueKey('firewall_mode_card_${candidate.key}'),
-                  onTap: () => selectFirewallMode(context, ref, candidate, t),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          mode == candidate ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                          size: 20,
-                          color: mode == candidate ? scheme.primary : scheme.onSurfaceVariant,
-                        ),
-                        const Gap(12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                candidate.presentTitle(t),
-                                style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
-                              ),
-                              const Gap(2),
-                              Text(
-                                candidate.presentDescription(t),
-                                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                        ),
+              ];
+              if (useRowGrid) {
+                return IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < modeCards.length; i++) ...[
+                        if (i > 0) const Gap(10),
+                        Expanded(child: modeCards[i]),
                       ],
-                    ),
+                    ],
                   ),
-                ),
-              ),
-            ),
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < modeCards.length; i++) ...[
+                    if (i > 0) const Gap(8),
+                    modeCards[i],
+                  ],
+                ],
+              );
+            },
+          ),
         ],
 
-        // 3. Leak Protection Toggles
+        // 3. Leak Protection Toggles (Unified grouped surface matching the page's card grid)
         if (!isAndroidBackend) ...[
-          SectionHeader(text.protectionSection),
-          SwitchListTile.adaptive(
-            key: const ValueKey('firewall_switch_allow_lan'),
-            secondary: const Icon(Icons.lan_rounded),
-            title: Text(text.allowLan),
-            subtitle: Text(text.allowLanHint),
-            value: allowLan,
-            onChanged: ref.read(firewallNotifierProvider.notifier).setAllowLan,
-          ),
-          if (isHostFirewall)
-            SwitchListTile.adaptive(
-              key: const ValueKey('firewall_switch_block_ipv6'),
-              secondary: const Icon(Icons.vpn_lock_rounded),
-              title: Text(text.blockIpv6),
-              subtitle: Text(text.blockIpv6Hint),
-              value: blockIpv6,
-              onChanged: ref.read(firewallNotifierProvider.notifier).setBlockIpv6,
-            ),
-          SwitchListTile.adaptive(
-            key: const ValueKey('firewall_switch_dns_protection'),
-            secondary: const Icon(Icons.dns_rounded),
-            title: Text(text.dnsLeakProtection),
-            subtitle: Text(text.dnsLeakProtectionHint),
-            value: dnsProtection,
-            onChanged: ref.read(firewallNotifierProvider.notifier).setDnsLeakProtection,
-          ),
-          SwitchListTile.adaptive(
-            key: const ValueKey('firewall_switch_hold_to_stop'),
-            secondary: const Icon(Icons.touch_app_rounded),
-            title: Text(t.pages.killSwitch.hold),
-            subtitle: Text(t.pages.killSwitch.holdSubtitle),
-            value: holdToStop,
-            onChanged: ref.read(firewallNotifierProvider.notifier).setHoldToStop,
+          SectionHeader(text.protectionSection, padding: const EdgeInsets.only(top: 20, bottom: 10)),
+          _FirewallGroupedCard(
+            shape: innerCardShape,
+            children: leakProtectionTiles,
           ),
         ],
 
         // 4. Exceptions & Custom CIDR / DNS Lists (Desktop Host Firewall Backends)
         if (isHostFirewall) ...[
-          SectionHeader(text.exceptionsSection),
-          FirewallExceptionChipSection(
-            sectionKey: const ValueKey('firewall_allowed_cidrs_section'),
-            icon: Icons.alt_route_rounded,
-            title: text.allowedCidrs,
-            subtitle: text.allowedCidrsHint,
-            emptyLabel: text.noneConfigured,
-            addLabel: text.addEntry,
-            items: allowedCidrs,
-            onAddPressed: () => showAddFirewallEntryDialog(
-              context: context,
-              t: t,
-              title: text.allowedCidrs,
-              hint: text.inputIpCidrHint,
-              onSubmit: ref.read(firewallNotifierProvider.notifier).addAllowedCidr,
-            ),
-            onRemove: ref.read(firewallNotifierProvider.notifier).removeAllowedCidr,
-          ),
-          FirewallExceptionChipSection(
-            sectionKey: const ValueKey('firewall_allowed_dns_section'),
-            icon: Icons.manage_search_rounded,
-            title: text.allowedDns,
-            subtitle: text.allowedDnsHint,
-            emptyLabel: text.noneConfigured,
-            addLabel: text.addEntry,
-            items: allowedDns,
-            onAddPressed: () => showAddFirewallEntryDialog(
-              context: context,
-              t: t,
-              title: text.allowedDns,
-              hint: text.inputDnsIpHint,
-              onSubmit: ref.read(firewallNotifierProvider.notifier).addAllowedDns,
-            ),
-            onRemove: ref.read(firewallNotifierProvider.notifier).removeAllowedDns,
-          ),
-          Padding(
-            key: const ValueKey('firewall_blocked_cidrs_section'),
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-            child: Material(
-              color: scheme.surfaceContainer,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.50)),
+          SectionHeader(text.exceptionsSection, padding: const EdgeInsets.only(top: 20, bottom: 10)),
+          _FirewallGroupedCard(
+            shape: innerCardShape,
+            children: [
+              FirewallExceptionChipSection(
+                sectionKey: const ValueKey('firewall_allowed_cidrs_section'),
+                icon: Icons.alt_route_rounded,
+                title: text.allowedCidrs,
+                subtitle: text.allowedCidrsHint,
+                emptyLabel: text.noneConfigured,
+                addLabel: text.addEntry,
+                items: allowedCidrs,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                onAddPressed: () => showAddFirewallEntryDialog(
+                  context: context,
+                  t: t,
+                  title: text.allowedCidrs,
+                  hint: text.inputIpCidrHint,
+                  onSubmit: ref.read(firewallNotifierProvider.notifier).addAllowedCidr,
+                ),
+                onRemove: ref.read(firewallNotifierProvider.notifier).removeAllowedCidr,
               ),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
+              FirewallExceptionChipSection(
+                sectionKey: const ValueKey('firewall_allowed_dns_section'),
+                icon: Icons.manage_search_rounded,
+                title: text.allowedDns,
+                subtitle: text.allowedDnsHint,
+                emptyLabel: text.noneConfigured,
+                addLabel: text.addEntry,
+                items: allowedDns,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                onAddPressed: () => showAddFirewallEntryDialog(
+                  context: context,
+                  t: t,
+                  title: text.allowedDns,
+                  hint: text.inputDnsIpHint,
+                  onSubmit: ref.read(firewallNotifierProvider.notifier).addAllowedDns,
+                ),
+                onRemove: ref.read(firewallNotifierProvider.notifier).removeAllowedDns,
+              ),
+              InkWell(
                 key: const ValueKey('firewall_open_blocklist_btn'),
                 onTap: () => context.pushNamed('blocklist'),
                 child: Padding(
+                  key: const ValueKey('firewall_blocked_cidrs_section'),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   child: Row(
                     children: [
-                      Icon(Icons.gpp_bad_rounded, color: semantic.danger, size: 22),
-                      const Gap(12),
+                      SizedBox(
+                        width: 24,
+                        child: Icon(Icons.gpp_bad_rounded, color: semantic.danger, size: 22),
+                      ),
+                      const Gap(16),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               t.pages.settings.blocklist.firewallSyncCardTitle,
-                              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                              style: theme.textTheme.bodyLarge,
                             ),
                             const Gap(2),
                             Text(
@@ -595,12 +656,12 @@ class FirewallOptionsPage extends ConsumerWidget {
                   ),
                 ),
               ),
-            ),
+            ],
           ),
         ],
         if (status.allowedEndpoints.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            padding: const EdgeInsets.only(top: 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -631,6 +692,163 @@ class FirewallOptionsPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(text.title)),
       body: list,
+    );
+  }
+}
+
+class _FirewallGroupedCard extends StatelessWidget {
+  const _FirewallGroupedCard({
+    required this.shape,
+    required this.children,
+  });
+
+  final ShapeBorder shape;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainer,
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0)
+              Divider(
+                height: 1,
+                indent: 54,
+                color: scheme.outlineVariant.withValues(alpha: 0.35),
+              ),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _FirewallModeCard extends StatelessWidget {
+  const _FirewallModeCard({
+    required this.candidate,
+    required this.selected,
+    required this.compactRow,
+    required this.title,
+    required this.description,
+    required this.onTap,
+  });
+
+  final KillSwitchMode candidate;
+  final bool selected;
+  final bool compactRow;
+  final String title;
+  final String description;
+  final VoidCallback onTap;
+
+  IconData get _icon => switch (candidate) {
+    KillSwitchMode.off => Icons.remove_moderator_rounded,
+    KillSwitchMode.soft => Icons.verified_user_rounded,
+    KillSwitchMode.strict => Icons.lock_rounded,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final radioIcon = Icon(
+      selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+      size: 20,
+      color: selected ? scheme.primary : scheme.onSurfaceVariant,
+    );
+
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected
+            ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.12), scheme.surfaceContainer)
+            : scheme.surfaceContainer,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: selected ? scheme.primary : scheme.outlineVariant.withValues(alpha: 0.55),
+            width: selected ? 1.5 : 1.0,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: ValueKey('firewall_mode_card_${candidate.key}'),
+          onTap: onTap,
+          child: Padding(
+            padding: compactRow
+                ? const EdgeInsets.symmetric(horizontal: 14, vertical: 12)
+                : const EdgeInsets.all(14),
+            child: compactRow
+                ? Row(
+                    children: [
+                      radioIcon,
+                      const Gap(12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              title,
+                              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                            const Gap(2),
+                            Text(
+                              description,
+                              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 30,
+                            height: 30,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? scheme.primary.withValues(alpha: 0.18)
+                                  : scheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Icon(
+                              _icon,
+                              size: 17,
+                              color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const Spacer(),
+                          radioIcon,
+                        ],
+                      ),
+                      const Gap(10),
+                      Text(
+                        title,
+                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      const Gap(4),
+                      Text(
+                        description,
+                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -715,7 +933,7 @@ class FirewallExceptionChipSection extends StatelessWidget {
     required this.onAddPressed,
     required this.onRemove,
     this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-    this.chipsStartInset = 32,
+    this.chipsStartInset = 40,
   });
 
   final Key sectionKey;
@@ -744,8 +962,11 @@ class FirewallExceptionChipSection extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, size: 20, color: scheme.onSurfaceVariant),
-              const Gap(12),
+              SizedBox(
+                width: 24,
+                child: Icon(icon, size: 22, color: scheme.onSurfaceVariant),
+              ),
+              const Gap(16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

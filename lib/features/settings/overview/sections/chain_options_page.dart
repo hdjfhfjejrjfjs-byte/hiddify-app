@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/widget/section_header.dart';
 import 'package:hiddify/features/chain/model/chain_enum.dart';
 import 'package:hiddify/features/chain/overview/chain_mode_icon.dart';
 import 'package:hiddify/features/chain/widget/chain_topology_card.dart';
@@ -62,7 +63,7 @@ class ChainOptionsPage extends HookConsumerWidget {
             const Gap(20),
 
             // 2. Section: Working Mode
-            _SectionHeader(title: copy.modeSectionTitle),
+            SectionHeader(copy.modeSectionTitle, padding: EdgeInsets.zero),
             const Gap(10),
             _ChainModeSelectorGrid(
               t: t,
@@ -84,8 +85,9 @@ class ChainOptionsPage extends HookConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _SectionHeader(
-                            title: copy.engineSectionTitle,
+                          SectionHeader(
+                            copy.engineSectionTitle,
+                            padding: EdgeInsets.zero,
                             badgeText: isUnblocker ? copy.hop1Badge : copy.hop2Badge,
                             badgeColor: accentMain,
                           ),
@@ -103,8 +105,9 @@ class ChainOptionsPage extends HookConsumerWidget {
                             },
                           ),
                           const Gap(20),
-                          _SectionHeader(
-                            title: '${activeEngine.present(t)} · ${copy.paramsSectionTitle}',
+                          SectionHeader(
+                            '${activeEngine.present(t)} · ${copy.paramsSectionTitle}',
+                            padding: EdgeInsets.zero,
                           ),
                           const Gap(10),
                           _HopParametersCard(
@@ -125,53 +128,6 @@ class ChainOptionsPage extends HookConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(t.pages.settings.chain.title)),
       body: content,
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({
-    required this.title,
-    this.badgeText,
-    this.badgeColor,
-  });
-
-  final String title;
-  final String? badgeText;
-  final Color? badgeColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Row(
-      children: [
-        Text(
-          title,
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: scheme.onSurface,
-          ),
-        ),
-        if (badgeText != null && badgeColor != null) ...[
-          const Gap(8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-            decoration: BoxDecoration(
-              color: badgeColor!.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: badgeColor!.withValues(alpha: 0.35)),
-            ),
-            child: Text(
-              badgeText!,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: badgeColor,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ],
     );
   }
 }

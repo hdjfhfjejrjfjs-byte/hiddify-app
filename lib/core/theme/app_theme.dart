@@ -45,6 +45,9 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       colorScheme: effectiveScheme,
+      adaptations: const <Adaptation<Object>>[
+        _AppSwitchThemeAdaptation(),
+      ],
       scaffoldBackgroundColor: trueBlack ? Colors.black : effectiveScheme.surface,
       fontFamily: fontFamily,
       appBarTheme: AppBarTheme(
@@ -85,5 +88,53 @@ class AppTheme {
     final ColorScheme scheme =
         darkColorScheme ?? ColorScheme.fromSeed(seedColor: _seedColor, brightness: Brightness.dark);
     return _buildTheme(scheme, isDark: true);
+  }
+}
+
+/// Keeps `Switch.adaptive` / `SwitchListTile.adaptive` aligned with the app's Material 3
+/// `ColorScheme` on macOS and iOS instead of falling back to Cupertino's default neon green.
+class _AppSwitchThemeAdaptation extends Adaptation<SwitchThemeData> {
+  const _AppSwitchThemeAdaptation();
+
+  @override
+  SwitchThemeData adapt(ThemeData theme, SwitchThemeData defaultValue) {
+    switch (theme.platform) {
+      case TargetPlatform.iOS:
+      case TargetPlatform.macOS:
+        final scheme = theme.colorScheme;
+        final isDark = theme.brightness == Brightness.dark;
+        return SwitchThemeData(
+          thumbColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return scheme.onPrimary;
+            }
+            return isDark ? scheme.onSurfaceVariant : Colors.white;
+          }),
+          trackColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return scheme.primary;
+            }
+            return scheme.surfaceContainerHighest;
+          }),
+          trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return Colors.transparent;
+            }
+            return scheme.outlineVariant.withValues(alpha: 0.75);
+          }),
+          trackOutlineWidth: const WidgetStatePropertyAll<double>(1),
+          overlayColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return scheme.primary.withValues(alpha: 0.24);
+            }
+            return Colors.transparent;
+          }),
+        );
+      case TargetPlatform.android:
+      case TargetPlatform.fuchsia:
+      case TargetPlatform.linux:
+      case TargetPlatform.windows:
+        return defaultValue;
+    }
   }
 }

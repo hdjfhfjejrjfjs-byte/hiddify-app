@@ -152,7 +152,7 @@ class SettingsPage extends HookConsumerWidget {
         cat: _SettingsCat.firewall,
         routeName: 'firewallOptions',
         title: t.pages.settings.firewall.title,
-        icon: Icons.shield_outlined,
+        icon: Icons.shield_rounded,
       ),
       _SettingsCatItem(
         cat: _SettingsCat.tls,
@@ -375,116 +375,118 @@ class SettingsPage extends HookConsumerWidget {
           );
         }
 
-        return Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1040),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    width: 204,
-                    child: SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          ...categories.map((item) {
-                            final active = item.cat == effectiveCat;
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: Material(
-                                color: active ? scheme.secondaryContainer : Colors.transparent,
-                                borderRadius: BorderRadius.circular(12),
-                                clipBehavior: Clip.antiAlias,
-                                child: InkWell(
-                                  onTap: () => selectCategory(item.cat),
-                                  child: SizedBox(
-                                    height: 44,
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            item.icon,
-                                            size: 20,
-                                            color: active ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
-                                          ),
-                                          const Gap(10),
-                                          Expanded(
-                                            child: Text(
-                                              item.title,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: theme.textTheme.labelLarge?.copyWith(
-                                                color: active ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
-                                                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: 224,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ...categories.map((item) {
+                      final active = item.cat == effectiveCat;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Material(
+                          color: active ? scheme.secondaryContainer : Colors.transparent,
+                          borderRadius: BorderRadius.circular(12),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => selectCategory(item.cat),
+                            child: SizedBox(
+                              height: 44,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      item.icon,
+                                      size: 20,
+                                      color: active ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
+                                    ),
+                                    const Gap(10),
+                                    Expanded(
+                                      child: Text(
+                                        item.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.labelLarge?.copyWith(
+                                          color: active ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
+                                          fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                                        ),
                                       ),
                                     ),
-                                  ),
+                                  ],
                                 ),
                               ),
-                            );
-                          }),
-                          if (showResetTunnel) ...[
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 8),
-                              child: Divider(height: 1),
                             ),
-                            Material(
-                              color: Colors.transparent,
-                              borderRadius: BorderRadius.circular(12),
-                              clipBehavior: Clip.antiAlias,
-                              child: InkWell(
-                                key: const ValueKey('settings_reset_tunnel_tile'),
-                                onTap: confirmAndResetTunnel,
-                                child: SizedBox(
-                                  height: 44,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                                    child: Row(
-                                      children: [
-                                        Icon(Icons.autorenew_rounded, size: 20, color: scheme.error),
-                                        const Gap(10),
-                                        Expanded(
-                                          child: Text(
-                                            t.pages.settings.resetTunnel,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: theme.textTheme.labelLarge?.copyWith(color: scheme.error),
-                                          ),
-                                        ),
-                                      ],
+                          ),
+                        ),
+                      );
+                    }),
+                    if (showResetTunnel) ...[
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Divider(height: 1),
+                      ),
+                      Material(
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(12),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const ValueKey('settings_reset_tunnel_tile'),
+                          onTap: confirmAndResetTunnel,
+                          child: SizedBox(
+                            height: 44,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.autorenew_rounded, size: 20, color: scheme.error),
+                                  const Gap(10),
+                                  Expanded(
+                                    child: Text(
+                                      t.pages.settings.resetTunnel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.labelLarge?.copyWith(color: scheme.error),
                                     ),
                                   ),
-                                ),
+                                ],
                               ),
                             ),
-                          ],
-                        ],
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                  const Gap(16),
-                  VerticalDivider(width: 1, color: scheme.outlineVariant.withValues(alpha: 0.6)),
-                  const Gap(16),
-                  Expanded(
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            VerticalDivider(width: 1, color: scheme.outlineVariant.withValues(alpha: 0.45)),
+            Expanded(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 860),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Padding(
-                          padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 12, 10),
+                          padding: const EdgeInsets.only(bottom: 12),
                           child: Text(
                             categories.firstWhere((c) => c.cat == effectiveCat).title,
-                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                            key: const ValueKey('settings_desktop_detail_title'),
+                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                           ),
                         ),
                         Expanded(
                           child: Material(
+                            key: const ValueKey('settings_desktop_detail_card'),
                             color: scheme.surfaceContainerLow,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
@@ -497,10 +499,10 @@ class SettingsPage extends HookConsumerWidget {
                       ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
-          ),
+          ],
         );
       },
     );
@@ -508,6 +510,16 @@ class SettingsPage extends HookConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(t.pages.settings.title),
+        bottom: isMobile
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: scheme.outlineVariant.withValues(alpha: 0.45),
+                ),
+              ),
         actions: [
           SettingsOptionsMenuButton(isMobile: isMobile),
           const Gap(8),

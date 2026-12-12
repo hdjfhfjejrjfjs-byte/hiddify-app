@@ -192,6 +192,11 @@ void main() {
     final dividerFinder = find.byKey(const ValueKey('sidebar_resize_divider'));
     expect(dividerFinder, findsOneWidget);
     expect(tester.getSize(railFinder).width, 256.0);
+    // Idle resize pill handle stays hidden until hovered/dragged so it never reads like a stray scrollbar.
+    final handleOpacity = tester.widget<AnimatedOpacity>(
+      find.descendant(of: dividerFinder, matching: find.byType(AnimatedOpacity)),
+    );
+    expect(handleOpacity.opacity, 0.0);
 
     // 1. Drag divider wider (+54px -> 310px)
     await tester.drag(dividerFinder, const Offset(54, 0));

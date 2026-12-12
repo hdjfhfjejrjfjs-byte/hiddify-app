@@ -372,9 +372,7 @@ class _SidebarResizeDivider extends HookWidget {
     final lineColor = active
         ? scheme.primary.withValues(alpha: 0.75)
         : scheme.outlineVariant.withValues(alpha: 0.45);
-    final handleColor = active
-        ? scheme.primary
-        : scheme.outlineVariant.withValues(alpha: 0.85);
+    final handleColor = scheme.primary;
 
     return Semantics(
       key: const ValueKey("sidebar_resize_divider"),
@@ -408,13 +406,17 @@ class _SidebarResizeDivider extends HookWidget {
                     height: double.infinity,
                     color: lineColor,
                   ),
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 120),
-                    width: active ? 6 : 4,
-                    height: active ? 44 : 32,
-                    decoration: BoxDecoration(
-                      color: handleColor,
-                      borderRadius: BorderRadius.circular(active ? 3 : 2),
+                  AnimatedOpacity(
+                    duration: const Duration(milliseconds: 140),
+                    opacity: active ? 1.0 : 0.0,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 120),
+                      width: active ? 5 : 3,
+                      height: active ? 40 : 28,
+                      decoration: BoxDecoration(
+                        color: handleColor,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
                     ),
                   ),
                 ],

@@ -182,4 +182,16 @@ void main() {
     );
     expect(find.byKey(const ValueKey('settings_reset_tunnel_chip')), findsOneWidget);
   });
+
+  testWidgets('desktop split aligns detail title flush with detail card and uses filled shield icon', (
+    tester,
+  ) async {
+    await pumpSettings(tester, size: const Size(1000, 720), initialLocation: '/settings?section=dns');
+
+    final titleRect = tester.getRect(find.byKey(const ValueKey('settings_desktop_detail_title')));
+    final cardRect = tester.getRect(find.byKey(const ValueKey('settings_desktop_detail_card')));
+    expect((titleRect.left - cardRect.left).abs(), lessThan(0.5));
+    expect(find.byIcon(Icons.shield_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.shield_outlined), findsNothing);
+  });
 }
