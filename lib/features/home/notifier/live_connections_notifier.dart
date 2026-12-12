@@ -365,7 +365,13 @@ class LiveConnectionsNotifier extends Notifier<LiveConnectionsSnapshot> with App
       final fetcher = ref.read(clashConnectionsFetcherProvider);
 
       final result = await fetcher(port: port, secret: secret);
-      if (!ref.mounted || _phase != _ConnPhase.connected) return;
+      if (!ref.mounted) return;
+      if (_phase != _ConnPhase.connected) {
+        if (state.isRefreshing) {
+          state = state.copyWith(isRefreshing: false);
+        }
+        return;
+      }
 
       switch (result) {
         case ClashFetchSuccess(:final response):

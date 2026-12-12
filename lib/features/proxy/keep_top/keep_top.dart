@@ -121,8 +121,19 @@ List<ProfileProxy> profileProxies(String config) {
   return proxies;
 }
 
-const _notProxies = {'block', 'selector', 'urltest', 'custom', 'dns'};
-const _builtInTags = {'direct', 'bypass', 'block', 'select', 'lowest'};
+const _notProxies = {
+  'block',
+  'selector',
+  'urltest',
+  'roundrobin',
+  'balancer',
+  'fallback',
+  'bridge',
+  'custom',
+  'dns',
+  'hinvalid',
+};
+const _builtInTags = {'direct', 'bypass', 'block', 'select', 'lowest', 'balance'};
 
 /// How many proxies the profile has; 0 when its config can not be read.
 @riverpod

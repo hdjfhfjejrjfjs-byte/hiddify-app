@@ -127,6 +127,12 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
           final uri = Uri.parse(url);
           final path = uri.path + (uri.hasQuery ? "?${uri.query}" : "");
           return path;
+        } else if (showProxiesAction && state.matchedLocation == '/home/proxies') {
+          return '/proxies';
+        } else if (!showProxiesAction && state.matchedLocation == '/proxies') {
+          return '/home/proxies';
+        } else if (!isMobileBreakpoint && state.matchedLocation == '/settings/general') {
+          return '/settings?section=general';
         } else if (!isMobileBreakpoint && state.matchedLocation == '/settings/chain-options') {
           return '/settings?section=warp';
         } else if (!isMobileBreakpoint && state.matchedLocation == '/settings/routing-options') {
@@ -134,10 +140,22 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
           return rr != null
               ? Uri(path: '/settings', queryParameters: {'section': 'routing', 'routeRule': rr}).toString()
               : '/settings?section=routing';
+        } else if (!isMobileBreakpoint && state.matchedLocation == '/settings/dns-options') {
+          return '/settings?section=dns';
+        } else if (!isMobileBreakpoint && state.matchedLocation == '/settings/inbound-options') {
+          return '/settings?section=inbound';
         } else if (!isMobileBreakpoint && state.matchedLocation == '/settings/firewall-options') {
           return '/settings?section=firewall';
+        } else if (!isMobileBreakpoint && state.matchedLocation == '/settings/tls-tricks') {
+          return '/settings?section=tls';
         } else if (!isMobileBreakpoint && state.matchedLocation == '/settings/subscription') {
           return '/settings?section=subscription';
+        } else if (!isMobileBreakpoint && state.matchedLocation == '/settings/profiles') {
+          return showProfilesAction ? '/profiles' : '/settings';
+        } else if (!isMobileBreakpoint && state.matchedLocation == '/settings/logs') {
+          return '/logs';
+        } else if (!isMobileBreakpoint && state.matchedLocation == '/settings/about') {
+          return '/about';
         } else if (state.matchedLocation.contains('chain-options') &&
             (ref.watch(hasAnyProfileProvider).value == false)) {
           // Prevent showing chainOptions while hasAnyProfile == false

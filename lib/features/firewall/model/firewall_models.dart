@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/utils/platform_utils.dart';
 
 /// Firewall / KillSwitch operating mode (migrated from Amnezia VPN's Auto/Soft & Always-On/Strict).
 enum KillSwitchMode {
@@ -301,6 +302,17 @@ class FirewallStatus {
     final err = (lastError ?? '').toLowerCase();
     return err.contains('elevation refused') || err.contains('user canceled') || err.contains('-128');
   }
+
+  /// Canonical backend platform classification shared across Firewall & Blocklist UI.
+  bool get isAppleNeBackend =>
+      backend == FirewallBackendKind.iosNetworkExtension ||
+      backend == FirewallBackendKind.macosNetworkExtension ||
+      PlatformUtils.isIOS;
+
+  bool get isAndroidBackend =>
+      backend == FirewallBackendKind.androidVpnLockdown || PlatformUtils.isAndroid;
+
+  bool get isHostFirewallBackend => !isAppleNeBackend && !isAndroidBackend;
 
   FirewallStatus copyWith({
     bool? ok,

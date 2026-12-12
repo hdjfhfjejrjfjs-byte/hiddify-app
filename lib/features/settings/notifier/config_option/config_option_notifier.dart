@@ -151,19 +151,22 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
           continue;
         }
 
-        // If ONLY `blocklist` changed and `BlocklistNotifier` already pushed it live via
-        // `PUT /blocklist`, skip full config hot-reload/reconnect and just sync our snapshot.
+        // If ONLY `blocklist` changed and `BlocklistNotifier` already pushed (or is pushing) it
+        // live via `PUT /blocklist`, wait for the in-flight live push before deciding to reload.
         if (!splitRestart &&
             baseline != null &&
             jsonEncode(baseline.copyWith(blocklist: next.blocklist).toJson()) ==
-                jsonEncode(next.toJson()) &&
-            ref.read(blocklistNotifierProvider.notifier).wasLivePushed(next.blocklist)) {
-          _lastRawOptions = next;
-          if (serviceSingboxOptions != null) {
-            repo.updateConfigOptionsSnapshot(serviceSingboxOptions.copyWith(blocklist: next.blocklist));
+                jsonEncode(next.toJson())) {
+          final blocklistNotifier = ref.read(blocklistNotifierProvider.notifier);
+          await blocklistNotifier.waitForPendingLiveSync();
+          if (blocklistNotifier.wasLivePushed(next.blocklist)) {
+            _lastRawOptions = next;
+            if (serviceSingboxOptions != null) {
+              repo.updateConfigOptionsSnapshot(serviceSingboxOptions.copyWith(blocklist: next.blocklist));
+            }
+            state = const AsyncData(false);
+            continue;
           }
-          state = const AsyncData(false);
-          continue;
         }
 
         // router mode readies the system (IP forwarding) only when the core starts, so a change

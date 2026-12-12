@@ -38,7 +38,7 @@ String homeWidgetLinkLocation(Ref ref, Uri uri) {
         await ref.read(connectionNotifierProvider.notifier).toggleConnection();
     }
   });
-  return action == 'proxies' ? '/home/proxies' : '/home';
+  return action == 'proxies' ? '/proxies' : '/home';
 }
 
 Future<void> _killSwitchHint(Ref ref) async {

@@ -665,7 +665,7 @@ BlocklistParseResult parseBlocklistInput(
       final isV4 = addr.type == InternetAddressType.IPv4;
       final hostBits = isV4 ? 32 : 128;
 
-      if (prefix == 0) {
+      if (prefix < 4) {
         return const BlocklistParseResult.invalid(BlocklistValidationIssue.loopbackOrUnspecified);
       }
 
@@ -679,7 +679,7 @@ BlocklistParseResult parseBlocklistInput(
           return const BlocklistParseResult.invalid(BlocklistValidationIssue.loopbackOrUnspecified);
         }
       } else {
-        if (isIpv6FakeIpBytes(addr.rawAddress)) {
+        if (isIpv6FakeIpBytes(addr.rawAddress) || cidrContainsIp('${addr.address}/$prefix', InternetAddress('fc00::1'))) {
           return const BlocklistParseResult.invalid(BlocklistValidationIssue.fakeIp);
         }
         if (addr.isLoopback ||

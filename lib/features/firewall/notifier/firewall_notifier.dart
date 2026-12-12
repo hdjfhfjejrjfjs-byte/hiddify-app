@@ -168,8 +168,28 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
   }
 
   Future<void> _initPlatformSync() async {
+    // Android relies exclusively on OS-level "Always-on VPN" & "Block connections without VPN".
+    // Clear any legacy app-level kill-switch state so upgrading Android users are never trapped
+    // in soft/hold-to-stop without UI controls.
+    if (PlatformUtils.isAndroid) {
+      _suppressAutoSync = true;
+      try {
+        if (ref.read(FirewallPreferences.mode) != KillSwitchMode.off) {
+          await ref.read(FirewallPreferences.mode.notifier).update(KillSwitchMode.off);
+        }
+        if (ref.read(ConfigOptions.killSwitch)) {
+          await ref.read(ConfigOptions.killSwitch.notifier).update(false);
+        }
+        await _syncNativeKillSwitchPrefs();
+      } finally {
+        _suppressAutoSync = false;
+      }
+      await _refreshStatusSilently();
+      return;
+    }
+
     // Migrate legacy iOS "Always-on VPN" toggle or legacy v6.0.0 boolean "kill-switch" into Firewall
-    // so FirewallPreferences.mode is the single source of truth across all platforms.
+    // so FirewallPreferences.mode is the single source of truth across desktop & Apple platforms.
     if (PlatformUtils.isIOS &&
         ref.read(Preferences.alwaysOnVpn) &&
         ref.read(FirewallPreferences.mode) == KillSwitchMode.off) {
@@ -831,16 +851,8 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
     await ref.read(FirewallPreferences.allowedDns.notifier).update(next);
   }
 
-  /// Clears all kernel rules immediately and resets mode to `Off`.
-  Future<FirewallStatus> emergencyReset({bool elevateIfNeeded = true}) async {
-    _suppressAutoSync = true;
-    try {
-      await ref.read(FirewallPreferences.mode.notifier).update(KillSwitchMode.off);
-      await _syncNativeKillSwitchPrefs();
-    } finally {
-      _suppressAutoSync = false;
-    }
-
+  /// Clears all kernel rules immediately and resets mode to `Off` only after teardown succeeds.
+  Future<FirewallStatus> emergencyReset({bool elevateIfNeeded = true}) {
     return _runExclusive(() async {
       // Cancel any queued stale sync that preceded emergency reset
       final superseded = _pendingCompleter;
@@ -851,22 +863,43 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
 
       final workingDir = _workingDirOrNull();
       if (workingDir == null || workingDir.isEmpty) {
+        _suppressAutoSync = true;
+        try {
+          await ref.read(FirewallPreferences.mode.notifier).update(KillSwitchMode.off);
+          await _syncNativeKillSwitchPrefs();
+        } finally {
+          _suppressAutoSync = false;
+        }
         state = const FirewallStatus();
         if (superseded != null && !superseded.isCompleted) {
           superseded.complete(state);
         }
         return state;
       }
+
       final st = await _repo.emergencyReset(
         workingDir: workingDir,
         elevateIfNeeded: elevateIfNeeded,
       );
-      state = st.copyWith(mode: KillSwitchMode.off);
-      await _pushMobileTunnelFlags(
-        const MobileTunnelPolicy(),
-        KillSwitchMode.off,
-        triggerReconnectIfActive: false,
-      );
+      final cleared = st.ok && !st.installedInKernel;
+      if (cleared) {
+        _suppressAutoSync = true;
+        try {
+          await ref.read(FirewallPreferences.mode.notifier).update(KillSwitchMode.off);
+          await _syncNativeKillSwitchPrefs();
+        } finally {
+          _suppressAutoSync = false;
+        }
+        state = st.copyWith(mode: KillSwitchMode.off);
+        await _pushMobileTunnelFlags(
+          const MobileTunnelPolicy(),
+          KillSwitchMode.off,
+          triggerReconnectIfActive: false,
+        );
+      } else {
+        final currentMode = ref.read(FirewallPreferences.mode);
+        state = st.copyWith(mode: currentMode);
+      }
       if (superseded != null && !superseded.isCompleted) {
         superseded.complete(state);
       }

@@ -283,7 +283,9 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
     while (true) {
       if (pref == UserAdminPreference.unset) {
         final choice = await dialogs.showVpnAdminBgService();
-        if (choice == VpnAdminBgDialogResult.switchToSystemProxy) return _switchToSystemProxy(profile);
+        if (choice == VpnAdminBgDialogResult.switchToSystemProxy && !ref.read(FirewallPreferences.isEnabled)) {
+          return _switchToSystemProxy(profile);
+        }
         if (choice != VpnAdminBgDialogResult.connectWithAdmin) {
           throw const ConnectionFailure.missingPrivilege();
         }
@@ -315,6 +317,9 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
   /// and this connect goes on in it. The connection is not running yet, so the change starts no
   /// reconnect of its own.
   Future<void> _switchToSystemProxy(ProfileEntity profile) async {
+    if (ref.read(FirewallPreferences.isEnabled)) {
+      throw const ConnectionFailure.missingPrivilege();
+    }
     loggy.info("switching to system proxy mode instead of asking for administrator");
     await ref.read(ConfigOptions.serviceMode.notifier).update(ServiceMode.systemProxy);
     (await applyConfigOption(profile).run()).match((failure) => throw failure, (_) {});

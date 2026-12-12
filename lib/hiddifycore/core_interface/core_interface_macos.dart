@@ -538,7 +538,12 @@ class CoreInterfaceMacOS extends CoreInterfaceDesktop {
   Future<void> killSwitchChanged({required bool on, required bool allowLan}) async {
     if (!hasVpnProfile && !killSwitchBySystem) return;
     try {
-      await _methods.invokeMethod<void>('setKillSwitch', {'on': on, 'allowLan': allowLan});
+      await _methods.invokeMethod<void>('setKillSwitch', {
+        'on': on,
+        'allowLan': allowLan,
+        'enforceRoutes': _enforceRoutes,
+        'strictAlwaysOn': _strictAlwaysOn,
+      });
     } catch (error) {
       loggy.warning('kill switch: the VPN profile was not updated: $error');
     }

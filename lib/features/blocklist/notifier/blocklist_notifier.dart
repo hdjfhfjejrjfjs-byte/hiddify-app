@@ -51,6 +51,18 @@ final blocklistNotifierProvider = NotifierProvider<BlocklistNotifier, GlobalBloc
 class BlocklistNotifier extends Notifier<GlobalBlocklistState> with AppLogger {
   File? _file;
   String? _lastLivePushedCoreJsonEncoded;
+  Future<void>? _pendingLiveSync;
+
+  /// Waits for any in-flight `_commit` disk persist + `PUT /blocklist` sync so
+  /// `ConfigOptionNotifier` never mistakes an active live push for a stale reload.
+  Future<void> waitForPendingLiveSync() async {
+    final pending = _pendingLiveSync;
+    if (pending != null) {
+      try {
+        await pending;
+      } catch (_) {}
+    }
+  }
   bool _migrationAttempted = false;
   Future<void>? _activeRefreshFuture;
   Timer? _postStartRefreshTimer;
@@ -248,7 +260,7 @@ class BlocklistNotifier extends Notifier<GlobalBlocklistState> with AppLogger {
     final dnsIps = <String>{};
     final proxyDomains = <String>{};
 
-    // 1. Configured direct & remote DNS server IPs
+    // 1. Configured direct & remote DNS server IPs & DoH/DoT domains
     try {
       for (final rawDns in [
         ref.read(ConfigOptions.remoteDnsAddress),
@@ -261,6 +273,11 @@ class BlocklistNotifier extends Notifier<GlobalBlocklistState> with AppLogger {
         if (host.isEmpty) continue;
         if (InternetAddress.tryParse(host) != null) {
           dnsIps.add(host);
+        } else {
+          final normDom = normalizeBlocklistDomain(host);
+          if (normDom != null) {
+            proxyDomains.add(normDom);
+          }
         }
       }
     } catch (_) {}
@@ -950,8 +967,18 @@ class BlocklistNotifier extends Notifier<GlobalBlocklistState> with AppLogger {
 
   Future<void> _commit(GlobalBlocklistState nextState) async {
     state = nextState;
-    await _persist(nextState);
-    await _syncToRunningCore(nextState);
+    final syncFuture = () async {
+      await _persist(nextState);
+      await _syncToRunningCore(nextState);
+    }();
+    _pendingLiveSync = syncFuture;
+    try {
+      await syncFuture;
+    } finally {
+      if (identical(_pendingLiveSync, syncFuture)) {
+        _pendingLiveSync = null;
+      }
+    }
   }
 
   Future<void> _persist(GlobalBlocklistState target) async {

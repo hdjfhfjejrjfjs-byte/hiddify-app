@@ -167,7 +167,13 @@ final class MacOSVPNController: NSObject, FlutterStreamHandler {
         // On-Demand keeps trying to bring back), not only from the next connect
         if call.method == "setKillSwitch" {
             let arguments = call.arguments as? [String: Any]
-            setKillSwitch(on: arguments?["on"] as? Bool ?? false, allowLan: arguments?["allowLan"] as? Bool ?? true, result: result)
+            setKillSwitch(
+                on: arguments?["on"] as? Bool ?? false,
+                allowLan: arguments?["allowLan"] as? Bool ?? true,
+                enforceRoutes: arguments?["enforceRoutes"] as? Bool,
+                strictAlwaysOn: arguments?["strictAlwaysOn"] as? Bool,
+                result: result
+            )
             return
         }
         if busy && call.method == "stop" {
@@ -368,7 +374,13 @@ final class MacOSVPNController: NSObject, FlutterStreamHandler {
         } catch { completion(error) }
     }
 
-    private func setKillSwitch(on: Bool, allowLan: Bool, result: @escaping FlutterResult) {
+    private func setKillSwitch(
+        on: Bool,
+        allowLan: Bool,
+        enforceRoutes: Bool? = nil,
+        strictAlwaysOn: Bool? = nil,
+        result: @escaping FlutterResult
+    ) {
         load { [weak self] error in
             guard let self = self, error == nil, let manager = self.manager,
                   let proto = manager.protocolConfiguration as? NETunnelProviderProtocol else { result(nil); return }
@@ -378,6 +390,21 @@ final class MacOSVPNController: NSObject, FlutterStreamHandler {
                 proto.enforceRoutes = false
                 manager.isOnDemandEnabled = false
                 manager.onDemandRules = []
+            } else {
+                if let enforce = enforceRoutes {
+                    proto.enforceRoutes = enforce
+                }
+                if let strict = strictAlwaysOn {
+                    if strict {
+                        let rule = NEOnDemandRuleConnect()
+                        rule.interfaceTypeMatch = .any
+                        manager.onDemandRules = [rule]
+                        manager.isOnDemandEnabled = true
+                    } else {
+                        manager.onDemandRules = []
+                        manager.isOnDemandEnabled = false
+                    }
+                }
             }
             manager.protocolConfiguration = proto
             manager.saveToPreferences { error in

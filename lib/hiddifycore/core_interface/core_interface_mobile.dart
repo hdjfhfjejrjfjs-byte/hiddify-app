@@ -80,6 +80,7 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
   bool _includeAllNetworks = false;
   bool _excludeLocalNetworks = true;
   bool _enforceRoutes = false;
+  bool _strictAlwaysOn = false;
   bool _pendingTunnelRestart = false;
   ChannelCredentials _credentials = const ChannelCredentials.insecure();
 
@@ -362,10 +363,12 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
     final changed =
         _includeAllNetworks != includeAllNetworks ||
         _excludeLocalNetworks != excludeLocalNetworks ||
-        _enforceRoutes != enforceRoutes;
+        _enforceRoutes != enforceRoutes ||
+        _strictAlwaysOn != strictAlwaysOn;
     _includeAllNetworks = includeAllNetworks;
     _excludeLocalNetworks = excludeLocalNetworks;
     _enforceRoutes = enforceRoutes;
+    _strictAlwaysOn = strictAlwaysOn;
     if (Platform.isIOS) {
       if (changed && _isBgClientAvailable) {
         _pendingTunnelRestart = true;
