@@ -692,6 +692,10 @@ pub fn decode_text_bytes(bytes: &[u8]) -> String {
     String::from_utf8_lossy(body).into_owned()
 }
 
+/// Maximum entries and total decompressed bytes accepted from a ZIP profile archive.
+const MAX_ZIP_ENTRIES: usize = 256;
+const MAX_ZIP_TOTAL_BYTES: u64 = 4 * 1024 * 1024;
+
 /// Reads every valid config file in a ZIP archive in stored order, skipping folders,
 /// `__MACOSX/`, `._*` metadata files, and files over 256 KiB, merging with `\n#===\n`
 /// (`text_utils.dart:readZipText`).
@@ -701,8 +705,10 @@ pub fn read_zip_text(bytes: &[u8]) -> String {
     };
 
     let mut texts = Vec::new();
-    for idx in 0..archive.len() {
-        let Ok(mut entry) = archive.by_index(idx) else {
+    let mut total_bytes: u64 = 0;
+    let limit = archive.len().min(MAX_ZIP_ENTRIES);
+    for idx in 0..limit {
+        let Ok(entry) = archive.by_index(idx) else {
             continue;
         };
         if !entry.is_file() || entry.size() > MAX_ZIP_FILE_BYTES {
@@ -715,8 +721,16 @@ pub fn read_zip_text(bytes: &[u8]) -> String {
             continue;
         }
 
-        let mut buf = Vec::with_capacity(entry.size() as usize);
-        if entry.read_to_end(&mut buf).is_ok() {
+        let remaining = MAX_ZIP_TOTAL_BYTES.saturating_sub(total_bytes);
+        if remaining == 0 {
+            break;
+        }
+        let per_entry_cap = MAX_ZIP_FILE_BYTES.min(remaining);
+        let mut buf = Vec::with_capacity((entry.size().min(per_entry_cap)) as usize);
+        if entry.take(per_entry_cap + 1).read_to_end(&mut buf).is_ok()
+            && (buf.len() as u64) <= per_entry_cap
+        {
+            total_bytes = total_bytes.saturating_add(buf.len() as u64);
             texts.push(decode_text_bytes(&buf));
         }
     }

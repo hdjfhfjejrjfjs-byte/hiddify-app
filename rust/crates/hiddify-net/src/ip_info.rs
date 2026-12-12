@@ -363,15 +363,26 @@ pub(crate) fn resolve_local_proxy(
     proxy_secret: &str,
     proxy_only: bool,
 ) -> (Option<LocalHttpProxySpec>, bool) {
-    if proxy_port == 0 || !is_local_port_open(proxy_port) {
+    if proxy_port == 0 {
         // In VPN mode the local mixed port may be closed and the OS VPN routes direct sockets.
+        return (None, true);
+    }
+    if proxy_only {
+        // Fail-closed proxy mode: never probe-and-fallback to direct when caller requires proxy_only.
+        let spec = LocalHttpProxySpec {
+            port: proxy_port,
+            secret: proxy_secret.to_string(),
+        };
+        return (Some(spec), false);
+    }
+    if !is_local_port_open(proxy_port) {
         return (None, true);
     }
     let spec = LocalHttpProxySpec {
         port: proxy_port,
         secret: proxy_secret.to_string(),
     };
-    (Some(spec), !proxy_only)
+    (Some(spec), true)
 }
 
 /// Queries custom and built-in IP geolocation sources sequentially until one succeeds.

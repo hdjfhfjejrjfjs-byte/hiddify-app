@@ -314,12 +314,18 @@ pub fn pem_to_der(pem: &str) -> Result<Vec<u8>, CryptoError> {
         .map_err(|e| CryptoError::InvalidPem(e.to_string()))
 }
 
-/// Mirrors `MTLSChannelCredentials._isLoopbackHost`:
-/// splits `host` on `:`, takes the first segment, removes `[` and `]`, and checks loopback names.
+/// Checks whether `host` (bare host, `host:port`, `[::1]`, or `[::1]:port`) targets loopback.
 pub fn is_loopback_host(host: &str) -> bool {
-    let first = host.split(':').next().unwrap_or("");
-    let name: String = first.chars().filter(|&c| c != '[' && c != ']').collect();
-    name == "127.0.0.1" || name == "localhost" || name == "::1"
+    let trimmed = host.trim();
+    let stripped = if let Some(rest) = trimmed.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else if trimmed.matches(':').count() == 1 {
+        trimmed.split(':').next().unwrap_or("")
+    } else {
+        trimmed
+    };
+    let lower = stripped.to_ascii_lowercase();
+    lower == "127.0.0.1" || lower == "localhost" || lower == "::1"
 }
 
 /// Verifies a presented server certificate against the pinned server certificate

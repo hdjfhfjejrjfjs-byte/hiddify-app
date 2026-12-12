@@ -26,7 +26,7 @@ mod lib_tests {
         assert_eq!(sec_str.len(), 32);
         assert!(sec_str.bytes().all(|b| b.is_ascii_alphanumeric()));
 
-        // CLI-extras direct Rust crate checks (pruned from default app C-ABI)
+        // Direct Rust crate helper checks
         let vless = hiddify_crypto::generate_vless_encryption_pair();
         assert!(vless.decryption.contains("mlkem768x25519plus"));
         assert!(
@@ -34,12 +34,6 @@ mod lib_tests {
                 .unwrap_err()
                 .contains("empty method")
         );
-        let gw_err = hiddify_net::grpcweb::start_grpcweb_handle(&hiddify_net::grpcweb::GrpcWebOptions {
-            connect_only: true,
-            ..Default::default()
-        })
-        .unwrap_err();
-        assert!(gw_err.contains("--connect requires --grpc host:port"));
 
         let src = CString::new("ipinfo").unwrap();
         let body =

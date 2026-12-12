@@ -115,7 +115,7 @@ pub(crate) fn system_and_bundled_roots() -> Arc<RootCertStore> {
 
 pub(crate) fn build_tls_config(custom_roots: Option<Arc<RootCertStore>>) -> Result<Arc<ClientConfig>, String> {
     let roots = custom_roots.unwrap_or_else(system_and_bundled_roots);
-    let provider = Arc::new(rustls_rustcrypto::provider());
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut cfg = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|e| e.to_string())?
@@ -496,7 +496,8 @@ fn round_trip_once(
         None => host.to_string(),
     };
 
-    let addrs = resolve_host_addrs(host, port)?;
+    let clean_host = host.trim_start_matches('[').trim_end_matches(']');
+    let addrs = resolve_host_addrs(clean_host, port)?;
     if is_cancelled(ctx.cancel_task_id) {
         return Err(StageError::Cancelled);
     }
@@ -847,6 +848,12 @@ fn exchange_h2<S: Read + Write>(
         let flags = fh[4];
         let stream_id = u32::from_be_bytes([fh[5] & 0x7F, fh[6], fh[7], fh[8]]);
 
+        const H2_MAX_FRAME_LEN: usize = 1024 * 1024;
+        const H2_MAX_HEADER_BLOCK_LEN: usize = 256 * 1024;
+        if len > H2_MAX_FRAME_LEN {
+            return Err(StageError::Protocol(format!("h2 frame too large: {len}")));
+        }
+
         let mut payload = vec![0u8; len];
         if len > 0 {
             stream
@@ -876,12 +883,24 @@ fn exchange_h2<S: Read + Write>(
             }
             H2_FRAME_HEADERS if stream_id == 1 => {
                 let mut slice = &payload[..];
-                if (flags & H2_FLAG_PADDED) != 0 && !slice.is_empty() {
+                if (flags & H2_FLAG_PADDED) != 0 {
+                    if slice.is_empty() {
+                        return Err(StageError::Protocol("h2 padded headers frame empty".to_string()));
+                    }
                     let pad_len = slice[0] as usize;
-                    slice = &slice[1..slice.len().saturating_sub(pad_len)];
+                    if pad_len >= slice.len() {
+                        return Err(StageError::Protocol("h2 headers padding exceeds frame length".to_string()));
+                    }
+                    slice = &slice[1..slice.len() - pad_len];
                 }
-                if (flags & H2_FLAG_PRIORITY) != 0 && slice.len() >= 5 {
+                if (flags & H2_FLAG_PRIORITY) != 0 {
+                    if slice.len() < 5 {
+                        return Err(StageError::Protocol("h2 priority headers frame truncated".to_string()));
+                    }
                     slice = &slice[5..];
+                }
+                if header_block.len() + slice.len() > H2_MAX_HEADER_BLOCK_LEN {
+                    return Err(StageError::Protocol("h2 header block exceeds limit".to_string()));
                 }
                 header_block.extend_from_slice(slice);
                 if (flags & H2_FLAG_END_HEADERS) != 0 {
@@ -892,6 +911,9 @@ fn exchange_h2<S: Read + Write>(
                 }
             }
             H2_FRAME_CONTINUATION if stream_id == 1 => {
+                if header_block.len() + payload.len() > H2_MAX_HEADER_BLOCK_LEN {
+                    return Err(StageError::Protocol("h2 header block exceeds limit".to_string()));
+                }
                 header_block.extend_from_slice(&payload);
                 if (flags & H2_FLAG_END_HEADERS) != 0 {
                     headers_complete = true;
@@ -899,9 +921,15 @@ fn exchange_h2<S: Read + Write>(
             }
             H2_FRAME_DATA if stream_id == 1 => {
                 let mut slice = &payload[..];
-                if (flags & H2_FLAG_PADDED) != 0 && !slice.is_empty() {
+                if (flags & H2_FLAG_PADDED) != 0 {
+                    if slice.is_empty() {
+                        return Err(StageError::Protocol("h2 padded data frame empty".to_string()));
+                    }
                     let pad_len = slice[0] as usize;
-                    slice = &slice[1..slice.len().saturating_sub(pad_len)];
+                    if pad_len >= slice.len() {
+                        return Err(StageError::Protocol("h2 data padding exceeds frame length".to_string()));
+                    }
+                    slice = &slice[1..slice.len() - pad_len];
                 }
                 if data_buf.len() + slice.len() <= FETCH_URL_BODY_MAX + 1 {
                     data_buf.extend_from_slice(slice);
@@ -1011,7 +1039,8 @@ fn exchange_h2<S: Read + Write>(
             dynamic_table.insert(0, (lower.clone(), value.clone()));
             out.push((lower, value));
         } else if (b & 0x20) != 0 {
-            let _max_size = decode_hpack_int(buf, &mut pos, 5).map_err(map_err)?;
+            let max_size = decode_hpack_int(buf, &mut pos, 5).map_err(map_err)?;
+            evict_hpack_dynamic_table(dynamic_table, max_size);
         } else {
             let idx = decode_hpack_int(buf, &mut pos, 4).map_err(map_err)?;
             let name = if idx == 0 {
@@ -1051,20 +1080,40 @@ fn encode_hpack_int(out: &mut Vec<u8>, prefix_byte: u8, prefix_bits: u8, mut val
     if val < mask {
         return Ok(val);
     }
-    let mut shift = 0usize;
+    let mut shift = 0u32;
     loop {
         if *pos >= buf.len() {
             return Err(StageError::Protocol("truncated hpack varint".to_string()));
         }
         let b = buf[*pos] as usize;
         *pos += 1;
-        val += (b & 0x7F) << shift;
+        let low = b & 0x7F;
+        if shift >= usize::BITS {
+            return Err(StageError::Protocol("hpack integer overflow".to_string()));
+        }
+        let shifted = low
+            .checked_shl(shift)
+            .filter(|&v| (v >> shift) == low)
+            .ok_or_else(|| StageError::Protocol("hpack integer overflow".to_string()))?;
+        val = val
+            .checked_add(shifted)
+            .ok_or_else(|| StageError::Protocol("hpack integer overflow".to_string()))?;
         if (b & 0x80) == 0 {
             break;
         }
-        shift += 7;
+        shift = shift.saturating_add(7);
     }
     Ok(val)
+}
+
+fn evict_hpack_dynamic_table(table: &mut Vec<(String, String)>, max_size: usize) {
+    let mut total: usize = table.iter().map(|(k, v)| k.len() + v.len() + 32).sum();
+    while total > max_size {
+        let Some((k, v)) = table.pop() else {
+            break;
+        };
+        total = total.saturating_sub(k.len() + v.len() + 32);
+    }
 }
 
 #[doc(hidden)] pub fn decode_hpack_str(buf: &[u8], pos: &mut usize) -> Result<String, StageError> {
@@ -1126,8 +1175,9 @@ fn decode_hpack_block(buf: &[u8]) -> Result<(i32, Vec<FetchHttpHeader>), StageEr
             dynamic_table.insert(0, (name.clone(), value.clone()));
             record_h2_header(&mut status_code, &mut headers, name, value);
         } else if (b & 0x20) != 0 {
-            // Dynamic Table Size Update
-            let _max_size = decode_hpack_int(buf, &mut pos, 5)?;
+            // Dynamic Table Size Update (RFC 7541 §6.3)
+            let max_size = decode_hpack_int(buf, &mut pos, 5)?;
+            evict_hpack_dynamic_table(&mut dynamic_table, max_size);
         } else {
             // Literal without indexing (0x00) or Never indexed (0x10)
             let idx = decode_hpack_int(buf, &mut pos, 4)?;
@@ -1334,6 +1384,9 @@ fn decode_hpack_huffman(raw: &[u8]) -> Result<Vec<u8>, StageError> {
             };
             if next == 0 {
                 return Err(StageError::Protocol("invalid hpack huffman sequence".to_string()));
+            }
+            if tree[next].sym == 256 {
+                return Err(StageError::Protocol("hpack huffman EOS symbol".to_string()));
             }
             if tree[next].sym >= 0 {
                 out.push(tree[next].sym as u8);

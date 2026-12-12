@@ -797,7 +797,12 @@ pub fn export_diagnostics_report(
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
     let stamp = format_utc_dir_stamp(now_secs);
-    let staging = opts.temp_dir.join(format!("diagnostics-{stamp}"));
+    static STAGING_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = STAGING_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let pid = std::process::id();
+    let staging = opts
+        .temp_dir
+        .join(format!("diagnostics-{stamp}-{pid}-{seq}"));
     fs::create_dir_all(&staging)
         .map_err(|e| format!("create the diagnostics directory: {e}"))?;
     let _staging_guard = TempStagingGuard(staging.clone());
@@ -1202,15 +1207,15 @@ mod win_netio {
         _pad0: u32,
         interface_luid: u64,
         interface_index: u32,
-        dad_state: i32,
+        prefix_origin: i32,
+        suffix_origin: i32,
         valid_lifetime: u32,
         preferred_lifetime: u32,
         on_link_prefix_length: u8,
         skip_as_source: u8,
         _pad1: [u8; 2],
-        prefix_origin: i32,
-        suffix_origin: i32,
-        _pad2: u32,
+        dad_state: i32,
+        scope_id: u32,
         creation_time_stamp: i64,
     }
 

@@ -9,7 +9,6 @@ description = "Crash excerpt extraction, Telegram <=64-byte base64url diagnostic
 age.workspace = true
 base64.workspace = true
 hiddify-config = { path = "../hiddify-config" }
-indexmap.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true

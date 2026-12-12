@@ -481,7 +481,8 @@ fn stream_envelope_http(
     if dsn.scheme == "https" {
         let mut tls_cfg = (*build_tls_config(None).map_err(UploadErr::Other)?).clone();
         tls_cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
-        let sni = ServerName::try_from(dsn.host.clone())
+        let clean_host = dsn.host.trim_start_matches('[').trim_end_matches(']');
+        let sni = ServerName::try_from(clean_host.to_string())
             .map_err(|e| UploadErr::Other(format!("invalid SNI {}: {e}", dsn.host)))?;
         let conn = ClientConnection::new(Arc::new(tls_cfg), sni)
             .map_err(|e| UploadErr::Other(format!("tls init: {e}")))?;
@@ -542,7 +543,8 @@ fn write_body_and_read_status<S: Read + Write>(
 }
 
 fn resolve_addr(host: &str, port: u16) -> Result<SocketAddr, UploadErr> {
-    (host, port)
+    let clean_host = host.trim_start_matches('[').trim_end_matches(']');
+    (clean_host, port)
         .to_socket_addrs()
         .map_err(|e| UploadErr::Other(format!("dns {host}: {e}")))?
         .next()

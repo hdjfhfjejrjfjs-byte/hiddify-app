@@ -56,10 +56,16 @@ pub fn open_log_file(path: &str) -> bool {
         if p.exists() {
             let meta = fs::metadata(&p)?;
             if meta.len() > LOG_MAX_SIZE {
-                let bytes = fs::read(&p)?;
-                if bytes.len() > LOG_KEEP_SIZE {
-                    fs::write(&p, &bytes[bytes.len() - LOG_KEEP_SIZE..])?;
+                use std::io::{Read as _, Seek as _, SeekFrom};
+                let mut f = fs::File::open(&p)?;
+                let keep = LOG_KEEP_SIZE as u64;
+                if meta.len() > keep {
+                    f.seek(SeekFrom::End(-(keep as i64)))?;
                 }
+                let mut tail = Vec::with_capacity(LOG_KEEP_SIZE);
+                f.read_to_end(&mut tail)?;
+                drop(f);
+                fs::write(&p, &tail)?;
             }
         }
         let mut f = OpenOptions::new().create(true).append(true).open(&p)?;

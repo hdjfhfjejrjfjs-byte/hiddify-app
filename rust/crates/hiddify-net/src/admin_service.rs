@@ -888,7 +888,7 @@ fn write_admin_bg_connect_request(req: &EnsureAdminBgServiceRequest) -> Result<P
     Ok(path)
 }
 
-/// Quotes one argument for a Windows `CreateProcess`-style command line (`quoteWindowsArg`).
+/// Quotes one argument for a Windows `CreateProcess` / `CommandLineToArgvW` command line.
 pub fn quote_windows_arg(arg: &str) -> String {
     if arg.is_empty() {
         return "\"\"".to_string();
@@ -896,7 +896,31 @@ pub fn quote_windows_arg(arg: &str) -> String {
     if !arg.contains([' ', '\t', '"']) {
         return arg.to_string();
     }
-    format!("\"{}\"", arg.replace('"', "\\\""))
+    let mut out = String::with_capacity(arg.len() + 2);
+    out.push('"');
+    let mut backslashes = 0usize;
+    for ch in arg.chars() {
+        if ch == '\\' {
+            backslashes += 1;
+        } else if ch == '"' {
+            for _ in 0..(backslashes * 2 + 1) {
+                out.push('\\');
+            }
+            out.push('"');
+            backslashes = 0;
+        } else {
+            for _ in 0..backslashes {
+                out.push('\\');
+            }
+            out.push(ch);
+            backslashes = 0;
+        }
+    }
+    for _ in 0..(backslashes * 2) {
+        out.push('\\');
+    }
+    out.push('"');
+    out
 }
 
 pub fn shell_quote(s: &str) -> String {

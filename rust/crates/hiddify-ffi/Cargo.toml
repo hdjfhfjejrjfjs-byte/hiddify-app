@@ -17,5 +17,4 @@ hiddify-diagnostics = { path = "../hiddify-diagnostics" }
 hiddify-firewall = { path = "../hiddify-firewall" }
 hiddify-net = { path = "../hiddify-net" }
 hiddify-profile = { path = "../hiddify-profile" }
-serde.workspace = true
 serde_json.workspace = true

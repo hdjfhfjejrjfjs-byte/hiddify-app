@@ -13,13 +13,7 @@ use serde::{Deserialize, Serialize};
 pub mod admin_service;
 pub mod cancel;
 pub mod core_process;
-#[cfg(feature = "cli-extras")]
-pub mod ezytel;
 pub mod fetch_url;
-#[cfg(feature = "cli-extras")]
-pub mod grpcweb;
-#[cfg(feature = "cli-extras")]
-pub mod health_check;
 pub mod http_client;
 pub mod http_helpers;
 pub mod ip_info;
@@ -27,8 +21,6 @@ pub mod lan_ip;
 pub mod lan_server;
 pub mod proxy_dial;
 pub mod sentry_upload;
-#[cfg(feature = "cli-extras")]
-pub mod speedtest;
 pub mod sys_util;
 pub mod system_proxy;
 pub mod update_download;

@@ -174,7 +174,7 @@ pub fn download_and_verify_update_with_roots(
     };
 
     let roots = custom_roots.unwrap_or_else(system_and_bundled_roots);
-    let provider = Arc::new(rustls_rustcrypto::provider());
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     let Ok(mut tls_cfg) = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map(|b| b.with_root_certificates(roots).with_no_client_auth())

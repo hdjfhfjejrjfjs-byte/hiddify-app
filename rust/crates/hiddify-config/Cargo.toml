@@ -14,7 +14,6 @@ name = "hiddify-parse"
 path = "src/bin/hiddify-parse.rs"
 
 [dependencies]
-base64.workspace = true
 hiddify-config-conv = { path = "../../../hiddify-core/rust/crates/hiddify-config-conv" }
 hiddify-ray2sing = { path = "../hiddify-ray2sing" }
 indexmap.workspace = true

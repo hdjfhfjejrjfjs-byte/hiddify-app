@@ -1048,7 +1048,6 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 name = "hiddify-config"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "hiddify-config-conv",
  "hiddify-ray2sing",
  "indexmap",
@@ -1105,7 +1104,6 @@ dependencies = [
  "age",
  "base64 0.22.1",
  "hiddify-config",
- "indexmap",
  "regex",
  "serde",
  "serde_json",
@@ -1124,7 +1122,6 @@ dependencies = [
  "hiddify-firewall",
  "hiddify-net",
  "hiddify-profile",
- "serde",
  "serde_json",
 ]
 
@@ -1144,8 +1141,6 @@ dependencies = [
 name = "hiddify-net"
 version = "0.1.0"
 dependencies = [
- "aes",
- "aes-gcm",
  "base64 0.22.1",
  "flate2",
  "hiddify-config",
@@ -1156,8 +1151,6 @@ dependencies = [
  "regex",
  "rustls",
  "rustls-native-certs",
- "rustls-pki-types",
- "rustls-rustcrypto",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1177,7 +1170,6 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
  "url",
  "zip",
 ]
@@ -2315,6 +2307,7 @@ checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
 dependencies = [
  "log",
  "once_cell",
+ "ring",
  "rustls-pki-types",
  "rustls-webpki 0.103.17",
  "subtle",

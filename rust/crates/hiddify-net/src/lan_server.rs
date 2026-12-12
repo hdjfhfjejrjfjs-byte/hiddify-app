@@ -1277,7 +1277,10 @@ pub fn parse_tv_import_code(scanned: &str) -> Option<TvImportTarget> {
     if trimmed.contains('?') || trimmed.contains('#') {
         return None;
     }
-    if trimmed.len() <= 7 || !trimmed[..7].eq_ignore_ascii_case("http://") {
+    let Some(prefix) = trimmed.get(..7) else {
+        return None;
+    };
+    if trimmed.len() <= 7 || !prefix.eq_ignore_ascii_case("http://") {
         return None;
     }
     let after_scheme = &trimmed[7..];

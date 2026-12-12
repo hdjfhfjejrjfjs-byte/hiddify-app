@@ -51,6 +51,7 @@ pub enum WfpConditionSpec {
     DhcpV6,
     IcmpV6Ndp { icmp_type: u16 },
     RemoteCidr { cidr: String },
+    LocalCidr { cidr: String },
     RemotePort { protocol: u8, port: u16 },
     RemoteCidrAndPort { cidr: String, protocol: u8, port: u16 },
     LocalInterfaceLuid { luid: u64 },
@@ -416,7 +417,7 @@ impl WindowsWfpBackend {
                     weight: 6,
                     action: WfpAction::Permit,
                     layer: WfpLayer::InboundV4,
-                    condition: WfpConditionSpec::RemoteCidr {
+                    condition: WfpConditionSpec::LocalCidr {
                         cidr: mcast.to_string(),
                     },
                 });
@@ -445,7 +446,7 @@ impl WindowsWfpBackend {
                     weight: 6,
                     action: WfpAction::Permit,
                     layer: WfpLayer::InboundV6,
-                    condition: WfpConditionSpec::RemoteCidr {
+                    condition: WfpConditionSpec::LocalCidr {
                         cidr: "ff00::/8".to_string(),
                     },
                 });
@@ -651,6 +652,12 @@ mod win32_wfp {
         data2: 0x1d64,
         data3: 0x49b8,
         data4: [0xa4, 0x4c, 0x5f, 0xf3, 0xd9, 0x09, 0x50, 0x45],
+    };
+    const FWPM_CONDITION_IP_LOCAL_ADDRESS: Guid = Guid {
+        data1: 0xd9ee_00de,
+        data2: 0xc1ef,
+        data3: 0x4617,
+        data4: [0xbf, 0xe3, 0xff, 0xd8, 0xf5, 0xa0, 0x89, 0x57],
     };
     const FWPM_CONDITION_IP_REMOTE_PORT: Guid = Guid {
         data1: 0xc35a_604d,
@@ -1064,6 +1071,24 @@ mod win32_wfp {
         } else {
             0
         };
+
+        // Close any prior dynamic session BEFORE opening the replacement session so BFE purges
+        // the old session's dynamic filters/sublayer instead of returning FWP_E_WRONG_SESSION.
+        if let Ok(mut guard) = DYNAMIC_SESSION_HANDLE.lock() {
+            if *guard != 0 {
+                unsafe {
+                    let _ = FwpmEngineClose0(*guard as *mut c_void);
+                }
+                *guard = 0;
+            }
+        }
+
+        // When entering a dynamic session (e.g. Strict -> Soft), purge any leftover persistent
+        // sublayer/filters on a non-dynamic handle first to avoid FWP_E_DYNAMIC_SESSION_IN_PROGRESS.
+        if use_dynamic {
+            let _ = remove_all(working_dir);
+        }
+
         let engine = open_engine(use_dynamic)?;
 
         let txn_rc = unsafe { FwpmTransactionBegin0(engine, 0) };
@@ -1077,14 +1102,15 @@ mod win32_wfp {
             });
         }
 
-        // Replace previous filters and sublayer atomically inside the SAME BFE transaction so there is
-        // zero packet-leak window and full rollback if adding any new filter fails.
-        if let Err(err) = unsafe { delete_existing_in_txn(engine, working_dir) } {
-            unsafe {
-                let _ = FwpmTransactionAbort0(engine);
-                let _ = FwpmEngineClose0(engine);
+        // Replace any remaining persistent filters/sublayer atomically inside the transaction.
+        if !use_dynamic {
+            if let Err(err) = unsafe { delete_existing_in_txn(engine, working_dir) } {
+                unsafe {
+                    let _ = FwpmTransactionAbort0(engine);
+                    let _ = FwpmEngineClose0(engine);
+                }
+                return Err(err);
             }
-            return Err(err);
         }
 
         let sub_name = to_wide("Hiddify KillSwitch Sublayer");
@@ -1280,20 +1306,12 @@ mod win32_wfp {
                 });
             }
             WfpConditionSpec::DhcpV4 => {
-                let (lp, rp) = if matches!(spec.layer, WfpLayer::OutboundV4) {
-                    (68u16, 67u16)
-                } else {
-                    (67u16, 68u16)
-                };
-                push_proto_ports(&mut conds, 17, Some(lp), Some(rp));
+                // WFP ALE always labels host port as IP_LOCAL_PORT (68) and DHCP server as IP_REMOTE_PORT (67)
+                // on both outbound requests and inbound offers/ACKs.
+                push_proto_ports(&mut conds, 17, Some(68u16), Some(67u16));
             }
             WfpConditionSpec::DhcpV6 => {
-                let (lp, rp) = if matches!(spec.layer, WfpLayer::OutboundV6) {
-                    (546u16, 547u16)
-                } else {
-                    (547u16, 546u16)
-                };
-                push_proto_ports(&mut conds, 17, Some(lp), Some(rp));
+                push_proto_ports(&mut conds, 17, Some(546u16), Some(547u16));
             }
             WfpConditionSpec::IcmpV6Ndp { icmp_type } => {
                 // IPPROTO_ICMPV6 = 58; ICMPv6 type uses FWPM_CONDITION_ICMP_TYPE (== IP_LOCAL_PORT GUID)
@@ -1303,14 +1321,35 @@ mod win32_wfp {
                 push_proto_ports(&mut conds, *protocol, None, Some(*port));
             }
             WfpConditionSpec::RemoteCidr { cidr } => {
-                push_cidr_cond(&mut conds, cidr, &mut v4_holder, &mut v6_holder)?;
+                push_cidr_cond(
+                    &mut conds,
+                    FWPM_CONDITION_IP_REMOTE_ADDRESS,
+                    cidr,
+                    &mut v4_holder,
+                    &mut v6_holder,
+                )?;
+            }
+            WfpConditionSpec::LocalCidr { cidr } => {
+                push_cidr_cond(
+                    &mut conds,
+                    FWPM_CONDITION_IP_LOCAL_ADDRESS,
+                    cidr,
+                    &mut v4_holder,
+                    &mut v6_holder,
+                )?;
             }
             WfpConditionSpec::RemoteCidrAndPort {
                 cidr,
                 protocol,
                 port,
             } => {
-                push_cidr_cond(&mut conds, cidr, &mut v4_holder, &mut v6_holder)?;
+                push_cidr_cond(
+                    &mut conds,
+                    FWPM_CONDITION_IP_REMOTE_ADDRESS,
+                    cidr,
+                    &mut v4_holder,
+                    &mut v6_holder,
+                )?;
                 push_proto_ports(&mut conds, *protocol, None, Some(*port));
             }
             WfpConditionSpec::LocalInterfaceLuid { luid } => {
@@ -1462,6 +1501,7 @@ mod win32_wfp {
 
     fn push_cidr_cond(
         conds: &mut Vec<FwpmFilterCondition0>,
+        field_key: Guid,
         cidr_str: &str,
         v4_holder: &mut FwpV4AddrAndMask,
         v6_holder: &mut FwpV6AddrAndMask,
@@ -1472,7 +1512,7 @@ mod win32_wfp {
                 v4_holder.addr = u32::from(v4);
                 v4_holder.mask = u32::from(parsed.ipv4_mask().unwrap_or_else(|| v4));
                 conds.push(FwpmFilterCondition0 {
-                    field_key: FWPM_CONDITION_IP_REMOTE_ADDRESS,
+                    field_key,
                     match_type: FWP_MATCH_EQUAL,
                     condition_value: FwpConditionValue0 {
                         value_type: FWP_V4_ADDR_MASK,
@@ -1486,7 +1526,7 @@ mod win32_wfp {
                 v6_holder.addr = v6.octets();
                 v6_holder.prefix_length = parsed.prefix_len;
                 conds.push(FwpmFilterCondition0 {
-                    field_key: FWPM_CONDITION_IP_REMOTE_ADDRESS,
+                    field_key,
                     match_type: FWP_MATCH_EQUAL,
                     condition_value: FwpConditionValue0 {
                         value_type: FWP_V6_ADDR_MASK,

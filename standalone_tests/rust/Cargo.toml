@@ -10,7 +10,7 @@ description = "Decoupled standalone Rust unit, integration, and C-ABI equivalenc
 [dependencies]
 base64 = "0.22"
 rand = "0.8"
-rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "logging"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
 sha2 = "0.10"
 
@@ -20,7 +20,7 @@ hiddify-crypto = { path = "../../rust/crates/hiddify-crypto", features = ["cli-e
 hiddify-diagnostics = { path = "../../rust/crates/hiddify-diagnostics" }
 hiddify-ffi = { path = "../../rust/crates/hiddify-ffi" }
 hiddify-firewall = { path = "../../rust/crates/hiddify-firewall" }
-hiddify-net = { path = "../../rust/crates/hiddify-net", features = ["cli-extras"] }
+hiddify-net = { path = "../../rust/crates/hiddify-net" }
 hiddify-profile = { path = "../../rust/crates/hiddify-profile" }
 hiddify-ray2sing = { path = "../../rust/crates/hiddify-ray2sing" }
 
@@ -31,7 +31,6 @@ libc = "0.2"
 percent-encoding = "2.3"
 regex = "1.11"
 rustls-pki-types = "1.10"
-rustls-rustcrypto = "0.0.2-alpha"
 serde = { version = "1.0", features = ["derive"] }
 serde_yaml = "0.9"
 tempfile = "3.13"

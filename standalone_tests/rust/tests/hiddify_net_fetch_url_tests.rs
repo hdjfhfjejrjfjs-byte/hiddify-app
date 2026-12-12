@@ -42,7 +42,7 @@ fn spawn_test_https_server(enable_h2: bool) -> (String, Arc<RootCertStore>) {
     let mut root_store = RootCertStore::empty();
     root_store.add(cert.clone()).expect("add test root cert");
 
-    let provider = Arc::new(rustls_rustcrypto::provider());
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut server_cfg = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()
@@ -413,7 +413,7 @@ fn fetch_url_strips_authorization_on_https_to_http_downgrade_redirect() {
     let mut root_store = RootCertStore::empty();
     root_store.add(cert.clone()).unwrap();
     let roots = Arc::new(root_store);
-    let provider = Arc::new(rustls_rustcrypto::provider());
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut server_cfg = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()

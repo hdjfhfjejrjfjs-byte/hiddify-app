@@ -267,7 +267,7 @@ mod win_reg {
     use std::os::windows::ffi::OsStrExt;
     use std::ptr;
 
-    const HKEY_CURRENT_USER: isize = 0x80000001u32 as isize;
+    const HKEY_CURRENT_USER: isize = 0x80000001u32 as i32 as isize;
     const REG_SZ: u32 = 1;
     const RRF_RT_REG_SZ: u32 = 0x00000002;
     const ERROR_SUCCESS: i32 = 0;

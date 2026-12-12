@@ -154,6 +154,19 @@ fn apply_policy_unlocked(policy: &FirewallPolicy) -> FirewallStatus {
         );
     }
 
+    let non_tun_connected_conflict = policy.mode == KillSwitchMode::Strict
+        && policy.phase != FirewallConnectionPhase::Disconnected
+        && !policy.supports_service_mode(backend.kind());
+    if non_tun_connected_conflict {
+        return error_status(
+            backend.as_ref(),
+            policy,
+            has_priv,
+            elev_avail,
+            "Strict host firewall requires VPN (TUN) mode while connected".to_string(),
+        );
+    }
+
     if !policy.should_activate() || (policy.mode == KillSwitchMode::Soft && !policy.supports_service_mode(backend.kind())) {
         let mut st = disable_unlocked(
             &DisableFirewallRequest {
