@@ -13,6 +13,7 @@ import 'package:hiddify/core/theme/app_theme_mode.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/firewall/data/firewall_host_resolver.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/firewall/data/firewall_repository.dart';
 import 'package:hiddify/features/firewall/model/firewall_models.dart';
@@ -822,5 +823,156 @@ void main() {
     expect(allowLanRect.bottom, lessThanOrEqualTo(680));
     expect(blockIpv6Rect.bottom, lessThanOrEqualTo(680));
     expect(tester.takeException(), isNull);
+  });
+
+  test('extractResolvableHostname and FirewallHostResolver handle FQDNs, /etc/hosts aliases, and FakeIP fallback', () async {
+    expect(extractResolvableHostname('203.0.113.10'), isNull);
+    expect(extractResolvableHostname('2001:db8::1'), isNull);
+    expect(extractResolvableHostname('192.168.50.0/24'), isNull);
+    expect(extractResolvableHostname('128.0.0.0/1'), isNull);
+    expect(extractResolvableHostname('0.0.0.0/0'), isNull);
+    expect(extractResolvableHostname('999.999.1.1'), isNull);
+    expect(extractResolvableHostname('-bad.example.com'), isNull);
+    expect(extractResolvableHostname('Example.COM.'), 'example.com');
+    expect(extractResolvableHostname('https://api.example.com:8443/v1/test'), 'api.example.com');
+    expect(extractResolvableHostname('api.example.com:443'), 'api.example.com');
+    expect(extractResolvableHostname('mynas'), 'mynas');
+
+    const sampleHosts = '''
+# Local network hosts
+127.0.0.1 localhost blocked.local
+10.20.30.40 mynas nas.lan # home server
+2001:db8::40 mynas
+''';
+    final hostsResolver = FirewallHostResolver(
+      hostsFileReader: () async => sampleHosts,
+      systemLookup: (_) async => throw const SocketException('offline'),
+      dohLookup: (_) async => [InternetAddress('203.0.113.99')],
+    );
+
+    // 1. `/etc/hosts` single-label alias resolves deterministically (IPv4 first, then IPv6)
+    final nasResult = await hostsResolver.resolve('mynas');
+    expect(nasResult.fromHostsFile, isTrue);
+    expect(nasResult.ips, ['10.20.30.40', '2001:db8::40']);
+
+    // 2. `/etc/hosts` loopback-only override does not leak out to public DoH
+    final loopbackResult = await hostsResolver.resolve('blocked.local');
+    expect(loopbackResult.fromHostsFile, isTrue);
+    expect(loopbackResult.ips, isEmpty);
+    expect(loopbackResult.loopbackOnly, isTrue);
+
+    // 3. System DNS returning FakeIP automatically falls back to DoH for real public IPs
+    final fakeDnsFallbackResolver = FirewallHostResolver(
+      hostsFileReader: () async => '',
+      systemLookup: (_) async => [InternetAddress('198.18.0.42'), InternetAddress('fc00::42')],
+      dohLookup: (_) async => [InternetAddress('203.0.113.10'), InternetAddress('2001:db8::10')],
+    );
+    final dohResult = await fakeDnsFallbackResolver.resolve('api.example.com');
+    expect(dohResult.fromDohFallback, isTrue);
+    expect(dohResult.ips, ['203.0.113.10', '2001:db8::10']);
+
+    // 4. When both system DNS (FakeIP) and DoH fail to yield a real IP, reports fakeIpOnly
+    final fakeOnlyResolver = FirewallHostResolver(
+      hostsFileReader: () async => '',
+      systemLookup: (_) async => [InternetAddress('198.18.0.42')],
+      dohLookup: (_) async => const <InternetAddress>[],
+    );
+    final fakeOnly = await fakeOnlyResolver.resolve('api.example.com');
+    expect(fakeOnly.ips, isEmpty);
+    expect(fakeOnly.fakeIpOnly, isTrue);
+  });
+
+  testWidgets('Add firewall dialog resolves domains and /etc/hosts aliases to selectable deterministic IPs', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final connCtrl = StreamController<ConnectionStatus>.broadcast();
+    final fakeRepo = _FakeFirewallRepository();
+    final builtTranslations = (await tester.runAsync(AppLocale.zhCn.build))!;
+    final fakeResolver = FirewallHostResolver(
+      hostsFileReader: () async => '10.88.0.9 mynas\n',
+      systemLookup: (host) async => switch (host) {
+        'api.example.com' => [InternetAddress('203.0.113.10'), InternetAddress('2001:db8::10')],
+        _ => const <InternetAddress>[],
+      },
+      dohLookup: (_) async => const <InternetAddress>[],
+    );
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+        translationsProvider.overrideWith((_) => Future.value(builtTranslations)),
+        appDirectoriesProvider.overrideWith(() => _StubAppDirectories(tempDir)),
+        connectionNotifierProvider.overrideWith(() => _ControllableConnectionNotifier(connCtrl)),
+        mainOutboundsNotifierProvider.overrideWith(_EmptyMainOutbounds.new),
+        activeProfileProvider.overrideWith(_StubActiveProfile.new),
+        firewallRepositoryProvider.overrideWithValue(fakeRepo),
+        firewallHostResolverProvider.overrideWithValue(fakeResolver),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(() => unawaited(connCtrl.close()));
+
+    await container.read(sharedPreferencesProvider.future);
+    await container.read(translationsProvider.future);
+    await container.read(appDirectoriesProvider.future);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme(AppThemeMode.dark, 'zh-CN').darkTheme(null),
+          home: const FirewallOptionsPage(),
+        ),
+      ),
+    );
+    connCtrl.add(const Disconnected());
+    await tester.pumpAndSettle();
+
+    final listFinder = find.byKey(const ValueKey('firewall_options_list'));
+    final cidrSection = find.byKey(const ValueKey('firewall_allowed_cidrs_section'));
+    await tester.scrollUntilVisible(
+      cidrSection,
+      250,
+      scrollable: find.descendant(of: listFinder, matching: find.byType(Scrollable)).first,
+    );
+    await tester.pumpAndSettle();
+
+    // Open Add dialog and verify errorMaxLines allows multi-line wrapping without ellipsis truncation
+    await tester.tap(find.descendant(of: cidrSection, matching: find.byType(TextButton)));
+    await tester.pumpAndSettle();
+    final inputField = tester.widget<TextField>(find.byKey(const ValueKey('firewall_exception_input')));
+    expect(inputField.decoration?.errorMaxLines, greaterThanOrEqualTo(3));
+
+    // Enter a domain URL -> button switches to "解析 IP" -> resolves to two selectable IP chips
+    await tester.enterText(find.byKey(const ValueKey('firewall_exception_input')), 'https://api.example.com/v1');
+    await tester.pumpAndSettle();
+    expect(find.text(builtTranslations.pages.settings.firewall.resolveDomain), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('firewall_exception_save_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('firewall_resolved_ip_203.0.113.10')), findsOneWidget);
+    expect(find.byKey(const ValueKey('firewall_resolved_ip_2001:db8::10')), findsOneWidget);
+
+    // Unselect IPv6 chip and save -> ONLY the deterministic IPv4 address is persisted (never the domain)
+    await tester.tap(find.byKey(const ValueKey('firewall_resolved_ip_2001:db8::10')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('firewall_exception_save_btn')));
+    await tester.pumpAndSettle();
+    expect(container.read(FirewallPreferences.allowedCidrs), ['203.0.113.10']);
+
+    // Open dialog again and resolve a local `/etc/hosts` single-label alias -> shows `hosts` badge
+    await tester.tap(find.descendant(of: cidrSection, matching: find.byType(TextButton)));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('firewall_exception_input')), 'mynas');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('firewall_exception_save_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('firewall_resolve_source_badge')), findsOneWidget);
+    expect(find.text('hosts'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('firewall_exception_save_btn')));
+    await tester.pumpAndSettle();
+    expect(container.read(FirewallPreferences.allowedCidrs), ['203.0.113.10', '10.88.0.9']);
   });
 }

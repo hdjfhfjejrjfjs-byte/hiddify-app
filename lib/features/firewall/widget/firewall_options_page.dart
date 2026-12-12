@@ -8,7 +8,9 @@ import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/widget/section_header.dart';
 import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/firewall/data/firewall_host_resolver.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
+import 'package:hiddify/features/firewall/data/firewall_repository.dart';
 import 'package:hiddify/features/firewall/model/firewall_models.dart';
 import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -76,6 +78,8 @@ Future<void> showAddFirewallEntryDialog({
   required String title,
   required String hint,
   required Future<bool> Function(String) onSubmit,
+  Future<int> Function(Iterable<String>)? onSubmitMany,
+  bool singleIpOnly = false,
 }) {
   return showDialog<void>(
     context: context,
@@ -84,6 +88,8 @@ Future<void> showAddFirewallEntryDialog({
       title: title,
       hint: hint,
       onSubmit: onSubmit,
+      onSubmitMany: onSubmitMany,
+      singleIpOnly: singleIpOnly,
     ),
   );
 }
@@ -590,6 +596,7 @@ class FirewallOptionsPage extends ConsumerWidget {
                   title: text.allowedCidrs,
                   hint: text.inputIpCidrHint,
                   onSubmit: ref.read(firewallNotifierProvider.notifier).addAllowedCidr,
+                  onSubmitMany: ref.read(firewallNotifierProvider.notifier).addAllowedCidrs,
                 ),
                 onRemove: ref.read(firewallNotifierProvider.notifier).removeAllowedCidr,
               ),
@@ -608,6 +615,8 @@ class FirewallOptionsPage extends ConsumerWidget {
                   title: text.allowedDns,
                   hint: text.inputDnsIpHint,
                   onSubmit: ref.read(firewallNotifierProvider.notifier).addAllowedDns,
+                  onSubmitMany: ref.read(firewallNotifierProvider.notifier).addAllowedDnsEntries,
+                  singleIpOnly: true,
                 ),
                 onRemove: ref.read(firewallNotifierProvider.notifier).removeAllowedDns,
               ),
@@ -853,26 +862,34 @@ class _FirewallModeCard extends StatelessWidget {
   }
 }
 
-class _AddFirewallEntryDialog extends StatefulWidget {
+class _AddFirewallEntryDialog extends ConsumerStatefulWidget {
   const _AddFirewallEntryDialog({
     required this.t,
     required this.title,
     required this.hint,
     required this.onSubmit,
+    this.onSubmitMany,
+    this.singleIpOnly = false,
   });
 
   final Translations t;
   final String title;
   final String hint;
   final Future<bool> Function(String) onSubmit;
+  final Future<int> Function(Iterable<String>)? onSubmitMany;
+  final bool singleIpOnly;
 
   @override
-  State<_AddFirewallEntryDialog> createState() => _AddFirewallEntryDialogState();
+  ConsumerState<_AddFirewallEntryDialog> createState() => _AddFirewallEntryDialogState();
 }
 
-class _AddFirewallEntryDialogState extends State<_AddFirewallEntryDialog> {
+class _AddFirewallEntryDialogState extends ConsumerState<_AddFirewallEntryDialog> {
   late final TextEditingController _controller = TextEditingController();
   String? _errorText;
+  bool _resolving = false;
+  int _resolveSeq = 0;
+  FirewallHostResolveResult? _resolved;
+  final Set<String> _selectedIps = <String>{};
 
   @override
   void dispose() {
@@ -880,7 +897,81 @@ class _AddFirewallEntryDialogState extends State<_AddFirewallEntryDialog> {
     super.dispose();
   }
 
-  Future<void> _submit(String value) async {
+  void _onInputChanged(String value) {
+    final nextHost = extractResolvableHostname(value);
+    setState(() {
+      _errorText = null;
+      if (_resolved != null && _resolved!.host != nextHost) {
+        _resolved = null;
+        _selectedIps.clear();
+      }
+    });
+  }
+
+  Future<void> _resolveHost(String host) async {
+    final seq = ++_resolveSeq;
+    setState(() {
+      _resolving = true;
+      _errorText = null;
+      _resolved = null;
+      _selectedIps.clear();
+    });
+    final repo = ref.read(firewallRepositoryProvider);
+    final resolver = ref.read(firewallHostResolverProvider);
+    final result = await resolver.resolve(
+      host,
+      validator: (ip) => repo.validateIpOrCidr(ip, singleIpOnly: widget.singleIpOnly),
+    );
+    if (!mounted || seq != _resolveSeq) return;
+    final fwText = widget.t.pages.settings.firewall;
+    if (result.ips.isEmpty) {
+      setState(() {
+        _resolving = false;
+        _errorText = result.loopbackOnly
+            ? fwText.resolveLoopbackOnly
+            : (result.fakeIpOnly ? fwText.resolveFakeIpOnly : fwText.resolveFailed);
+      });
+      return;
+    }
+    setState(() {
+      _resolving = false;
+      _resolved = result;
+      _selectedIps
+        ..clear()
+        ..addAll(result.ips);
+    });
+  }
+
+  Future<void> _handlePrimaryAction() async {
+    if (_resolving) return;
+    final resolved = _resolved;
+    if (resolved != null && resolved.ips.isNotEmpty) {
+      final chosen = resolved.ips.where(_selectedIps.contains).toList(growable: false);
+      if (chosen.isEmpty) return;
+      var savedCount = 0;
+      if (widget.onSubmitMany != null) {
+        savedCount = await widget.onSubmitMany!(chosen);
+      } else {
+        for (final ip in chosen) {
+          if (await widget.onSubmit(ip)) savedCount++;
+        }
+      }
+      if (!mounted) return;
+      if (savedCount > 0) {
+        Navigator.of(context).pop();
+      } else {
+        setState(() => _errorText = widget.t.pages.settings.firewall.invalidIpCidr);
+      }
+      return;
+    }
+
+    final value = _controller.text;
+    final hostCandidate = extractResolvableHostname(value);
+    if (hostCandidate != null) {
+      await _resolveHost(hostCandidate);
+      return;
+    }
+
     final ok = await widget.onSubmit(value);
     if (!mounted) return;
     if (ok) {
@@ -892,18 +983,108 @@ class _AddFirewallEntryDialogState extends State<_AddFirewallEntryDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final fwText = widget.t.pages.settings.firewall;
+    final hostCandidate = extractResolvableHostname(_controller.text);
+    final hasResolved = _resolved != null && _resolved!.ips.isNotEmpty;
+    final needsResolve = !hasResolved && hostCandidate != null;
+    final canPressPrimary = !_resolving && (!hasResolved || _selectedIps.isNotEmpty);
+
+    final primaryLabel = needsResolve
+        ? fwText.resolveDomain
+        : (hasResolved && _selectedIps.length > 1
+              ? '${fwText.addEntry} (${_selectedIps.length})'
+              : fwText.addEntry);
+
+    final sourceBadge = hasResolved
+        ? (_resolved!.fromHostsFile ? 'hosts' : (_resolved!.fromDohFallback ? 'DoH' : null))
+        : null;
+
     return AlertDialog(
       title: Text(widget.title),
-      content: TextField(
-        key: const ValueKey('firewall_exception_input'),
-        controller: _controller,
-        autofocus: true,
-        decoration: InputDecoration(
-          hintText: widget.hint,
-          errorText: _errorText,
-          border: const OutlineInputBorder(),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 320, maxWidth: 420),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const ValueKey('firewall_exception_input'),
+                controller: _controller,
+                autofocus: true,
+                onChanged: _onInputChanged,
+                decoration: InputDecoration(
+                  hintText: widget.hint,
+                  errorText: _errorText,
+                  errorMaxLines: 3,
+                  border: const OutlineInputBorder(),
+                ),
+                onSubmitted: (_) => _handlePrimaryAction(),
+              ),
+              if (hasResolved) ...[
+                const Gap(12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        fwText.resolvedIpsHint,
+                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ),
+                    if (sourceBadge != null) ...[
+                      const Gap(6),
+                      Container(
+                        key: const ValueKey('firewall_resolve_source_badge'),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: scheme.secondaryContainer,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          sourceBadge,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.onSecondaryContainer,
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const Gap(8),
+                Wrap(
+                  key: const ValueKey('firewall_resolved_ips_wrap'),
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final ip in _resolved!.ips)
+                      FilterChip(
+                        key: ValueKey('firewall_resolved_ip_$ip'),
+                        visualDensity: VisualDensity.compact,
+                        selected: _selectedIps.contains(ip),
+                        label: Text(
+                          ip,
+                          style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                        ),
+                        onSelected: (selected) {
+                          setState(() {
+                            if (selected) {
+                              _selectedIps.add(ip);
+                            } else {
+                              _selectedIps.remove(ip);
+                            }
+                          });
+                        },
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
         ),
-        onSubmitted: _submit,
       ),
       actions: [
         TextButton(
@@ -912,8 +1093,17 @@ class _AddFirewallEntryDialogState extends State<_AddFirewallEntryDialog> {
         ),
         FilledButton(
           key: const ValueKey('firewall_exception_save_btn'),
-          onPressed: () => _submit(_controller.text),
-          child: Text(widget.t.pages.settings.firewall.addEntry),
+          onPressed: canPressPrimary ? _handlePrimaryAction : null,
+          child: _resolving
+              ? SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: scheme.onPrimary,
+                  ),
+                )
+              : Text(primaryLabel),
         ),
       ],
     );

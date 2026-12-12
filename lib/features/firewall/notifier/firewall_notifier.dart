@@ -822,12 +822,27 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
   Future<bool> addAllowedCidr(String raw) async {
     final trimmed = raw.trim();
     if (!_repo.validateIpOrCidr(trimmed)) return false;
+    await addAllowedCidrs(<String>[trimmed]);
+    return true;
+  }
+
+  Future<int> addAllowedCidrs(Iterable<String> entries) async {
     final current = List<String>.from(ref.read(FirewallPreferences.allowedCidrs));
-    if (!current.contains(trimmed)) {
-      current.add(trimmed);
+    var validCount = 0;
+    var changed = false;
+    for (final raw in entries) {
+      final trimmed = raw.trim();
+      if (!_repo.validateIpOrCidr(trimmed)) continue;
+      validCount++;
+      if (!current.contains(trimmed)) {
+        current.add(trimmed);
+        changed = true;
+      }
+    }
+    if (changed) {
       await ref.read(FirewallPreferences.allowedCidrs.notifier).update(current);
     }
-    return true;
+    return validCount;
   }
 
   Future<void> removeAllowedCidr(String entry) async {
@@ -838,12 +853,27 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
   Future<bool> addAllowedDns(String raw) async {
     final trimmed = raw.trim();
     if (!_repo.validateIpOrCidr(trimmed, singleIpOnly: true)) return false;
+    await addAllowedDnsEntries(<String>[trimmed]);
+    return true;
+  }
+
+  Future<int> addAllowedDnsEntries(Iterable<String> entries) async {
     final current = List<String>.from(ref.read(FirewallPreferences.allowedDns));
-    if (!current.contains(trimmed)) {
-      current.add(trimmed);
+    var validCount = 0;
+    var changed = false;
+    for (final raw in entries) {
+      final trimmed = raw.trim();
+      if (!_repo.validateIpOrCidr(trimmed, singleIpOnly: true)) continue;
+      validCount++;
+      if (!current.contains(trimmed)) {
+        current.add(trimmed);
+        changed = true;
+      }
+    }
+    if (changed) {
       await ref.read(FirewallPreferences.allowedDns.notifier).update(current);
     }
-    return true;
+    return validCount;
   }
 
   Future<void> removeAllowedDns(String entry) async {
