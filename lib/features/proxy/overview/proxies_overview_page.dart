@@ -182,35 +182,41 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
           return LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;
-              final crossAxisCount = PlatformUtils.isMobile && width < 600 ? 1 : max(1, (width / 420).floor());
+              final maxCols = PlatformUtils.isMobile && width < 600 ? 1 : max(1, ((width - 32) / 360).floor());
+              final crossAxisCount = min(maxCols, max(1, sortedOfflineProxies.length));
               return CustomScrollView(
                 slivers: [
-                  SliverGrid.builder(
-                    itemCount: sortedOfflineProxies.length,
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: crossAxisCount,
-                      mainAxisExtent: 72,
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    sliver: SliverGrid.builder(
+                      itemCount: sortedOfflineProxies.length,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: crossAxisCount,
+                        mainAxisExtent: 72,
+                        crossAxisSpacing: 10,
+                        mainAxisSpacing: 10,
+                      ),
+                      itemBuilder: (context, index) {
+                        final proxy = sortedOfflineProxies[index];
+                        final isPendingTarget =
+                            pendingSelection != null &&
+                            pendingSelection.profileId == activeProfile.id &&
+                            pendingSelection.outboundTag == proxy.tag;
+                        return ProxyTile(
+                          proxy,
+                          key: ValueKey(proxy.tag),
+                          selected: isPendingTarget,
+                          showPing: isPendingTarget,
+                          testing: isPendingTarget,
+                          testable: false,
+                          // keep non-tapped offline rows calm (no shimmering flag placeholder),
+                          // while allowing the tapped connecting target to animate its loading logo
+                          quiet: !isPendingTarget,
+                          onTap: () =>
+                              ref.read(proxiesOverviewNotifierProvider.notifier).connectAndSelectProxy(proxy.tag),
+                        );
+                      },
                     ),
-                    itemBuilder: (context, index) {
-                      final proxy = sortedOfflineProxies[index];
-                      final isPendingTarget =
-                          pendingSelection != null &&
-                          pendingSelection.profileId == activeProfile.id &&
-                          pendingSelection.outboundTag == proxy.tag;
-                      return ProxyTile(
-                        proxy,
-                        key: ValueKey(proxy.tag),
-                        selected: isPendingTarget,
-                        showPing: isPendingTarget,
-                        testing: isPendingTarget,
-                        testable: false,
-                        // keep non-tapped offline rows calm (no shimmering flag placeholder),
-                        // while allowing the tapped connecting target to animate its loading logo
-                        quiet: !isPendingTarget,
-                        onTap: () =>
-                            ref.read(proxiesOverviewNotifierProvider.notifier).connectAndSelectProxy(proxy.tag),
-                      );
-                    },
                   ),
                   const SliverPadding(padding: EdgeInsets.only(bottom: 24)),
                 ],
@@ -236,27 +242,35 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
         builder: (context, constraints) {
           final width = constraints.maxWidth;
           // columns wide enough for a proxy's name: two on a usual window, more only when wider
-          final crossAxisCount = PlatformUtils.isMobile && width < 600 ? 1 : max(1, (width / 420).floor());
+          final maxCols = PlatformUtils.isMobile && width < 600 ? 1 : max(1, ((width - 32) / 360).floor());
 
-          Widget grid(List<OutboundInfo> items) => SliverGrid.builder(
-            itemCount: items.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: crossAxisCount, mainAxisExtent: 72),
-            itemBuilder: (context, index) {
-              final proxy = items[index];
-              return ProxyTile(
-                proxy,
-                // a row keeps its own proxy when the list re-sorts, so a pop plays only on arrival
-                key: ValueKey(proxy.tag),
-                selected: group.selected == proxy.tag,
-                // a pick goes through hundreds of proxies, a row or two change every second:
-                // their values change in place, nothing pops or loops
-                quiet: group.keepTopPicking,
-                // selecting one at rest loads it and tests it
-                onTap: () async {
-                  await ref.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, proxy.tag);
-                },
-              );
-            },
+          Widget grid(List<OutboundInfo> items) => SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            sliver: SliverGrid.builder(
+              itemCount: items.length,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: min(maxCols, max(1, items.length)),
+                mainAxisExtent: 72,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
+              ),
+              itemBuilder: (context, index) {
+                final proxy = items[index];
+                return ProxyTile(
+                  proxy,
+                  // a row keeps its own proxy when the list re-sorts, so a pop plays only on arrival
+                  key: ValueKey(proxy.tag),
+                  selected: group.selected == proxy.tag,
+                  // a pick goes through hundreds of proxies, a row or two change every second:
+                  // their values change in place, nothing pops or loops
+                  quiet: group.keepTopPicking,
+                  // selecting one at rest loads it and tests it
+                  onTap: () async {
+                    await ref.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, proxy.tag);
+                  },
+                );
+              },
+            ),
           );
 
           // a big profile: how many of its proxies run, and what changes it
@@ -379,12 +393,14 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
               ? null
               : Column(
                   mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     // the speed of the proxies listed: what it tests and the data it takes show first, and
                     // it starts from there
                     FloatingActionButton.small(
                       heroTag: 'upload-test',
+                      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+                      foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+                      elevation: 2,
                       onPressed: () async {
                         final count = liveGroup.items.where((e) => !e.isGroup && !e.resting).length;
                         if (await ref.read(dialogNotifierProvider.notifier).showSpeedTest(count: count)) {
@@ -394,7 +410,7 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
                       tooltip: t.pages.proxies.speedTest.title,
                       child: const Icon(Icons.speed_rounded),
                     ),
-                    const Gap(12),
+                    const Gap(10),
                     FloatingActionButton(
                       onPressed: () async =>
                           await ref.read(proxiesOverviewNotifierProvider.notifier).urlTest(liveGroup.tag),

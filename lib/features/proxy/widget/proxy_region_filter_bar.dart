@@ -40,7 +40,7 @@ class ProxyRegionFilterBar extends ConsumerWidget {
         counts[code] = (counts[code] ?? 0) + 1;
       }
     }
-    if (counts.isEmpty) return const SizedBox.shrink();
+    if (counts.length <= 1 && selectedRegion == null) return const SizedBox.shrink();
 
     final sortedEntries = counts.entries.toList()
       ..sort((a, b) {
@@ -55,24 +55,41 @@ class ProxyRegionFilterBar extends ConsumerWidget {
     final totalShown = realNodeTotal > 0 ? realNodeTotal : proxies.length;
 
     return SizedBox(
+      key: const ValueKey('proxy_region_filter_bar'),
       height: 44,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 8),
         itemCount: sortedEntries.length + 1,
-        separatorBuilder: (_, _) => const Gap(6),
+        separatorBuilder: (_, _) => const Gap(8),
         itemBuilder: (context, index) {
           if (index == 0) {
             final active = selectedRegion == null;
             return _RegionCapsule(
+              key: const ValueKey('proxy_region_filter_all'),
               active: active,
               onTap: () => onRegionSelected(null),
-              child: Text(
-                '${t.common.all} ($totalShown)',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: active ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    t.common.all,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: active ? scheme.onSecondaryContainer : scheme.onSurface,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                  const Gap(5),
+                  Text(
+                    '$totalShown',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: active
+                          ? scheme.onSecondaryContainer.withValues(alpha: 0.78)
+                          : scheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ),
             );
           }
@@ -84,12 +101,13 @@ class ProxyRegionFilterBar extends ConsumerWidget {
           final label = localizedCountryLabel(code, langCode: langCode);
 
           return _RegionCapsule(
+            key: ValueKey('proxy_region_filter_$code'),
             active: active,
             onTap: () => onRegionSelected(active ? null : code),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IPCountryFlag(countryCode: code, size: 22, radius: 7),
+                IPCountryFlag(countryCode: code, size: 20, radius: 6),
                 const Gap(6),
                 Text(
                   label,
@@ -119,6 +137,7 @@ class ProxyRegionFilterBar extends ConsumerWidget {
 
 class _RegionCapsule extends StatelessWidget {
   const _RegionCapsule({
+    super.key,
     required this.active,
     required this.onTap,
     required this.child,

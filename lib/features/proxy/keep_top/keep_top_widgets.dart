@@ -370,6 +370,9 @@ class KeepTopFooter extends HookConsumerWidget {
     // every one that answers, of the regions when there are: the count is known after the test
     final answering = keepTop == keepTopAnswering || (keepTop <= 0 && regions.isNotEmpty);
     final keeping = chosen || answering || profile.keepsKinds || (keepTop > 0 && total > keepTop);
+    if (all.length <= 1 && listed >= all.length && !chosen && !profile.keepsKinds && regions.isEmpty) {
+      return const SizedBox.shrink();
+    }
     if (!keeping && !profile.offersKeepTop(total)) return const SizedBox.shrink();
 
     Future<void> apply(Future<void> Function(KeepTopNotifier notifier) change) async {
@@ -565,11 +568,11 @@ class KeepTopFooter extends HookConsumerWidget {
             curve: Curves.easeOutCubic,
             builder: (context, value, _) => Text(
               '${value.round()}',
-              style: theme.textTheme.displaySmall?.copyWith(
+              style: theme.textTheme.headlineMedium?.copyWith(
                 color: s.primary,
                 fontWeight: FontWeight.w800,
                 height: 1,
-                letterSpacing: -1,
+                letterSpacing: -0.8,
                 fontFeatures: figures,
               ),
             ),
@@ -595,10 +598,10 @@ class KeepTopFooter extends HookConsumerWidget {
       ),
     );
 
-    return Center(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 640),
-        margin: const EdgeInsets.fromLTRB(12, 16, 12, 0),
+        key: const ValueKey('keep_top_footer_card'),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           borderRadius: AppRadius.card,
@@ -616,21 +619,28 @@ class KeepTopFooter extends HookConsumerWidget {
               children: [
                 Expanded(
                   child: Wrap(
-                    spacing: 16,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 14,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.end,
                     children: [
                       figure,
                       if (picking || tested.working + tested.failing > 0)
-                        _TestTally(working: tested.working, failing: tested.failing, good: good),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: _TestTally(working: tested.working, failing: tested.failing, good: good),
+                        ),
                     ],
                   ),
                 ),
                 const Gap(12),
                 FilledButton.tonalIcon(
-                  style: FilledButton.styleFrom(visualDensity: VisualDensity.comfortable),
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  ),
                   onPressed: busy.value ? null : choose,
-                  icon: const Icon(Icons.tune_rounded, size: 18),
+                  icon: const Icon(Icons.tune_rounded, size: 17),
                   label: Text(keeping ? text.change : t.dialogs.keepTop.howMany),
                 ),
               ],
@@ -655,7 +665,7 @@ class KeepTopFooter extends HookConsumerWidget {
               const Gap(12),
               _RestingNote(paused: paused, testing: retesting, onRetest: enabled ? testAgain : null),
             ],
-            if (!keeping) ...[
+            if (!keeping && total > keepTopDefault) ...[
               const Gap(10),
               Text(
                 text.bigBody(keep: keepTopDefault),
@@ -664,8 +674,8 @@ class KeepTopFooter extends HookConsumerWidget {
             ],
           ],
         ),
-      ).animate().fadeIn(duration: 350.ms).slideY(begin: .06, duration: 350.ms, curve: Curves.easeOutCubic),
-    );
+      ),
+    ).animate().fadeIn(duration: 350.ms).slideY(begin: .06, duration: 350.ms, curve: Curves.easeOutCubic);
   }
 }
 

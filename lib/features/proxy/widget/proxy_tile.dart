@@ -95,7 +95,11 @@ class ProxyTile extends HookConsumerWidget with PresLogger {
       _ => null,
     };
 
-    final tileBg = selected ? theme.colorScheme.primaryContainer : theme.colorScheme.surface;
+    final scheme = theme.colorScheme;
+    final tileBg = selected
+        ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.14), scheme.surfaceContainer)
+        : scheme.surfaceContainerLow;
+    final tileBorderColor = selected ? scheme.primary : scheme.outlineVariant.withValues(alpha: 0.55);
     final ping = KeyedSubtree(
       key: ValueKey((state, style, testing)),
       child: !showPing
@@ -105,112 +109,134 @@ class ProxyTile extends HookConsumerWidget with PresLogger {
           : _ping(context, state, style, colors, t, arrived: arrived, ringColor: tileBg),
     );
 
-    final tile = ListTile(
-      title: Text(
-        proxy.displayName(t),
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontFamily: PlatformUtils.isWindows ? FontFamily.emoji : null,
-          color: faded ? theme.colorScheme.onSurface.withValues(alpha: _fadedAlpha) : null,
-        ),
+    final tile = Material(
+      color: tileBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.input,
+        side: BorderSide(color: tileBorderColor, width: selected ? 1.5 : 1.0),
       ),
-      leading: Padding(
-        padding: const EdgeInsetsDirectional.only(end: 8),
-        child: Stack(
-          clipBehavior: Clip.none,
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        minTileHeight: 68,
+        contentPadding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 0),
+        title: Text(
+          proxy.displayName(t),
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            fontFamily: PlatformUtils.isWindows ? FontFamily.emoji : null,
+            color: faded ? scheme.onSurface.withValues(alpha: _fadedAlpha) : scheme.onSurface,
+          ),
+        ),
+        leading: Padding(
+          padding: const EdgeInsetsDirectional.only(end: 6),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Opacity(
+                opacity: faded ? _fadedAlpha : 1,
+                child: _FlagSlot(
+                  proxy,
+                  reconnectingBadge: state == ProxyRowState.reconnecting && style == ProxyPingStyle.number,
+                  popIn: !quiet && previousHasIp == false,
+                  ringColor: tileBg,
+                ),
+              ),
+              // the top corner, bright on a faded row; the reconnecting sync takes the bottom one
+              if (pinned)
+                PositionedDirectional(
+                  start: -3,
+                  top: -3,
+                  child: Tooltip(
+                    message: t.dialogs.proxyInfo.keepLoaded,
+                    child: _PinBadge(ringColor: tileBg),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        // the state word stays whole; a long type gives way first
+        subtitle: Row(
           children: [
-            Opacity(
-              opacity: faded ? _fadedAlpha : 1,
-              child: _FlagSlot(
-                proxy,
-                reconnectingBadge: state == ProxyRowState.reconnecting && style == ProxyPingStyle.number,
-                popIn: !quiet && previousHasIp == false,
-                ringColor: tileBg,
+            // a proxy anyone on the way can read: the mark comes first, and a tap on it says why
+            if (proxy.isNotSecure) InsecureProxyBadge(proxy, faded: faded),
+            // its server needs an upgrade before a compatibility path it takes is removed
+            if (proxy.needsServerUpgrade) ServerUpgradeBadge(proxy, faded: faded),
+            Flexible(
+              child: ProxyTypeLabel(
+                proxy.typeWithoutStatus,
+                suffix: [
+                  if (proxy.isGroup) TextSpan(text: ' (${proxy.groupNowDisplay(t)})', style: theme.textTheme.bodySmall),
+                ],
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: faded
+                      ? scheme.onSurfaceVariant.withValues(alpha: _fadedAlpha)
+                      : scheme.onSurfaceVariant,
+                ),
               ),
             ),
-            // the top corner, bright on a faded row; the reconnecting sync takes the bottom one
-            if (pinned)
-              PositionedDirectional(
-                start: -3,
-                top: -3,
-                child: Tooltip(
-                  message: t.dialogs.proxyInfo.keepLoaded,
-                  child: _PinBadge(ringColor: tileBg),
-                ),
+            if (word != null)
+              Text(
+                '  ·  $word',
+                maxLines: 1,
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.accent),
               ),
           ],
         ),
-      ),
-      // the state word stays whole; a long type gives way first
-      subtitle: Row(
-        children: [
-          // a proxy anyone on the way can read: the mark comes first, and a tap on it says why
-          if (proxy.isNotSecure) InsecureProxyBadge(proxy, faded: faded),
-          // its server needs an upgrade before a compatibility path it takes is removed
-          if (proxy.needsServerUpgrade) ServerUpgradeBadge(proxy, faded: faded),
-          Flexible(
-            child: ProxyTypeLabel(
-              proxy.typeWithoutStatus,
-              suffix: [
-                if (proxy.isGroup) TextSpan(text: ' (${proxy.groupNowDisplay(t)})', style: theme.textTheme.bodySmall),
-              ],
-              style: faded ? TextStyle(color: theme.colorScheme.onSurfaceVariant.withValues(alpha: _fadedAlpha)) : null,
-            ),
-          ),
-          if (word != null) Text('  ·  $word', maxLines: 1, style: TextStyle(color: colors.accent)),
-        ],
-      ),
-      trailing: SizedBox(
-        width: 88,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Semantics(
-              button: true,
-              label: t.pages.proxies.testDelay,
-              // the tap area hugs the ping; the rest of the row keeps its own tap and long press
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                // a tap tests this proxy's ping, a long press its upload speed
-                onTap: testable ? () => ref.read(proxiesOverviewNotifierProvider.notifier).urlTest(proxy.tag) : null,
-                onLongPress: testable
-                    ? () => ref.read(proxiesOverviewNotifierProvider.notifier).uploadTest(proxy.tag)
-                    : null,
-                child: Padding(
-                  padding: uploaded ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2) : const EdgeInsets.all(6),
-                  child: quiet ? ping : _switching(ping, const Duration(milliseconds: 250)),
-                ),
-              ),
-            ),
-            if (uploaded)
-              // a tap tests the upload again, a long press the download
-              // of a proxy at rest, as dim as its ping
-              Opacity(
-                opacity: state == ProxyRowState.resting ? .55 : 1,
-                child: IgnorePointer(
-                  ignoring: !testable,
-                  child: UploadSpeedChip(
-                    speed: proxy.uploadSpeed.toInt(),
-                    testing: proxy.uploadTesting,
-                    cached: proxy.uploadSpeedCached,
-                    onTest: () => ref.read(proxiesOverviewNotifierProvider.notifier).uploadTest(proxy.tag),
-                    downloadSpeed: proxy.downloadSpeed.toInt(),
-                    downloadTesting: proxy.downloadTesting,
-                    downloadCached: proxy.downloadSpeedCached,
-                    onDownloadTest: () => ref.read(proxiesOverviewNotifierProvider.notifier).downloadTest(proxy.tag),
-                    dense: true,
+        trailing: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 36, maxWidth: 88),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Semantics(
+                button: true,
+                label: t.pages.proxies.testDelay,
+                // the tap area hugs the ping; the rest of the row keeps its own tap and long press
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  // a tap tests this proxy's ping, a long press its upload speed
+                  onTap: testable ? () => ref.read(proxiesOverviewNotifierProvider.notifier).urlTest(proxy.tag) : null,
+                  onLongPress: testable
+                      ? () => ref.read(proxiesOverviewNotifierProvider.notifier).uploadTest(proxy.tag)
+                      : null,
+                  child: Padding(
+                    padding: uploaded ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2) : const EdgeInsets.all(6),
+                    child: quiet ? ping : _switching(ping, const Duration(milliseconds: 250)),
                   ),
                 ),
               ),
-          ],
+              if (uploaded)
+                // a tap tests the upload again, a long press the download
+                // of a proxy at rest, as dim as its ping
+                Opacity(
+                  opacity: state == ProxyRowState.resting ? .55 : 1,
+                  child: IgnorePointer(
+                    ignoring: !testable,
+                    child: UploadSpeedChip(
+                      speed: proxy.uploadSpeed.toInt(),
+                      testing: proxy.uploadTesting,
+                      cached: proxy.uploadSpeedCached,
+                      onTest: () => ref.read(proxiesOverviewNotifierProvider.notifier).uploadTest(proxy.tag),
+                      downloadSpeed: proxy.downloadSpeed.toInt(),
+                      downloadTesting: proxy.downloadTesting,
+                      downloadCached: proxy.downloadSpeedCached,
+                      onDownloadTest: () => ref.read(proxiesOverviewNotifierProvider.notifier).downloadTest(proxy.tag),
+                      dense: true,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
+        selected: selected,
+        selectedColor: scheme.onSurface,
+        selectedTileColor: Colors.transparent,
+        onTap: onTap,
+        onLongPress: () async => await ref.read(dialogNotifierProvider.notifier).showProxyInfo(outboundInfo: proxy),
+        horizontalTitleGap: 6,
       ),
-      selected: selected,
-      selectedTileColor: theme.colorScheme.primaryContainer,
-      onTap: onTap,
-      onLongPress: () async => await ref.read(dialogNotifierProvider.notifier).showProxyInfo(outboundInfo: proxy),
-      horizontalTitleGap: 4,
     );
     return _Quiet(quiet: quiet, child: tile);
   }
@@ -472,7 +498,7 @@ class _Logo extends StatelessWidget {
     },
   );
 
-  static const size = 13.0;
+  static const size = 16.0;
 
   // where the logo's columns split, as parts of its width (assets/images/logo.svg, 64 wide)
   static const _cuts = [0.0, 17.6 / 64, 45.6 / 64, 1.0];
@@ -573,7 +599,7 @@ class _FlagSlot extends StatelessWidget {
   final bool popIn;
   final Color ringColor;
 
-  static const size = 40.0;
+  static const size = 36.0;
   static const inner = size - 8; // IPCountryFlag draws the flag 8 px smaller than its box
 
   @override

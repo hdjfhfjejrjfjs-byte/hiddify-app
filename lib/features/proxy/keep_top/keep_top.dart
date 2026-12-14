@@ -231,14 +231,15 @@ extension KeepTopProfile on ProfileEntity {
   /// Whether only proxies of some protocols or transports run.
   bool get keepsKinds => keepTopProtocols.isNotEmpty || keepTopTransports.isNotEmpty;
 
-  /// Whether the proxy list offers keep top for its [total] proxies: a big profile, or one whose
-  /// keep top was chosen, by the user or the subscription, even "all", so it can be changed back.
+  /// Whether the proxy list offers keep top for its [total] proxies: a multi-proxy profile that is
+  /// big, or whose keep top was chosen by the user or the subscription so it can be changed back.
   bool offersKeepTop(int total) =>
-      total > bigProfileProxies ||
-      userOverride?.keepTop != null ||
-      keepTags.isNotEmpty ||
-      keepsKinds ||
-      keepTopHeader != null;
+      total > 1 &&
+      (total > bigProfileProxies ||
+          userOverride?.keepTop != null ||
+          keepTags.isNotEmpty ||
+          keepsKinds ||
+          keepTopHeader != null);
 
   /// Keep top leaves some of the profile's proxies at rest: a count, the answering ones, or the
   /// ones of some countries.

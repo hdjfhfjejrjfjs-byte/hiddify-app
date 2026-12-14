@@ -31,30 +31,31 @@ class ProxiesHeader extends ConsumerWidget {
     final profile = activeProfile;
     if (profile == null) return const SizedBox.shrink();
 
-    final colorScheme = Theme.of(context).colorScheme;
+    final hasKeepTopFilter =
+        profile.keepTags.isNotEmpty ||
+        profile.keepsKinds ||
+        (profile.userOverride?.keepTopCountries?.isNotEmpty ?? false) ||
+        profile.keepTop == keepTopAnswering ||
+        (profile.keepTop > 0 && totalCount > profile.keepTop);
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 12, 10),
-          child: _SubscriptionFilterBar(
-            profile: profile,
-            isConnected: isConnected,
-            isConnecting: isConnecting,
-            totalCount: totalCount,
-            onFilterTap: () {
-              if (totalCount > 0) {
-                ref.read(keepTopNotifierProvider.notifier).choose(profile, totalCount);
-              } else {
-                ref.read(bottomSheetsNotifierProvider.notifier).showProfilesOverview();
-              }
-            },
-            onSwitchProfileTap: () => ref.read(bottomSheetsNotifierProvider.notifier).showProfilesOverview(),
-          ),
-        ),
-        Divider(height: 1, thickness: 1, color: colorScheme.outlineVariant.withValues(alpha: .4)),
-      ],
+    return Padding(
+      key: const ValueKey('proxies_header_bar'),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 16, 8),
+      child: _SubscriptionFilterBar(
+        profile: profile,
+        isConnected: isConnected,
+        isConnecting: isConnecting,
+        totalCount: totalCount,
+        isFiltering: hasKeepTopFilter,
+        onFilterTap: () {
+          if (totalCount > 1 || hasKeepTopFilter) {
+            ref.read(keepTopNotifierProvider.notifier).choose(profile, totalCount);
+          } else {
+            ref.read(bottomSheetsNotifierProvider.notifier).showProfilesOverview();
+          }
+        },
+        onSwitchProfileTap: () => ref.read(bottomSheetsNotifierProvider.notifier).showProfilesOverview(),
+      ),
     );
   }
 }
@@ -65,6 +66,7 @@ class _SubscriptionFilterBar extends ConsumerWidget {
     required this.isConnected,
     required this.isConnecting,
     required this.totalCount,
+    required this.isFiltering,
     required this.onFilterTap,
     required this.onSwitchProfileTap,
   });
@@ -73,6 +75,7 @@ class _SubscriptionFilterBar extends ConsumerWidget {
   final bool isConnected;
   final bool isConnecting;
   final int totalCount;
+  final bool isFiltering;
   final VoidCallback onFilterTap;
   final VoidCallback onSwitchProfileTap;
 
@@ -82,14 +85,6 @@ class _SubscriptionFilterBar extends ConsumerWidget {
     final colorScheme = theme.colorScheme;
     final t = ref.watch(translationsProvider).requireValue;
     final semantic = AppSemanticColors.of(context);
-
-    final keepTop = profile.keepTop;
-    final isFiltering =
-        profile.keepTags.isNotEmpty ||
-        profile.keepsKinds ||
-        (profile.userOverride?.keepTopCountries?.isNotEmpty ?? false) ||
-        keepTop == keepTopAnswering ||
-        (keepTop > 0 && totalCount > keepTop);
 
     final (Widget statusIndicator, String subtitle, Color subtitleColor) = isConnected
         ? (
@@ -140,7 +135,7 @@ class _SubscriptionFilterBar extends ConsumerWidget {
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Icon(
-                            Icons.filter_alt_rounded,
+                            isFiltering ? Icons.filter_alt_rounded : Icons.dns_rounded,
                             size: 20,
                             color: isFiltering ? colorScheme.onPrimaryContainer : colorScheme.primary,
                           ),

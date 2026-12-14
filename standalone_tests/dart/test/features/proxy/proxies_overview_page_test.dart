@@ -239,7 +239,7 @@ void main() {
     expect(find.text('🇩🇪 Frankfurt 02'), findsOneWidget);
     expect(find.text('🇯🇵 Tokyo 01'), findsNothing);
 
-    await tester.tap(find.text('${t.common.all} (3)'));
+    await tester.tap(find.byKey(const ValueKey('proxy_region_filter_all')));
     await tester.pump();
     expect(find.text('🇯🇵 Tokyo 01'), findsOneWidget);
   });
@@ -408,5 +408,184 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('Tokyo 1'), findsOneWidget);
+  });
+
+  testWidgets('single-node desktop layout aligns header & card edges, hides redundant region/keepTop UI, and centers FABs', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(960, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final singleNodeProfile = _activeProfile.copyWith(userOverride: const UserOverride(keepTop: -1));
+    SharedPreferences.setMockInitialValues({'haptic_feedback': false, 'show_sleeping_proxies': true});
+    repository = _FakeProxyRepository();
+    connectionController = StreamController<ConnectionStatus>.broadcast();
+    fakeConnection = _FakeConnectionNotifier(connectionController, const Connected());
+    fakeBottomSheets = _FakeBottomSheetsNotifier();
+    fakeKeepTop = _FakeKeepTopNotifier();
+
+    container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        proxyRepositoryProvider.overrideWithValue(repository),
+        inAppNotificationControllerProvider.overrideWithValue(_FakeNotifications()),
+        translationsProvider.overrideWith((ref) => AppLocale.en.build()),
+        activeProfileProvider.overrideWith(() => _FakeActiveProfile(singleNodeProfile)),
+        activeProfileProxiesProvider.overrideWith(
+          (ref) => Future.value(const [(tag: 'VPN3-Trojan', type: 'trojan', transport: null)]),
+        ),
+        profileProxyListProvider(singleNodeProfile.id).overrideWith(
+          (ref) => Future.value(const [(tag: 'VPN3-Trojan', type: 'trojan', transport: null)]),
+        ),
+        profileProxyCountProvider(singleNodeProfile.id).overrideWith((ref) => Future.value(1)),
+        connectionNotifierProvider.overrideWith(() => fakeConnection),
+        bottomSheetsNotifierProvider.overrideWith(() => fakeBottomSheets),
+        keepTopNotifierProvider.overrideWith(() => fakeKeepTop),
+      ],
+    );
+    addTearDown(() async {
+      await repository.updates.close();
+      await connectionController.close();
+      container.dispose();
+    });
+    await tester.runAsync(() => container.read(sharedPreferencesProvider.future));
+    await tester.runAsync(() => container.read(translationsProvider.future));
+    container.listen(proxiesOverviewNotifierProvider, (_, _) {});
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ProxiesOverviewPage()),
+      ),
+    );
+    await tester.pump();
+    repository.updates.add(
+      right(
+        OutboundGroup(
+          tag: 'select',
+          selected: 'VPN3-Trojan',
+          items: [_liveNode(tag: 'VPN3-Trojan', type: 'trojan', countryCode: 'FR')],
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // 1. Single-region / single-node hides redundant filter bar and bloated KeepTopFooter
+    expect(find.byKey(const ValueKey('proxy_region_filter_bar')), findsNothing);
+    expect(find.byKey(const ValueKey('keep_top_footer_card')), findsNothing);
+
+    // 2. Top subscription bar uses dns icon (not funnel) when not filtering and has no trailing Divider
+    expect(find.byIcon(Icons.dns_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.filter_alt_rounded), findsNothing);
+    expect(find.descendant(of: find.byKey(const ValueKey('proxies_header_bar')), matching: find.byType(Divider)), findsNothing);
+
+    // 3. Header card and single ProxyTile card share identical 16px left & right edges and rounded shape
+    final headerMaterial = find.descendant(
+      of: find.byKey(const ValueKey('proxies_header_bar')),
+      matching: find.byType(Material),
+    ).first;
+    final tileMaterial = find.descendant(
+      of: find.byKey(const ValueKey('VPN3-Trojan')),
+      matching: find.byType(Material),
+    ).first;
+    final headerRect = tester.getRect(headerMaterial);
+    final tileRect = tester.getRect(tileMaterial);
+    expect((headerRect.left - 16.0).abs(), lessThan(0.5));
+    expect((tileRect.left - headerRect.left).abs(), lessThan(0.5));
+    expect((tileRect.right - headerRect.right).abs(), lessThan(0.5));
+    final shape = tester.widget<Material>(tileMaterial).shape! as RoundedRectangleBorder;
+    expect(shape.borderRadius, isNot(BorderRadius.zero));
+
+    // 4. Stacked FABs share exact same vertical center axis
+    final fabRects = find.byType(FloatingActionButton).evaluate().map((e) => tester.getRect(find.byWidget(e.widget))).toList();
+    expect(fabRects.length, 2);
+    expect((fabRects[0].center.dx - fabRects[1].center.dx).abs(), lessThan(0.5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('multi-node KeepTopFooter spans unified 16px width and omits "keep 5 fastest" hint when total <= 5', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(960, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final smallOverrideProfile = _activeProfile.copyWith(userOverride: const UserOverride(keepTop: -1));
+    SharedPreferences.setMockInitialValues({'haptic_feedback': false, 'show_sleeping_proxies': true});
+    repository = _FakeProxyRepository();
+    connectionController = StreamController<ConnectionStatus>.broadcast();
+    fakeConnection = _FakeConnectionNotifier(connectionController, const Connected());
+    fakeBottomSheets = _FakeBottomSheetsNotifier();
+    fakeKeepTop = _FakeKeepTopNotifier();
+
+    const threeProxies = [
+      (tag: 'fr-1', type: 'trojan', transport: null),
+      (tag: 'de-1', type: 'vless', transport: null),
+      (tag: 'jp-1', type: 'vmess', transport: null),
+    ];
+    container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        proxyRepositoryProvider.overrideWithValue(repository),
+        inAppNotificationControllerProvider.overrideWithValue(_FakeNotifications()),
+        translationsProvider.overrideWith((ref) => AppLocale.en.build()),
+        activeProfileProvider.overrideWith(() => _FakeActiveProfile(smallOverrideProfile)),
+        activeProfileProxiesProvider.overrideWith((ref) => Future.value(threeProxies)),
+        profileProxyListProvider(smallOverrideProfile.id).overrideWith((ref) => Future.value(threeProxies)),
+        profileProxyCountProvider(smallOverrideProfile.id).overrideWith((ref) => Future.value(3)),
+        connectionNotifierProvider.overrideWith(() => fakeConnection),
+        bottomSheetsNotifierProvider.overrideWith(() => fakeBottomSheets),
+        keepTopNotifierProvider.overrideWith(() => fakeKeepTop),
+      ],
+    );
+    addTearDown(() async {
+      await repository.updates.close();
+      await connectionController.close();
+      container.dispose();
+    });
+    await tester.runAsync(() => container.read(sharedPreferencesProvider.future));
+    final t = (await tester.runAsync(() => container.read(translationsProvider.future)))!;
+    container.listen(proxiesOverviewNotifierProvider, (_, _) {});
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ProxiesOverviewPage()),
+      ),
+    );
+    await tester.pump();
+    repository.updates.add(
+      right(
+        OutboundGroup(
+          tag: 'select',
+          selected: 'fr-1',
+          items: [
+            _liveNode(tag: 'fr-1', tagDisplay: 'Paris 1', countryCode: 'FR', delay: 90),
+            _liveNode(tag: 'de-1', tagDisplay: 'Berlin 1', countryCode: 'DE', delay: 110),
+            _liveNode(tag: 'jp-1', tagDisplay: 'Tokyo 1', countryCode: 'JP', delay: 140),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    // 1. Multi-region shows filter bar with unified non-parenthesized All count
+    expect(find.byKey(const ValueKey('proxy_region_filter_bar')), findsOneWidget);
+    expect(find.text('${t.common.all} (3)'), findsNothing);
+
+    // 2. KeepTopFooter aligns left & right edges with header (not centered 640px box) and hides bigBody when total <= 5
+    final headerMaterial = find.descendant(
+      of: find.byKey(const ValueKey('proxies_header_bar')),
+      matching: find.byType(Material),
+    ).first;
+    final footerRect = tester.getRect(find.byKey(const ValueKey('keep_top_footer_card')));
+    final headerRect = tester.getRect(headerMaterial);
+    expect((footerRect.left - headerRect.left).abs(), lessThan(0.5));
+    expect((footerRect.right - headerRect.right).abs(), lessThan(0.5));
+    expect(find.text(t.pages.proxies.keepTop.bigBody(keep: keepTopDefault)), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }
