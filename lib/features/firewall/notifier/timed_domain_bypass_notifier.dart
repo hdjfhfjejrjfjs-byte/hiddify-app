@@ -21,6 +21,163 @@ final timedDomainBypassProvider =
       TimedDomainBypassNotifier.new,
     );
 
+final timedDomainHistoryProvider =
+    NotifierProvider<TimedDomainHistoryNotifier, List<TimedDomainSavedRecord>>(
+      TimedDomainHistoryNotifier.new,
+    );
+
+/// Persists previously used timed direct-bypass domains in local config preferences (and config
+/// JSON export/import) so they survive expiration/revocation and can be re-enabled in one tap.
+class TimedDomainHistoryNotifier extends Notifier<List<TimedDomainSavedRecord>> with AppLogger {
+  static const prefsKey = 'firewall_timed_domain_history_v1';
+  static const maxSavedDomains = 50;
+
+  DateTime _now() => ref.read(timedBypassClockProvider)().toUtc();
+
+  SharedPreferences? get _prefs => ref.read(sharedPreferencesProvider).asData?.value;
+
+  @override
+  List<TimedDomainSavedRecord> build() {
+    final prefs = ref.watch(sharedPreferencesProvider).asData?.value;
+    if (prefs == null) return const <TimedDomainSavedRecord>[];
+
+    final loaded = _decodeRecords(prefs.getString(prefsKey));
+    if (loaded.isNotEmpty) {
+      return List<TimedDomainSavedRecord>.unmodifiable(loaded);
+    }
+
+    // One-time seed from any existing active timed-bypass entries stored before history existed.
+    final legacyRaw = prefs.getString(TimedDomainBypassNotifier.prefsKey);
+    if (legacyRaw == null || legacyRaw.trim().isEmpty) return const <TimedDomainSavedRecord>[];
+    final seeded = _seedFromLegacyActive(legacyRaw);
+    if (seeded.isNotEmpty) {
+      unawaited(_persist(seeded));
+    }
+    return List<TimedDomainSavedRecord>.unmodifiable(seeded);
+  }
+
+  List<TimedDomainSavedRecord> _decodeRecords(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return const <TimedDomainSavedRecord>[];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const <TimedDomainSavedRecord>[];
+      final byDomain = <String, TimedDomainSavedRecord>{};
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        final record = TimedDomainSavedRecord.fromJson(Map<String, dynamic>.from(item));
+        if (record == null) continue;
+        final existing = byDomain[record.domain];
+        if (existing == null || record.lastUsedAtEpochMs > existing.lastUsedAtEpochMs) {
+          byDomain[record.domain] = record;
+        }
+      }
+      final out = byDomain.values.toList()
+        ..sort((a, b) => b.lastUsedAtEpochMs.compareTo(a.lastUsedAtEpochMs));
+      return out.length > maxSavedDomains ? out.sublist(0, maxSavedDomains) : out;
+    } catch (e) {
+      loggy.warning('Failed to decode saved timed bypass domains: $e');
+      return const <TimedDomainSavedRecord>[];
+    }
+  }
+
+  List<TimedDomainSavedRecord> _seedFromLegacyActive(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const <TimedDomainSavedRecord>[];
+      final out = <TimedDomainSavedRecord>[];
+      final seen = <String>{};
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        final entry = TimedDomainBypassEntry.fromJson(Map<String, dynamic>.from(item));
+        if (entry != null && seen.add(entry.domain)) {
+          out.add(
+            TimedDomainSavedRecord(
+              domain: entry.domain,
+              includeSubdomains: entry.includeSubdomains,
+              lastDurationSeconds: entry.durationSeconds,
+              lastUsedAtEpochMs: entry.createdAtEpochMs,
+            ),
+          );
+        }
+      }
+      out.sort((a, b) => b.lastUsedAtEpochMs.compareTo(a.lastUsedAtEpochMs));
+      return out.length > maxSavedDomains ? out.sublist(0, maxSavedDomains) : out;
+    } catch (_) {
+      return const <TimedDomainSavedRecord>[];
+    }
+  }
+
+  Future<void> _persist(List<TimedDomainSavedRecord> records) async {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    if (records.isEmpty) {
+      await prefs.remove(prefsKey);
+    } else {
+      await prefs.setString(
+        prefsKey,
+        jsonEncode(records.map((e) => e.toJson()).toList(growable: false)),
+      );
+    }
+  }
+
+  /// Saves or refreshes a domain's template at the front of the remembered list.
+  Future<void> record({
+    required String domain,
+    required bool includeSubdomains,
+    required Duration duration,
+  }) async {
+    final parsed = parseTimedBypassDomain(domain);
+    final normalized = parsed.domain;
+    if (normalized == null || duration.inSeconds <= 0) return;
+
+    final item = TimedDomainSavedRecord(
+      domain: normalized,
+      includeSubdomains: parsed.forceSubdomains == true || includeSubdomains,
+      lastDurationSeconds: duration.inSeconds,
+      lastUsedAtEpochMs: _now().millisecondsSinceEpoch,
+    );
+    final next = <TimedDomainSavedRecord>[
+      item,
+      for (final existing in state)
+        if (existing.domain != normalized) existing,
+    ];
+    final capped = next.length > maxSavedDomains ? next.sublist(0, maxSavedDomains) : next;
+    state = List<TimedDomainSavedRecord>.unmodifiable(capped);
+    await _persist(state);
+  }
+
+  /// Removes a single saved domain from the remembered list.
+  Future<void> remove(String domain) async {
+    final next = state.where((e) => e.domain != domain).toList(growable: false);
+    if (next.length == state.length) return;
+    state = List<TimedDomainSavedRecord>.unmodifiable(next);
+    await _persist(state);
+  }
+
+  /// Merges saved domain templates imported from a config JSON file without wiping existing entries.
+  Future<void> importRecords(Iterable<TimedDomainSavedRecord> incoming) async {
+    final byDomain = <String, TimedDomainSavedRecord>{
+      for (final existing in state) existing.domain: existing,
+    };
+    var changed = false;
+    for (final rec in incoming) {
+      final prev = byDomain[rec.domain];
+      if (prev == null || rec.lastUsedAtEpochMs >= prev.lastUsedAtEpochMs) {
+        if (prev != rec) {
+          byDomain[rec.domain] = rec;
+          changed = true;
+        }
+      }
+    }
+    if (!changed) return;
+    final merged = byDomain.values.toList()
+      ..sort((a, b) => b.lastUsedAtEpochMs.compareTo(a.lastUsedAtEpochMs));
+    final capped = merged.length > maxSavedDomains ? merged.sublist(0, maxSavedDomains) : merged;
+    state = List<TimedDomainSavedRecord>.unmodifiable(capped);
+    await _persist(state);
+  }
+}
+
 /// Manages temporary domain direct-bypass entries with wall-clock expiration, sleep-safe
 /// reconciliation, and persistence across app restarts.
 class TimedDomainBypassNotifier extends Notifier<List<TimedDomainBypassEntry>> with AppLogger {
@@ -164,12 +321,27 @@ class TimedDomainBypassNotifier extends Notifier<List<TimedDomainBypassEntry>> w
     state = List<TimedDomainBypassEntry>.unmodifiable(next);
     _rescheduleTimer(state);
     await _persist(state);
+    await ref
+        .read(timedDomainHistoryProvider.notifier)
+        .record(domain: domain, includeSubdomains: effectiveSub, duration: duration);
 
     if (resolveFirewallIps) {
       unawaited(resolveIpsForDomain(domain));
     }
     return entry;
   }
+
+  /// Re-enables a previously saved domain template using its remembered subdomain scope and duration.
+  Future<TimedDomainBypassEntry?> reEnable(
+    TimedDomainSavedRecord record, {
+    Duration? durationOverride,
+    bool resolveFirewallIps = true,
+  }) => addOrUpdate(
+    rawInput: record.domain,
+    includeSubdomains: record.includeSubdomains,
+    duration: durationOverride ?? record.lastDurationPreset.duration,
+    resolveFirewallIps: resolveFirewallIps,
+  );
 
   /// Resolves concrete IPv4/IPv6 addresses for an active [domain] and attaches them to the entry
   /// so the OS host firewall also permits outbound packets during lockdown.

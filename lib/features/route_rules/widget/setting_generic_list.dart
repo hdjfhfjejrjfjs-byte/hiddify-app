@@ -19,6 +19,7 @@ class SettingGenericList<T extends Object> extends ConsumerWidget {
     this.isPackageName = false,
     this.showPlatformWarning = false,
     this.expandable = false,
+    this.chipSurfaceColor,
   });
 
   final String title;
@@ -31,12 +32,16 @@ class SettingGenericList<T extends Object> extends ConsumerWidget {
   final bool expandable;
   final bool isPackageName;
   final bool showPlatformWarning;
+  final Color? chipSurfaceColor;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final canExpand = expandable && values.isNotEmpty;
+    final isEditable = onTap != null;
+
     void showAll() => showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -75,23 +80,65 @@ class SettingGenericList<T extends Object> extends ConsumerWidget {
         ],
       ),
     );
-    final trailing = canExpand
-        ? InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: showAll,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('${values.length}'),
-                  const Gap(2),
-                  Icon(Icons.open_in_full_rounded, size: 16, color: theme.colorScheme.onSurfaceVariant),
-                ],
+
+    final countBadge = values.isNotEmpty
+        ? Material(
+            color: scheme.primary.withValues(alpha: 0.12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(999),
+              side: BorderSide(color: scheme.primary.withValues(alpha: 0.28)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: canExpand ? showAll : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${values.length}',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    if (canExpand) ...[
+                      const Gap(4),
+                      Icon(Icons.open_in_full_rounded, size: 13, color: scheme.primary),
+                    ],
+                  ],
+                ),
               ),
             ),
           )
-        : Text('${values.length}');
+        : Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            child: Text(
+              '0',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          );
+
+    final trailing = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        countBadge,
+        if (isEditable) ...[
+          const Gap(4),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 18,
+            color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+          ),
+        ],
+      ],
+    );
+
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
@@ -100,32 +147,41 @@ class SettingGenericList<T extends Object> extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ListTile(
-              title: showPlatformWarning
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(size: 16, Icons.warning_rounded, color: AppSemanticColors.of(context).warning),
-                            const Gap(4),
-                            Expanded(
-                              child: Text(
-                                t.pages.settings.routing.routeRule.rule.notAvailableInThisPlatform,
-                                style: theme.textTheme.labelSmall!.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                                overflow: TextOverflow.ellipsis,
-                                maxLines: 1,
-                              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              title: Text(
+                title,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: values.isEmpty && !isEditable ? scheme.onSurfaceVariant : scheme.onSurface,
+                ),
+              ),
+              subtitle: showPlatformWarning
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Row(
+                        children: [
+                          Icon(Icons.info_outline_rounded, size: 14, color: AppSemanticColors.of(context).warning),
+                          const Gap(4),
+                          Expanded(
+                            child: Text(
+                              t.pages.settings.routing.routeRule.rule.notAvailableInThisPlatform,
+                              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
                             ),
-                          ],
-                        ),
-                        Text(title),
-                      ],
+                          ),
+                        ],
+                      ),
                     )
-                  : Text(title),
+                  : null,
               trailing: trailing,
             ),
             if (values.isNotEmpty)
-              SettingDetailChips<T>(values: values, useEllipsis: useEllipsis, isPackageName: isPackageName),
+              SettingDetailChips<T>(
+                values: values,
+                useEllipsis: useEllipsis,
+                isPackageName: isPackageName,
+                surfaceColor: chipSurfaceColor ?? scheme.surfaceContainer,
+              ),
           ],
         ),
       ),

@@ -13,6 +13,8 @@ import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/firewall/model/firewall_models.dart';
+import 'package:hiddify/features/firewall/model/timed_domain_bypass.dart';
+import 'package:hiddify/features/firewall/notifier/timed_domain_bypass_notifier.dart';
 import 'package:hiddify/features/profile/model/profile_protection.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
@@ -189,6 +191,28 @@ void main() {
     expect(container.read(ConfigOptions.blockQuic), BlockQuicMode.on);
     expect(container.read(ConfigOptions.unblockerWarpPort), 0);
     expect(container.read(ConfigOptions.unblockerWarpScanner).maxRtt, 0);
+
+    // Export and re-import remembered timed bypass domains via options.json payload.
+    await container.read(timedDomainHistoryProvider.notifier).record(
+      domain: 'github.com',
+      includeSubdomains: true,
+      duration: TimedBypassDuration.hour1.duration,
+    );
+    expect(await container.read(configOptionNotifierProvider.notifier).exportJsonClipboard(), isTrue);
+    final exportedWithDomains = jsonDecode(clipboardBuffer!) as Map<String, dynamic>;
+    final exportedDomains = (exportedWithDomains['firewall-timed-domains'] as List).cast<Map<String, dynamic>>();
+    expect(exportedDomains.single['domain'], 'github.com');
+    expect(exportedDomains.single['includeSubdomains'], isTrue);
+    expect(exportedDomains.single['lastDurationSeconds'], TimedBypassDuration.hour1.duration.inSeconds);
+
+    await container.read(timedDomainHistoryProvider.notifier).remove('github.com');
+    expect(container.read(timedDomainHistoryProvider), isEmpty);
+    expect(await container.read(configOptionNotifierProvider.notifier).importFromClipboard(), isTrue);
+    final restored = container.read(timedDomainHistoryProvider);
+    expect(restored.single.domain, 'github.com');
+    expect(restored.single.includeSubdomains, isTrue);
+    expect(restored.single.lastDurationPreset, TimedBypassDuration.hour1);
+    expect(container.read(timedDomainBypassProvider), isEmpty);
   });
 
   test('RulesNotifier deep-link Base64 roundtrip preserves payloads containing + characters', () async {

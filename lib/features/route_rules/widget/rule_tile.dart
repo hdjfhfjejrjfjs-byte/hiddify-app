@@ -4,10 +4,10 @@ import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/region.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
-import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/route_rules/model/route_rule_predicates.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
+import 'package:hiddify/features/route_rules/widget/outbound_badge.dart';
 import 'package:hiddify/features/route_rules/widget/setting_detail_chips.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/hiddifycore/generated/v2/config/route_rule.pb.dart';
@@ -104,7 +104,7 @@ class RuleTile extends HookConsumerWidget {
     );
 
     final chipEntries = detailChipsValue().entries.toList();
-    final outboundColor = _outboundColor(context, rule.outbound, theme);
+    final outboundColorValue = outboundColor(context, rule.outbound, theme);
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
@@ -124,12 +124,12 @@ class RuleTile extends HookConsumerWidget {
               title: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(_outboundIcon(rule.outbound), size: 14, color: outboundColor),
+                  Icon(outboundIcon(rule.outbound), size: 14, color: outboundColorValue),
                   const SizedBox(width: 4),
                   Text(
                     t.pages.settings.routing.routeRule.rule.outbound[rule.outbound.name] ?? rule.outbound.name,
                     style: theme.textTheme.labelMedium?.copyWith(
-                      color: outboundColor,
+                      color: outboundColorValue,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -173,15 +173,3 @@ class RuleTile extends HookConsumerWidget {
     );
   }
 }
-
-IconData _outboundIcon(Outbound outbound) => switch (outbound) {
-  Outbound.block => Icons.block_rounded,
-  Outbound.proxy => Icons.vpn_lock_rounded,
-  _ => Icons.arrow_outward_rounded,
-};
-
-Color _outboundColor(BuildContext context, Outbound outbound, ThemeData theme) => switch (outbound) {
-  Outbound.block => theme.colorScheme.error,
-  Outbound.proxy => theme.colorScheme.primary,
-  _ => AppSemanticColors.of(context).success,
-};

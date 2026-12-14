@@ -69,6 +69,9 @@ class _TimedDomainBypassSectionState extends ConsumerState<TimedDomainBypassSect
     final scheme = theme.colorScheme;
     final semantic = AppSemanticColors.of(context);
     final entries = ref.watch(timedDomainBypassProvider);
+    final history = ref.watch(timedDomainHistoryProvider);
+    final activeDomains = {for (final e in entries) e.domain};
+    final inactiveSaved = history.where((r) => !activeDomains.contains(r.domain)).toList(growable: false);
     final now = ref.read(timedBypassClockProvider)().toUtc();
 
     _syncTicker(entries.isNotEmpty);
@@ -138,7 +141,7 @@ class _TimedDomainBypassSectionState extends ConsumerState<TimedDomainBypassSect
           LayoutBuilder(
             builder: (context, constraints) {
               final startInset = constraints.maxWidth >= 460 ? 40.0 : 0.0;
-              if (entries.isEmpty) {
+              if (entries.isEmpty && inactiveSaved.isEmpty) {
                 return Padding(
                   padding: EdgeInsetsDirectional.only(start: startInset),
                   child: Text(
@@ -204,6 +207,42 @@ class _TimedDomainBypassSectionState extends ConsumerState<TimedDomainBypassSect
                             },
                             child: Text(td.revokeAll),
                           ),
+                        ],
+                      ),
+                    ],
+                    if (inactiveSaved.isNotEmpty) ...[
+                      if (entries.isNotEmpty) const Gap(10),
+                      Text(
+                        td.savedSectionLabel,
+                        key: const ValueKey('firewall_saved_timed_domains_label'),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant.withValues(alpha: 0.85),
+                        ),
+                      ),
+                      const Gap(6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final record in inactiveSaved)
+                            _SavedTimedDomainChip(
+                              record: record,
+                              t: t,
+                              onActivate: () async {
+                                final durationLabel = record.lastDurationPreset.present(t);
+                                final entry = await ref
+                                    .read(timedDomainBypassProvider.notifier)
+                                    .reEnable(record);
+                                if (entry != null) {
+                                  ref
+                                      .read(inAppNotificationControllerProvider)
+                                      .showSuccessToast(
+                                        td.addedToast(domain: entry.displayLabel, duration: durationLabel),
+                                      );
+                                }
+                              },
+                              onDelete: () => ref.read(timedDomainHistoryProvider.notifier).remove(record.domain),
+                            ),
                         ],
                       ),
                     ],
@@ -481,6 +520,7 @@ class _AddTimedDomainBypassDialogState extends ConsumerState<_AddTimedDomainBypa
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final td = widget.t.pages.settings.firewall.timedDomains;
+    final history = ref.watch(timedDomainHistoryProvider);
     final parsed = parseTimedBypassDomain(_controller.text);
     final previewDomain = parsed.domain ?? 'example.com';
     final nowLocal = ref.read(timedBypassClockProvider)().toLocal();
@@ -520,6 +560,42 @@ class _AddTimedDomainBypassDialogState extends ConsumerState<_AddTimedDomainBypa
                   border: const OutlineInputBorder(),
                 ),
               ),
+              if (history.isNotEmpty) ...[
+                const Gap(10),
+                Text(
+                  td.savedQuickPick,
+                  style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                const Gap(6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final record in history.take(8))
+                      ActionChip(
+                        key: ValueKey('firewall_dialog_saved_domain_${record.domain}'),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        avatar: Icon(Icons.history_rounded, size: 14, color: scheme.primary),
+                        label: Text(
+                          record.displayLabel,
+                          style: theme.textTheme.labelSmall?.copyWith(fontFamily: 'monospace'),
+                        ),
+                        onPressed: () {
+                          _controller.value = TextEditingValue(
+                            text: record.domain,
+                            selection: TextSelection.collapsed(offset: record.domain.length),
+                          );
+                          setState(() {
+                            _includeSubdomains = record.includeSubdomains;
+                            _selectedDuration = record.lastDurationPreset;
+                            _errorText = null;
+                          });
+                        },
+                      ),
+                  ],
+                ),
+              ],
               const Gap(14),
               Row(
                 children: [
@@ -601,6 +677,86 @@ class _AddTimedDomainBypassDialogState extends ConsumerState<_AddTimedDomainBypa
           child: Text(td.confirmAction),
         ),
       ],
+    );
+  }
+}
+
+class _SavedTimedDomainChip extends StatelessWidget {
+  const _SavedTimedDomainChip({
+    required this.record,
+    required this.t,
+    required this.onActivate,
+    required this.onDelete,
+  });
+
+  final TimedDomainSavedRecord record;
+  final Translations t;
+  final VoidCallback onActivate;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final td = t.pages.settings.firewall.timedDomains;
+    final durationLabel = record.lastDurationPreset.present(t);
+
+    return Material(
+      color: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.55)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Tooltip(
+            message: td.reEnableTooltip(domain: record.displayLabel, duration: durationLabel),
+            child: InkWell(
+              key: ValueKey('firewall_saved_timed_domain_${record.domain}'),
+              onTap: onActivate,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(8, 5, 6, 5),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.play_arrow_rounded, size: 15, color: scheme.primary),
+                    const Gap(4),
+                    Text(
+                      record.displayLabel,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w500,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    const Gap(6),
+                    Text(
+                      durationLabel,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Tooltip(
+            message: td.forgetTooltip,
+            child: InkWell(
+              key: ValueKey('firewall_saved_timed_domain_delete_${record.domain}'),
+              onTap: onDelete,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(4, 5, 7, 5),
+                child: Icon(Icons.close_rounded, size: 14, color: scheme.onSurfaceVariant),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

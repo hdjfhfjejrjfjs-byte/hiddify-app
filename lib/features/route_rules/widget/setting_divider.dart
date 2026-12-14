@@ -11,15 +11,32 @@ class SettingDivider extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    if (title == null) return const Divider(indent: 16, endIndent: 16, height: 1);
-    return Row(
-      children: [
-        const Expanded(child: Divider(indent: 16, endIndent: 8, height: 1)),
-        Icon(size: 16, Icons.warning_rounded, color: AppSemanticColors.of(context).warning),
-        const Gap(4),
-        Text(title!, style: theme.textTheme.titleSmall!.copyWith(color: theme.colorScheme.onSurface)),
-        const Expanded(child: Divider(indent: 8, endIndent: 16, height: 1)),
-      ],
+    final scheme = theme.colorScheme;
+    if (title == null) {
+      return Divider(
+        indent: 16,
+        endIndent: 16,
+        height: 1,
+        color: scheme.outlineVariant.withValues(alpha: 0.35),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      child: Row(
+        children: [
+          Expanded(child: Divider(endIndent: 10, height: 1, color: scheme.outlineVariant.withValues(alpha: 0.4))),
+          Icon(size: 14, Icons.warning_amber_rounded, color: AppSemanticColors.of(context).warning),
+          const Gap(5),
+          Text(
+            title!,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          Expanded(child: Divider(indent: 10, height: 1, color: scheme.outlineVariant.withValues(alpha: 0.4))),
+        ],
+      ),
     );
   }
 }

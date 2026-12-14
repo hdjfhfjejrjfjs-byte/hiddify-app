@@ -249,6 +249,15 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('dns_independent_cache_switch')), findsOneWidget);
+    expect(find.byKey(const ValueKey('dns_persist_cache_switch')), findsOneWidget);
+    expect(container.read(ConfigOptions.persistDnsCache), isFalse);
+    expect(container.read(ConfigOptions.singboxConfigOptions).toJson()['persist-dns-cache'], isFalse);
+
+    await tester.tap(find.byKey(const ValueKey('dns_persist_cache_switch')));
+    await tester.pumpAndSettle();
+    expect(container.read(ConfigOptions.persistDnsCache), isTrue);
+    expect(container.read(ConfigOptions.singboxConfigOptions).persistDnsCache, isTrue);
+    expect(container.read(ConfigOptions.singboxConfigOptions).toJson()['persist-dns-cache'], isTrue);
 
     await tester.pumpWidget(
       UncontrolledProviderScope(

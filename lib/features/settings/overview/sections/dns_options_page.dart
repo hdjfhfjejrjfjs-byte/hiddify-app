@@ -59,6 +59,14 @@ class DnsOptionsPage extends HookConsumerWidget {
               value: ref.watch(ConfigOptions.independentDnsCache),
               onChanged: ref.read(ConfigOptions.independentDnsCache.notifier).update,
             ),
+          SwitchListTile.adaptive(
+            key: const ValueKey('dns_persist_cache_switch'),
+            title: Text(t.pages.settings.dns.persistDnsCache),
+            subtitle: Text(t.pages.settings.dns.persistDnsCacheHint),
+            secondary: const Icon(Icons.storage_rounded),
+            value: ref.watch(ConfigOptions.persistDnsCache),
+            onChanged: ref.read(ConfigOptions.persistDnsCache.notifier).update,
+          ),
       ],
     );
     if (embedded) return list;

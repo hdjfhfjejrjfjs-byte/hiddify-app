@@ -64,6 +64,7 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
   final ProfilePathResolver profilePathResolver;
 
   SingboxConfigOption? _configOptionsSnapshot;
+  String? _lastConnectedProfileId;
   @override
   SingboxConfigOption? get configOptionsSnapshot => _configOptionsSnapshot;
 
@@ -154,11 +155,16 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
               }
               return unit;
             }, (err, st) => err is ConnectionFailure ? err : ConnectionFailure.unexpected(err, st)).flatMap(
-              (_) => singbox.start(
-                profilePathResolver.file(activeProfile.id).path,
-                activeProfile.name,
-                disableMemoryLimit,
-              ),
+              (_) => singbox
+                  .start(
+                    profilePathResolver.file(activeProfile.id).path,
+                    activeProfile.name,
+                    disableMemoryLimit,
+                  )
+                  .map((_) {
+                    _lastConnectedProfileId = activeProfile.id;
+                    return unit;
+                  }),
             ),
       );
 
@@ -348,6 +354,7 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
   TaskEither<ConnectionFailure, Unit> disconnect() => singbox
       .stop()
       .map((_) {
+        _lastConnectedProfileId = null;
         _setSnapshot(null);
         return unit;
       })
@@ -356,6 +363,27 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
   static String _serviceMode(SingboxConfigOption options) =>
       options.routerMode ? 'router' : (options.enableTun ? 'vpn' : (options.setSystemProxy ? 'system-proxy' : 'proxy'));
 
+  /// Returns `false` when only route rules and/or blocklist changed on the same connected profile,
+  /// avoiding up to 2.5s of blocking endpoint re-resolution and redundant firewall flushes.
+  @visibleForTesting
+  static bool needsFirewallEndpointRefresh({
+    required SingboxConfigOption? before,
+    required SingboxConfigOption? after,
+    required bool sameProfile,
+  }) {
+    if (!sameProfile || before == null || after == null) return true;
+    return jsonEncode(
+          before
+              .copyWith(
+                routeRule: after.routeRule,
+                blocklist: after.blocklist,
+                persistDnsCache: after.persistDnsCache,
+              )
+              .toJson(),
+        ) !=
+        jsonEncode(after.toJson());
+  }
+
   /// Windows and Linux: the core runs in this process for proxy modes and in admin_bgservice for
   /// VPN, so a new service mode moves it. A hot reload would only change the core already running
   /// (proxy → VPN removed the system proxy and started no TUN), so the connection is stopped and
@@ -363,6 +391,7 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
   @override
   TaskEither<ConnectionFailure, Unit> reconnect(ProfileEntity activeProfile, bool disableMemoryLimit) {
     final before = _configOptionsSnapshot;
+    final sameProfile = _lastConnectedProfileId == activeProfile.id;
     return applyConfigOption(activeProfile).flatMap((_) {
       final after = _configOptionsSnapshot;
       if ((singbox.core is CoreInterfaceDesktopTun &&
@@ -373,16 +402,30 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
         loggy.info("tunnel configuration changed, stopping and reconnecting");
         return disconnect().flatMap((_) => connect(activeProfile, disableMemoryLimit));
       }
-      // Stage updated endpoint allowlists (including DNS-resolved domains) before reloading core
-      return TaskEither.tryCatch(
-        () async {
-          await ref.read(firewallNotifierProvider.notifier).prepareForReconnect(activeProfile);
-          return unit;
-        },
-        (err, st) => err is ConnectionFailure ? err : ConnectionFailure.unexpected(err, st),
-      ).flatMap(
+      final needsFirewallRefresh = needsFirewallEndpointRefresh(
+        before: before,
+        after: after,
+        sameProfile: sameProfile,
+      );
+      final stageFirewall = needsFirewallRefresh
+          ? TaskEither<ConnectionFailure, Unit>.tryCatch(
+              () async {
+                await ref.read(firewallNotifierProvider.notifier).prepareForReconnect(activeProfile);
+                return unit;
+              },
+              (err, st) => err is ConnectionFailure ? err : ConnectionFailure.unexpected(err, st),
+            )
+          : TaskEither<ConnectionFailure, Unit>.right(unit);
+
+      // Stage updated endpoint allowlists (including DNS-resolved domains) only when profile or
+      // transport/endpoint-affecting options actually changed.
+      return stageFirewall.flatMap(
         (_) => singbox
             .reload(profilePathResolver.file(activeProfile.id).path, activeProfile.name, disableMemoryLimit)
+            .map((_) {
+              _lastConnectedProfileId = activeProfile.id;
+              return unit;
+            })
             .mapLeft(UnexpectedConnectionFailure.new),
       );
     });

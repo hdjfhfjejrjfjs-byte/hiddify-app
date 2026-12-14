@@ -286,6 +286,7 @@ abstract class ConfigOptions {
   // static final enableDnsRouting = PreferencesNotifier.create<bool, bool>("enable-dns-routing", true);
 
   static final independentDnsCache = PreferencesNotifier.create<bool, bool>("independent-dns-cache", true);
+  static final persistDnsCache = PreferencesNotifier.create<bool, bool>("persist-dns-cache", false);
 
   static final enableTlsFragment = PreferencesNotifier.create<bool, bool>("enable-tls-fragment", false);
 
@@ -531,6 +532,7 @@ abstract class ConfigOptions {
     "local-proxy-in-vpn": localProxyInVpn,
     "enable-fake-dns": enableFakeDns,
     "independent-dns-cache": independentDnsCache,
+    "persist-dns-cache": persistDnsCache,
     "chain-status": chainStatus,
 
     // tls-tricks
@@ -642,6 +644,7 @@ abstract class ConfigOptions {
       enableFakeDns: ref.watch(enableFakeDns),
       // enableDnsRouting: ref.watch(enableDnsRouting),
       independentDnsCache: ref.watch(independentDnsCache),
+      persistDnsCache: ref.watch(persistDnsCache),
       tlsTricks: SingboxTlsTricks(
         enableFragment: ref.watch(enableTlsFragment),
         fragmentSize: ref.watch(tlsFragmentSize),

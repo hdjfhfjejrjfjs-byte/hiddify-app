@@ -925,6 +925,13 @@
             "validDomainSuffix": "Valid “Domain suffix” like\n@:pages.settings.routing.routeRule.rule.validDomainSuffixEx",
             "builtinReadOnly": "A built-in rule cannot be changed. Duplicate it and edit the copy.",
             "mixedIpDomainAndWarning": "IP and domain in one rule must both match (AND) and skip DNS blocking. Split into two rules to match either.",
+            "sectionBasic": "Basic",
+            "sectionApps": "Apps & processes",
+            "sectionNetwork": "Network & ports",
+            "sectionIp": "IP match",
+            "sectionDomain": "Domain match",
+            "showEmptyFields": "Show $count unconfigured conditions",
+            "hideEmptyFields": "Hide unconfigured conditions",
             "tileTitle(map)": {
               "name": "Name",
               "outbound": "Outbound if match",
@@ -1109,7 +1116,9 @@
           "ipv4Only": "IPv4 only",
           "ipv6Only": "IPv6 only"
         },
-        "independentDnsCache": "Independent DNS cache"
+        "independentDnsCache": "Independent DNS cache",
+        "persistDnsCache": "Persist DNS cache to disk",
+        "persistDnsCacheHint": "Keep cached DNS records across restarts; turning off clears saved records"
       },
       "inbound": {
         "title": "Inbound",
@@ -1250,6 +1259,10 @@
           "revokedToast": "Revoked temporary bypass for $domain",
           "revokedAllToast": "Revoked all timed bypass domains",
           "expiredToast": "Timed bypass expired and revoked for $domains",
+          "savedSectionLabel": "Saved domains · tap to bypass again",
+          "savedQuickPick": "Previously used",
+          "reEnableTooltip": "Bypass $domain again ($duration)",
+          "forgetTooltip": "Remove from saved domains",
           "presets": {
             "min5": "5 min",
             "min30": "30 min",

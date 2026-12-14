@@ -799,6 +799,13 @@
             "validDomainSuffix": "«پسوند دامنه» معتبر مانند\n@:pages.settings.routing.routeRule.rule.validDomainSuffixEx",
             "builtinReadOnly": "قانون توکار قابل تغییر نیست. از آن کپی بگیرید و کپی را تغییر دهید.",
             "mixedIpDomainAndWarning": "IP و دامنه در یک قانون با هم (AND) بررسی می‌شوند و مسدودسازی DNS را رد می‌کنند. برای تطابق جداگانه دو قانون بسازید.",
+            "sectionBasic": "اطلاعات پایه",
+            "sectionApps": "برنامه‌ها و پردازش‌ها",
+            "sectionNetwork": "شبکه و پورت‌ها",
+            "sectionIp": "تطبیق IP",
+            "sectionDomain": "تطبیق دامنه",
+            "showEmptyFields": "نمایش $count شرط تنظیم‌نشده",
+            "hideEmptyFields": "پنهان کردن شرط‌های تنظیم‌نشده",
             "tileTitle(map)": {
               "name": "نام",
               "outbound": "خروجی در صورت تطابق",
@@ -983,7 +990,9 @@
           "ipv4Only": "فقط IPv4",
           "ipv6Only": "فقط IPv6"
         },
-        "independentDnsCache": "کش مستقل DNS"
+        "independentDnsCache": "کش مستقل DNS",
+        "persistDnsCache": "ذخیره دائمی کش DNS روی دیسک",
+        "persistDnsCacheHint": "نگهداری کش DNS پس از راه‌اندازی مجدد؛ با خاموش کردن، رکوردهای ذخیره‌شده پاک می‌شوند"
       },
       "inbound": {
         "title": "ورودی",
@@ -1124,6 +1133,10 @@
           "revokedToast": "عبور مستقیم موقت $domain لغو شد",
           "revokedAllToast": "همه دامنه‌های مستقیم زمان‌دار لغو شدند",
           "expiredToast": "زمان عبور مستقیم $domains به پایان رسید و لغو شد",
+          "savedSectionLabel": "دامنه‌های ذخیره‌شده · برای فعال‌سازی لمس کنید",
+          "savedQuickPick": "استفاده‌شده‌های اخیر",
+          "reEnableTooltip": "عبور مستقیم مجدد $domain ($duration)",
+          "forgetTooltip": "حذف از دامنه‌های ذخیره‌شده",
           "presets": {
             "min5": "۵ دقیقه",
             "min30": "۳۰ دقیقه",

@@ -15,6 +15,13 @@ enum TimedBypassDuration {
   final Duration duration;
   final String key;
 
+  static TimedBypassDuration fromSeconds(int seconds) => switch (seconds) {
+    <= 300 => TimedBypassDuration.min5,
+    <= 1800 => TimedBypassDuration.min30,
+    <= 3600 => TimedBypassDuration.hour1,
+    _ => TimedBypassDuration.day1,
+  };
+
   String present(Translations t) {
     final p = t.pages.settings.firewall.timedDomains.presets;
     return switch (this) {
@@ -245,4 +252,61 @@ class TimedDomainBypassEntry {
     expiresAtEpochMs,
     Object.hashAll(resolvedIps),
   );
+}
+
+/// A remembered domain template persisted locally and included in exported/imported config files
+/// so users can re-enable previously used timed direct-bypass domains in one tap.
+@immutable
+class TimedDomainSavedRecord {
+  const TimedDomainSavedRecord({
+    required this.domain,
+    required this.includeSubdomains,
+    required this.lastDurationSeconds,
+    required this.lastUsedAtEpochMs,
+  });
+
+  final String domain;
+  final bool includeSubdomains;
+  final int lastDurationSeconds;
+  final int lastUsedAtEpochMs;
+
+  String get displayLabel => includeSubdomains ? '*.$domain' : domain;
+
+  TimedBypassDuration get lastDurationPreset => TimedBypassDuration.fromSeconds(lastDurationSeconds);
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'domain': domain,
+    'includeSubdomains': includeSubdomains,
+    'lastDurationSeconds': lastDurationSeconds,
+    'lastUsedAtEpochMs': lastUsedAtEpochMs,
+  };
+
+  static TimedDomainSavedRecord? fromJson(Map<String, dynamic> json) {
+    final rawDomain = (json['domain'] as String?)?.trim().toLowerCase() ?? '';
+    final parsed = parseTimedBypassDomain(rawDomain);
+    if (parsed.domain == null) return null;
+
+    final includeSub = json['includeSubdomains'] == true || parsed.forceSubdomains == true;
+    final durationSec = ((json['lastDurationSeconds'] as num?)?.toInt() ?? TimedBypassDuration.min30.duration.inSeconds)
+        .clamp(60, 86400 * 30);
+    final lastUsed = (json['lastUsedAtEpochMs'] as num?)?.toInt() ?? 0;
+
+    return TimedDomainSavedRecord(
+      domain: parsed.domain!,
+      includeSubdomains: includeSub,
+      lastDurationSeconds: durationSec,
+      lastUsedAtEpochMs: lastUsed,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is TimedDomainSavedRecord &&
+      other.domain == domain &&
+      other.includeSubdomains == includeSubdomains &&
+      other.lastDurationSeconds == lastDurationSeconds &&
+      other.lastUsedAtEpochMs == lastUsedAtEpochMs;
+
+  @override
+  int get hashCode => Object.hash(domain, includeSubdomains, lastDurationSeconds, lastUsedAtEpochMs);
 }

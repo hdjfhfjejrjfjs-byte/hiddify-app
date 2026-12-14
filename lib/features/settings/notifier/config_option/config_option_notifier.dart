@@ -16,6 +16,8 @@ import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
 import 'package:hiddify/features/connection/data/connection_data_providers.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/firewall/model/timed_domain_bypass.dart';
+import 'package:hiddify/features/firewall/notifier/timed_domain_bypass_notifier.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
@@ -226,6 +228,10 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
         'upload-test-limit': ref.read(ConfigOptions.uploadTestLimit),
         'speed-test-direction': ref.read(ConfigOptions.speedTestDirection).name,
       };
+      final savedTimedDomains = ref.read(timedDomainHistoryProvider);
+      if (savedTimedDomains.isNotEmpty) {
+        map['firewall-timed-domains'] = savedTimedDomains.map((e) => e.toJson()).toList(growable: false);
+      }
       if (!hasCustomUrlTestInterval) {
         map.remove('url-test-interval');
       }
@@ -328,6 +334,18 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
           } catch (e) {
             loggy.debug("error updating [${option.key}]: $e", e);
           }
+        }
+      }
+      if (map['firewall-timed-domains'] case final List rawSavedDomains) {
+        final imported = <TimedDomainSavedRecord>[];
+        for (final item in rawSavedDomains) {
+          if (item is Map) {
+            final record = TimedDomainSavedRecord.fromJson(Map<String, dynamic>.from(item));
+            if (record != null) imported.add(record);
+          }
+        }
+        if (imported.isNotEmpty) {
+          await ref.read(timedDomainHistoryProvider.notifier).importRecords(imported);
         }
       }
       if (!map.containsKey('service-mode')) {

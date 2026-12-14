@@ -11,6 +11,7 @@ import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/theme/app_theme.dart';
 import 'package:hiddify/core/theme/app_theme_mode.dart';
+import 'package:hiddify/features/connection/data/connection_repository.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
@@ -1143,6 +1144,26 @@ void main() {
     expect(postPruneRules.any((r) => r['name'] == 'firewall:timedDirectExact'), isFalse);
     final postSuffix = postPruneRules.firstWhere((r) => r['name'] == 'firewall:timedDirectSuffix');
     expect(postSuffix['domain_suffix'], ['saved.example.com']);
+
+    // 6. Expired domains remain persisted in TimedDomainHistoryNotifier and can be re-enabled in one call
+    final savedHistory = container.read(timedDomainHistoryProvider);
+    expect(savedHistory.map((e) => e.domain), containsAll(['github.com', 'exact.example.org']));
+    expect(prefs.getString(TimedDomainHistoryNotifier.prefsKey), isNotNull);
+
+    final githubSaved = savedHistory.firstWhere((e) => e.domain == 'github.com');
+    expect(githubSaved.includeSubdomains, isTrue);
+    expect(githubSaved.lastDurationPreset, TimedBypassDuration.min5);
+
+    final reEnabled = await container.read(timedDomainBypassProvider.notifier).reEnable(
+      githubSaved,
+      resolveFirewallIps: false,
+    );
+    expect(reEnabled?.domain, 'github.com');
+    expect(reEnabled?.remainingAt(fakeNow), TimedBypassDuration.min5.duration);
+
+    // 7. Explicitly forgetting a saved domain removes it from persisted history
+    await container.read(timedDomainHistoryProvider.notifier).remove('exact.example.org');
+    expect(container.read(timedDomainHistoryProvider).any((e) => e.domain == 'exact.example.org'), isFalse);
   });
 
   testWidgets('FirewallOptionsPage timed domain bypass dialog, presets, live extend, and revoke work end-to-end', (
@@ -1269,5 +1290,86 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('firewall_timed_domain_card_docs.example.org')), findsNothing);
     expect(container.read(timedDomainBypassProvider), isEmpty);
+
+    // Both revoked domains stay remembered as quick-reuse chips beneath Timed Domain Bypass
+    expect(find.byKey(const ValueKey('firewall_saved_timed_domains_label')), findsOneWidget);
+    expect(find.byKey(const ValueKey('firewall_saved_timed_domain_github.com')), findsOneWidget);
+    expect(find.byKey(const ValueKey('firewall_saved_timed_domain_docs.example.org')), findsOneWidget);
+
+    // One-tap re-enable on github.com restores active 05:00 countdown immediately without typing
+    await tester.tap(find.byKey(const ValueKey('firewall_saved_timed_domain_github.com')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('firewall_timed_domain_card_github.com')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('firewall_timed_domain_countdown_github.com')),
+        matching: find.text('05:00'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('firewall_saved_timed_domain_github.com')), findsNothing);
+
+    // Revoke again, then forget github.com permanently using its chip delete icon
+    await tester.tap(find.byKey(const ValueKey('firewall_timed_domain_revoke_github.com')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('firewall_saved_timed_domain_delete_github.com')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('firewall_saved_timed_domain_github.com')), findsNothing);
+
+    // Open Add dialog -> tap remembered docs.example.org chip -> pre-fills domain + exact scope + 1d preset
+    await tester.tap(find.byKey(const ValueKey('firewall_add_timed_domain_btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('firewall_dialog_saved_domain_docs.example.org')));
+    await tester.pumpAndSettle();
+    final filledField = tester.widget<TextField>(find.byKey(const ValueKey('firewall_timed_domain_input')));
+    expect(filledField.controller?.text, 'docs.example.org');
+    final subSwitch = tester.widget<Switch>(find.byKey(const ValueKey('firewall_timed_domain_subdomains_switch')));
+    expect(subSwitch.value, isFalse);
+    Navigator.of(tester.element(find.byKey(const ValueKey('firewall_add_timed_domain_dialog')))).pop();
+    await tester.pumpAndSettle();
+  });
+
+  test('ConnectionRepositoryImpl.needsFirewallEndpointRefresh skips blocking firewall prep for route-only reloads', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(AsyncData(prefs)),
+        appDirectoriesProvider.overrideWith(() => _StubAppDirectories(tempDir)),
+        serviceRunningProvider.overrideWithValue(false),
+        mainOutboundsNotifierProvider.overrideWith(_EmptyMainOutbounds.new),
+        activeProfileProvider.overrideWith(_StubActiveProfile.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(appDirectoriesProvider.future);
+
+    final base = container.read(ConfigOptions.singboxConfigOptions);
+    final routeOnly = base.copyWith(
+      routeRule: {
+        'rules': [
+          {'name': 'firewall:timedDirectSuffix', 'domain_suffix': ['github.com'], 'outbound': 'direct'},
+        ],
+      },
+    );
+    final dnsChanged = base.copyWith(remoteDnsAddress: 'https://1.1.1.1/dns-query');
+    final persistToggleOnly = base.copyWith(persistDnsCache: !base.persistDnsCache);
+
+    expect(
+      ConnectionRepositoryImpl.needsFirewallEndpointRefresh(before: base, after: routeOnly, sameProfile: true),
+      isFalse,
+    );
+    expect(
+      ConnectionRepositoryImpl.needsFirewallEndpointRefresh(before: base, after: persistToggleOnly, sameProfile: true),
+      isFalse,
+    );
+    expect(
+      ConnectionRepositoryImpl.needsFirewallEndpointRefresh(before: base, after: routeOnly, sameProfile: false),
+      isTrue,
+    );
+    expect(
+      ConnectionRepositoryImpl.needsFirewallEndpointRefresh(before: base, after: dnsChanged, sameProfile: true),
+      isTrue,
+    );
   });
 }
