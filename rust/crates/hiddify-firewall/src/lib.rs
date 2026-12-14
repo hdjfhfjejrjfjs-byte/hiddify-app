@@ -27,7 +27,10 @@ pub use model::{
     ReconcileStartupRequest, RuleAnchorPreview, RulePreview,
 };
 pub use privilege::{elevation_available, has_firewall_privilege, quote_windows_argv};
-use state::{clear_state, load_state, now_unix_ms, save_state, PersistedFirewallState};
+use state::{
+    clear_state, load_state, macos_dns_backup_path, now_unix_ms, save_state,
+    PersistedFirewallState,
+};
 
 /// Process-wide serialization lock preventing concurrent Dart isolates or threads from interleaving
 /// kernel firewall updates (`pfctl`, `nft`, `iptables-restore`, Win32 WFP) or `firewall_state.json`.
@@ -465,7 +468,8 @@ fn emergency_reset_unlocked(
         let prev_host_active = prev
             .as_ref()
             .map(|s| s.active && s.backend.is_desktop_host_firewall())
-            .unwrap_or(false);
+            .unwrap_or(false)
+            || macos_dns_backup_path(wd_path).exists();
         if !in_daemon && (installed || prev_host_active || elevate_if_needed) {
             match privilege::dispatch_privileged_command(
                 wd_path,
@@ -582,7 +586,9 @@ pub fn reconcile_startup(req: &ReconcileStartupRequest) -> FirewallStatus {
     // Case 2: Mode is Off, OR Mode is Soft while VPN is Disconnected -> check for crash leftovers
     let backend = select_host_backend(&policy);
     let installed = backend.is_installed(wd_path);
-    let had_leftover = prev.as_ref().map(|s| s.active).unwrap_or(false) || installed;
+    let had_leftover = prev.as_ref().map(|s| s.active).unwrap_or(false)
+        || installed
+        || macos_dns_backup_path(wd_path).exists();
 
     if had_leftover {
         let mut st = disable_unlocked(

@@ -52,6 +52,10 @@ pub fn pf_token_file_path(working_dir: &Path) -> PathBuf {
     working_dir.join("pf.token")
 }
 
+pub fn macos_dns_backup_path(working_dir: &Path) -> PathBuf {
+    working_dir.join("macos_dns_backup.json")
+}
+
 pub fn ipc_dir_path(working_dir: &Path) -> PathBuf {
     working_dir.join("ipc")
 }

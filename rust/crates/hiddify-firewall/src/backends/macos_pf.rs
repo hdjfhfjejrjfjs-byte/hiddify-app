@@ -9,17 +9,21 @@
 //! - Uses `flags any keep state` on outbound rules so pre-existing TCP streams are not RST-killed
 //!   and return packets pass statefully without exposing unsolicited inbound ports to remote peers.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
+use std::net::IpAddr;
 use std::path::Path;
 use std::process::{Command, Stdio};
+
+use serde::{Deserialize, Serialize};
 
 use crate::backends::{build_rule_preview, BackendApplyOutcome, FirewallBackend};
 use crate::model::{
     FirewallBackendKind, FirewallConnectionPhase, FirewallError, FirewallPolicy, RuleAnchorPreview,
     RulePreview,
 };
-use crate::state::{atomic_write_private_file, pf_token_file_path};
+use crate::state::{atomic_write_private_file, macos_dns_backup_path, pf_token_file_path};
 use crate::validate::{
     parse_block_list, parse_bypass_list, ValidatedInterface, DEFAULT_TUN_DNS_IPS, IPV4_LAN_CIDRS,
     IPV6_LAN_CIDRS,
@@ -27,6 +31,18 @@ use crate::validate::{
 
 pub const PF_ROOT_ANCHOR: &str = "hiddify";
 const PFCTL_BIN: &str = "/sbin/pfctl";
+const SCUTIL_BIN: &str = "/usr/sbin/scutil";
+const NETWORKSETUP_BIN: &str = "/usr/sbin/networksetup";
+const DSCACHEUTIL_BIN: &str = "/usr/bin/dscacheutil";
+const KILLALL_BIN: &str = "/usr/bin/killall";
+const PRIMARY_TUN_DNS_IP: &str = "172.19.0.2";
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MacosDnsBackup {
+    #[serde(default)]
+    services: BTreeMap<String, Vec<String>>,
+}
 
 #[derive(Debug, Default, Clone)]
 pub struct MacosPfBackend;
@@ -503,6 +519,21 @@ impl FirewallBackend for MacosPfBackend {
         Self::ensure_root_anchor_registered(true)?;
         let pf_token = Self::acquire_pf_token(working_dir)?;
 
+        // When `310.blockDNS` blocks LAN/physical-NIC DNS (e.g. `192.168.0.1` on `en0`) during an
+        // active TUN session, redirect macOS primary service DNS into the TUN resolver (`172.19.0.2`)
+        // so `mDNSResponder` routes DNS through the tunnel instead of deadlocking.
+        let tunnel_ready = matches!(
+            policy.phase,
+            FirewallConnectionPhase::Connecting
+                | FirewallConnectionPhase::Connected
+                | FirewallConnectionPhase::Reconnecting
+        );
+        if policy.dns_leak_protection && policy.service_mode.uses_tun() && tunnel_ready {
+            Self::ensure_macos_tun_dns(working_dir);
+        } else {
+            Self::restore_macos_dns(working_dir, !tunnel_ready);
+        }
+
         let active_count = flat_ruleset
             .lines()
             .filter(|l| {
@@ -525,6 +556,271 @@ impl FirewallBackend for MacosPfBackend {
         Self::run_pfctl(&["-q", "-a", PF_ROOT_ANCHOR, "-F", "all"], None)?;
         Self::ensure_root_anchor_registered(false)?;
         Self::release_pf_token(working_dir);
+        Self::restore_macos_dns(working_dir, true);
         Ok(())
+    }
+}
+
+impl MacosPfBackend {
+    pub(crate) fn is_synthetic_tun_dns(ip: &str) -> bool {
+        matches!(
+            ip.trim(),
+            "172.19.0.2" | "172.18.0.2" | "fdfe:dcba:9876::2"
+        )
+    }
+
+    pub(crate) fn parse_scutil_primary_interface(output: &str) -> Option<String> {
+        for line in output.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("PrimaryInterface") {
+                if let Some((_, val)) = rest.split_once(':') {
+                    let iface = val.trim();
+                    if !iface.is_empty() {
+                        return Some(iface.to_string());
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub(crate) fn parse_networkserviceorder(output: &str) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        let mut pending_service: Option<String> = None;
+        for raw in output.lines() {
+            let line = raw.trim();
+            if line.is_empty() {
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix('(') {
+                if let Some((prefix, tail)) = rest.split_once(')') {
+                    let prefix = prefix.trim();
+                    if !prefix.is_empty() && prefix.chars().all(|c| c.is_ascii_digit()) {
+                        let svc = tail.trim();
+                        if !svc.is_empty() && !svc.starts_with('*') {
+                            pending_service = Some(svc.to_string());
+                        } else {
+                            pending_service = None;
+                        }
+                        continue;
+                    }
+                }
+            }
+            if let Some(svc) = pending_service.take() {
+                if let Some(idx) = line.find("Device:") {
+                    let dev = line[idx + "Device:".len()..]
+                        .trim()
+                        .trim_end_matches(')')
+                        .trim();
+                    if !dev.is_empty() {
+                        out.push((svc, dev.to_string()));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    pub(crate) fn parse_getdnsservers(output: &str) -> Vec<String> {
+        let mut servers = Vec::new();
+        for raw in output.lines() {
+            let line = raw.trim();
+            if line.is_empty() || line.contains("There aren't any DNS Servers") {
+                continue;
+            }
+            if line.parse::<IpAddr>().is_ok() {
+                servers.push(line.to_string());
+            }
+        }
+        servers
+    }
+
+    fn list_physical_services() -> Vec<(String, String)> {
+        let Ok(out) = Command::new(NETWORKSETUP_BIN)
+            .arg("-listnetworkserviceorder")
+            .output()
+        else {
+            return Vec::new();
+        };
+        if !out.status.success() {
+            return Vec::new();
+        }
+        Self::parse_networkserviceorder(&String::from_utf8_lossy(&out.stdout))
+    }
+
+    fn detect_primary_macos_service() -> Option<String> {
+        let mut child = Command::new(SCUTIL_BIN)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(b"show State:/Network/Global/IPv4\n");
+        }
+        let sc_out = child.wait_with_output().ok()?;
+        let primary_iface =
+            Self::parse_scutil_primary_interface(&String::from_utf8_lossy(&sc_out.stdout))?;
+        Self::list_physical_services()
+            .into_iter()
+            .find(|(_, dev)| dev == &primary_iface)
+            .map(|(svc, _)| svc)
+    }
+
+    fn read_service_dns(service: &str) -> Option<Vec<String>> {
+        let out = Command::new(NETWORKSETUP_BIN)
+            .args(["-getdnsservers", service])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        Some(Self::parse_getdnsservers(&String::from_utf8_lossy(
+            &out.stdout,
+        )))
+    }
+
+    fn write_service_dns(service: &str, servers: &[String]) -> bool {
+        let mut cmd = Command::new(NETWORKSETUP_BIN);
+        cmd.args(["-setdnsservers", service]);
+        if servers.is_empty() {
+            cmd.arg("Empty");
+        } else {
+            for ip in servers {
+                cmd.arg(ip);
+            }
+        }
+        cmd.status().map(|s| s.success()).unwrap_or(false)
+    }
+
+    fn flush_macos_dns_cache() {
+        let _ = Command::new(DSCACHEUTIL_BIN).arg("-flushcache").status();
+        let _ = Command::new(KILLALL_BIN)
+            .args(["-HUP", "mDNSResponder"])
+            .status();
+    }
+
+    fn ensure_macos_tun_dns(working_dir: &Path) {
+        if !cfg!(target_os = "macos")
+            || !Path::new(SCUTIL_BIN).exists()
+            || !Path::new(NETWORKSETUP_BIN).exists()
+        {
+            return;
+        }
+        let Some(service) = Self::detect_primary_macos_service() else {
+            return;
+        };
+        let Some(current) = Self::read_service_dns(&service) else {
+            return;
+        };
+        // Already pointed at a synthetic TUN DNS resolver (e.g. managed by `darwin.rs` or prior apply).
+        if !current.is_empty() && current.iter().all(|ip| Self::is_synthetic_tun_dns(ip)) {
+            return;
+        }
+
+        let backup_path = macos_dns_backup_path(working_dir);
+        let mut backup: MacosDnsBackup = fs::read_to_string(&backup_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+
+        if !backup.services.contains_key(&service) {
+            let orig: Vec<String> = current
+                .into_iter()
+                .filter(|ip| !Self::is_synthetic_tun_dns(ip))
+                .collect();
+            backup.services.insert(service.clone(), orig);
+            if let Ok(bytes) = serde_json::to_vec_pretty(&backup) {
+                let _ = atomic_write_private_file(working_dir, &backup_path, &bytes);
+            }
+        }
+
+        if Self::write_service_dns(&service, &[PRIMARY_TUN_DNS_IP.to_string()]) {
+            Self::flush_macos_dns_cache();
+        }
+    }
+
+    fn restore_macos_dns(working_dir: &Path, sweep_orphaned_tun_dns: bool) {
+        if !cfg!(target_os = "macos") || !Path::new(NETWORKSETUP_BIN).exists() {
+            return;
+        }
+        let backup_path = macos_dns_backup_path(working_dir);
+        let mut changed = false;
+
+        if let Ok(raw) = fs::read_to_string(&backup_path) {
+            if let Ok(backup) = serde_json::from_str::<MacosDnsBackup>(&raw) {
+                for (service, orig) in &backup.services {
+                    if Self::write_service_dns(service, orig) {
+                        changed = true;
+                    }
+                }
+            }
+            let _ = fs::remove_file(&backup_path);
+        }
+
+        if sweep_orphaned_tun_dns {
+            for (service, _) in Self::list_physical_services() {
+                if let Some(current) = Self::read_service_dns(&service) {
+                    if !current.is_empty()
+                        && current.iter().all(|ip| Self::is_synthetic_tun_dns(ip))
+                        && Self::write_service_dns(&service, &[])
+                    {
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        if changed {
+            Self::flush_macos_dns_cache();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MacosPfBackend;
+
+    #[test]
+    fn parses_scutil_primary_interface_and_networkserviceorder() {
+        let sc = "<dictionary> {\n  PrimaryInterface : en0\n  PrimaryService : ABC-123\n  Router : 192.168.0.1\n}\n";
+        assert_eq!(
+            MacosPfBackend::parse_scutil_primary_interface(sc).as_deref(),
+            Some("en0")
+        );
+
+        let order = "\
+An asterisk (*) denotes that a network service is disabled.
+(1) AX88179A
+(Hardware Port: AX88179A, Device: en8)
+
+(2) Wi-Fi
+(Hardware Port: Wi-Fi, Device: en0)
+
+(3) Hiddify VPN
+(Hardware Port: apple.hiddify.com, Device: )
+";
+        let pairs = MacosPfBackend::parse_networkserviceorder(order);
+        assert_eq!(
+            pairs,
+            vec![
+                ("AX88179A".to_string(), "en8".to_string()),
+                ("Wi-Fi".to_string(), "en0".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_getdnsservers_and_identifies_synthetic_tun_dns() {
+        assert!(
+            MacosPfBackend::parse_getdnsservers("There aren't any DNS Servers set on Wi-Fi.\n")
+                .is_empty()
+        );
+        assert_eq!(
+            MacosPfBackend::parse_getdnsservers("172.19.0.2\n"),
+            vec!["172.19.0.2".to_string()]
+        );
+        assert!(MacosPfBackend::is_synthetic_tun_dns("172.19.0.2"));
+        assert!(!MacosPfBackend::is_synthetic_tun_dns("1.1.1.1"));
     }
 }
