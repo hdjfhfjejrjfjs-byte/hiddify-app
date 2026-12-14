@@ -13,6 +13,7 @@ import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/firewall/data/firewall_repository.dart';
 import 'package:hiddify/features/firewall/model/firewall_models.dart';
 import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
+import 'package:hiddify/features/firewall/widget/timed_domain_bypass_widgets.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -575,12 +576,14 @@ class FirewallOptionsPage extends ConsumerWidget {
           ),
         ],
 
-        // 4. Exceptions & Custom CIDR / DNS Lists (Desktop Host Firewall Backends)
-        if (isHostFirewall) ...[
-          SectionHeader(text.exceptionsSection, padding: const EdgeInsets.only(top: 20, bottom: 10)),
-          _FirewallGroupedCard(
-            shape: innerCardShape,
-            children: [
+        // 4. Exceptions & Custom Rules (Timed Domain Direct Bypass on all platforms; IP/DNS/Blocklist
+        // sync on Desktop Host Firewall backends)
+        SectionHeader(text.exceptionsSection, padding: const EdgeInsets.only(top: 20, bottom: 10)),
+        _FirewallGroupedCard(
+          shape: innerCardShape,
+          children: [
+            const TimedDomainBypassSection(),
+            if (isHostFirewall) ...[
               FirewallExceptionChipSection(
                 sectionKey: const ValueKey('firewall_allowed_cidrs_section'),
                 icon: Icons.alt_route_rounded,
@@ -666,8 +669,8 @@ class FirewallOptionsPage extends ConsumerWidget {
                 ),
               ),
             ],
-          ),
-        ],
+          ],
+        ),
         if (status.allowedEndpoints.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 14),

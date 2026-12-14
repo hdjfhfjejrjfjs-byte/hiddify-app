@@ -11,6 +11,7 @@ import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/firewall/data/firewall_repository.dart';
 import 'package:hiddify/features/firewall/model/firewall_models.dart';
+import 'package:hiddify/features/firewall/notifier/timed_domain_bypass_notifier.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
@@ -84,6 +85,14 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
     ref.listen(FirewallPreferences.blockIpv6, (_, _) => triggerAutoSync());
     ref.listen(FirewallPreferences.dnsLeakProtection, (_, _) => triggerAutoSync());
     ref.listen(FirewallPreferences.allowedCidrs, (_, _) => triggerAutoSync());
+    ref.listen(
+      timedDomainBypassProvider.select(collectTimedBypassResolvedIps),
+      (prev, next) {
+        if (listEquals(prev, next)) return;
+        if (!ref.read(FirewallPreferences.mode).isEnabled) return;
+        triggerAutoSync();
+      },
+    );
     ref.listen(FirewallPreferences.allowedDns, (_, _) => triggerAutoSync());
     ref.listen(FirewallPreferences.blockedCidrs, (_, _) => triggerAutoSync());
     ref.listen(
@@ -477,6 +486,12 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
     final useAppleNe = _usesAppleNetworkExtension();
     final corePaths = _resolveDesktopCoreExecutables();
 
+    final unifiedAllowedCidrs = <String>{
+      ...ref.read(FirewallPreferences.allowedCidrs),
+      ...collectTimedBypassResolvedIps(ref.read(timedDomainBypassProvider)),
+    }.toList()
+      ..sort();
+
     final unifiedBlockedCidrs = <String>{
       ...ref.read(FirewallPreferences.blockedCidrs),
       ...ref.read(blocklistNotifierProvider).enabledIpCidrs,
@@ -493,7 +508,7 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
       blockIpv6: ref.read(FirewallPreferences.blockIpv6),
       dnsLeakProtection: ref.read(FirewallPreferences.dnsLeakProtection),
       allowedEndpoints: endpoints,
-      allowedCidrs: ref.read(FirewallPreferences.allowedCidrs),
+      allowedCidrs: unifiedAllowedCidrs,
       blockedCidrs: unifiedBlockedCidrs,
       allowedDns: ref.read(FirewallPreferences.allowedDns),
       coreExecutablePath: corePaths.firstOrNull,
@@ -768,7 +783,11 @@ class FirewallNotifier extends Notifier<FirewallStatus> with AppLogger {
         'blockIpv6': ref.read(FirewallPreferences.blockIpv6),
         'dnsLeakProtection': ref.read(FirewallPreferences.dnsLeakProtection),
         'allowedEndpoints': endpoints,
-        'allowedCidrs': ref.read(FirewallPreferences.allowedCidrs),
+        'allowedCidrs': <String>{
+          ...ref.read(FirewallPreferences.allowedCidrs),
+          ...collectTimedBypassResolvedIps(ref.read(timedDomainBypassProvider)),
+        }.toList()
+          ..sort(),
         'blockedCidrs': unifiedBlockedCidrs,
         'allowedDns': ref.read(FirewallPreferences.allowedDns),
         if (corePaths.isNotEmpty) 'coreExecutablePaths': corePaths,

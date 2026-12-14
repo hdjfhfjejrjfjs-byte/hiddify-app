@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -17,7 +18,9 @@ import 'package:hiddify/features/firewall/data/firewall_host_resolver.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/firewall/data/firewall_repository.dart';
 import 'package:hiddify/features/firewall/model/firewall_models.dart';
+import 'package:hiddify/features/firewall/model/timed_domain_bypass.dart';
 import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
+import 'package:hiddify/features/firewall/notifier/timed_domain_bypass_notifier.dart';
 import 'package:hiddify/features/firewall/widget/firewall_options_page.dart';
 import 'package:hiddify/features/firewall/widget/firewall_quick_widgets.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
@@ -25,6 +28,7 @@ import 'package:hiddify/features/profile/data/profile_path_resolver.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
+import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -974,5 +978,296 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('firewall_exception_save_btn')));
     await tester.pumpAndSettle();
     expect(container.read(FirewallPreferences.allowedCidrs), ['203.0.113.10', '10.88.0.9']);
+  });
+
+  test('parseTimedBypassDomain and formatTimedBypassRemaining validate domains, reject IPs, and format clocks', () {
+    final bare = parseTimedBypassDomain('GitHub.COM.');
+    expect(bare.error, isNull);
+    expect(bare.domain, 'github.com');
+    expect(bare.forceSubdomains, isNull);
+
+    final wildcard = parseTimedBypassDomain('*.openai.com');
+    expect(wildcard.error, isNull);
+    expect(wildcard.domain, 'openai.com');
+    expect(wildcard.forceSubdomains, isTrue);
+
+    final leadingDot = parseTimedBypassDomain('.example.org');
+    expect(leadingDot.error, isNull);
+    expect(leadingDot.domain, 'example.org');
+    expect(leadingDot.forceSubdomains, isTrue);
+
+    final url = parseTimedBypassDomain('https://api.github.com:443/repos/hiddify');
+    expect(url.error, isNull);
+    expect(url.domain, 'api.github.com');
+
+    final hostPort = parseTimedBypassDomain('cdn.example.net:8443');
+    expect(hostPort.error, isNull);
+    expect(hostPort.domain, 'cdn.example.net');
+
+    expect(parseTimedBypassDomain('   ').error, TimedDomainValidationError.empty);
+    expect(parseTimedBypassDomain('1.1.1.1').error, TimedDomainValidationError.ipAddress);
+    expect(parseTimedBypassDomain('192.168.1.0/24').error, TimedDomainValidationError.ipAddress);
+    expect(parseTimedBypassDomain('2001:db8::1').error, TimedDomainValidationError.ipAddress);
+    expect(parseTimedBypassDomain('2001:db8::/32').error, TimedDomainValidationError.ipAddress);
+    expect(parseTimedBypassDomain('localhost').error, TimedDomainValidationError.invalidFormat);
+    expect(parseTimedBypassDomain('bad domain.com').error, TimedDomainValidationError.invalidFormat);
+    expect(parseTimedBypassDomain('example.com:99999').error, TimedDomainValidationError.invalidFormat);
+
+    expect(formatTimedBypassRemaining(Duration.zero, dayUnit: 'd'), '00:00');
+    expect(formatTimedBypassRemaining(const Duration(seconds: 65), dayUnit: 'd'), '01:05');
+    expect(formatTimedBypassRemaining(const Duration(hours: 1, minutes: 2, seconds: 3), dayUnit: 'd'), '01:02:03');
+    expect(formatTimedBypassRemaining(const Duration(days: 1, hours: 2, minutes: 5), dayUnit: '天'), '1天 02:05:00');
+  });
+
+  test('TimedDomainBypassNotifier syncs core route rules, host firewall IPs, persistence, and automatic expiry', () async {
+    var fakeNow = DateTime.utc(2026, 6, 1, 12);
+    final expiredEntry = TimedDomainBypassEntry(
+      domain: 'expired.example.com',
+      includeSubdomains: true,
+      durationSeconds: 300,
+      createdAtEpochMs: fakeNow.subtract(const Duration(minutes: 10)).millisecondsSinceEpoch,
+      expiresAtEpochMs: fakeNow.subtract(const Duration(minutes: 5)).millisecondsSinceEpoch,
+    );
+    final persistedActive = TimedDomainBypassEntry(
+      domain: 'saved.example.com',
+      includeSubdomains: true,
+      durationSeconds: 3600,
+      createdAtEpochMs: fakeNow.subtract(const Duration(minutes: 1)).millisecondsSinceEpoch,
+      expiresAtEpochMs: fakeNow.add(const Duration(minutes: 59)).millisecondsSinceEpoch,
+    );
+
+    SharedPreferences.setMockInitialValues({
+      TimedDomainBypassNotifier.prefsKey: jsonEncode([
+        expiredEntry.toJson(),
+        persistedActive.toJson(),
+      ]),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final connCtrl = StreamController<ConnectionStatus>.broadcast();
+    final fakeRepo = _FakeFirewallRepository();
+    final fakeResolver = FirewallHostResolver(
+      hostsFileReader: () async => '',
+      systemLookup: (host) async => switch (host) {
+        'github.com' => [InternetAddress('140.82.112.4')],
+        'exact.example.org' => [InternetAddress('203.0.113.55')],
+        _ => const <InternetAddress>[],
+      },
+      dohLookup: (_) async => const <InternetAddress>[],
+    );
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+        appDirectoriesProvider.overrideWith(() => _StubAppDirectories(tempDir)),
+        connectionNotifierProvider.overrideWith(() => _ControllableConnectionNotifier(connCtrl)),
+        mainOutboundsNotifierProvider.overrideWith(_EmptyMainOutbounds.new),
+        activeProfileProvider.overrideWith(_StubActiveProfile.new),
+        firewallRepositoryProvider.overrideWithValue(fakeRepo),
+        firewallHostResolverProvider.overrideWithValue(fakeResolver),
+        timedBypassClockProvider.overrideWithValue(() => fakeNow),
+      ],
+    );
+    addTearDown(() async {
+      await connCtrl.close();
+      container.dispose();
+    });
+
+    await container.read(sharedPreferencesProvider.future);
+    await container.read(appDirectoriesProvider.future);
+    container.listen(connectionNotifierProvider, (_, _) {});
+    container.listen(firewallNotifierProvider, (_, _) {});
+    container.listen(timedDomainBypassProvider, (_, _) {});
+
+    // 1. Startup automatically prunes already-expired entries and retains active persisted ones
+    expect(container.read(timedDomainBypassProvider).map((e) => e.domain).toList(), ['saved.example.com']);
+
+    // 2. Enable Soft KillSwitch and add two timed bypass domains (wildcard + exact)
+    await container.read(firewallNotifierProvider.notifier).setMode(KillSwitchMode.soft);
+    fakeRepo.appliedPolicies.clear();
+
+    var coreOptionChanges = 0;
+    container.listen(ConfigOptions.singboxConfigOptions, (_, _) => coreOptionChanges++);
+
+    final addedSub = await container.read(timedDomainBypassProvider.notifier).addOrUpdate(
+      rawInput: 'github.com',
+      includeSubdomains: true,
+      duration: TimedBypassDuration.min5.duration,
+      resolveFirewallIps: false,
+    );
+    final addedExact = await container.read(timedDomainBypassProvider.notifier).addOrUpdate(
+      rawInput: 'exact.example.org',
+      includeSubdomains: false,
+      duration: TimedBypassDuration.min30.duration,
+      resolveFirewallIps: false,
+    );
+    expect(addedSub?.domain, 'github.com');
+    expect(addedExact?.domain, 'exact.example.org');
+
+    // Core routing rules contain both exact and suffix direct rules at top order (preserved by KillSwitch)
+    final coreOpts = container.read(ConfigOptions.singboxConfigOptions);
+    final ksApplied = ConfigOptionRepository.withKillSwitch(coreOpts.toJson());
+    final rules = ((ksApplied['route-rule'] as Map)['rules'] as List).cast<Map<String, dynamic>>();
+    final exactRule = rules.firstWhere((r) => r['name'] == 'firewall:timedDirectExact');
+    final suffixRule = rules.firstWhere((r) => r['name'] == 'firewall:timedDirectSuffix');
+    expect(exactRule['outbound'], 'direct');
+    expect(exactRule['domain'], ['exact.example.org']);
+    expect(suffixRule['outbound'], 'direct');
+    expect(suffixRule['domain_suffix'], containsAll(['github.com', 'saved.example.com']));
+
+    // 3. Resolving IPs updates host firewall allowedCidrs WITHOUT triggering unnecessary core config reload
+    final changesBeforeResolve = coreOptionChanges;
+    await container.read(timedDomainBypassProvider.notifier).resolveIpsForDomain('github.com');
+    await container.read(timedDomainBypassProvider.notifier).resolveIpsForDomain('exact.example.org');
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(coreOptionChanges, changesBeforeResolve);
+    expect(fakeRepo.appliedPolicies.last.allowedCidrs, containsAll(['140.82.112.4', '203.0.113.55']));
+
+    // 4. Extending +30m updates expiration without triggering core reload
+    await container.read(timedDomainBypassProvider.notifier).extend('github.com');
+    expect(coreOptionChanges, changesBeforeResolve);
+    final extended = container.read(timedDomainBypassProvider).firstWhere((e) => e.domain == 'github.com');
+    expect(extended.remainingAt(fakeNow), const Duration(minutes: 35));
+
+    // 5. Advancing clock past github.com (35m) & exact.example.org (30m) prunes both and strips IPs & core rules
+    fakeNow = fakeNow.add(const Duration(minutes: 36));
+    final pruned = await container.read(timedDomainBypassProvider.notifier).pruneExpired(notify: false);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(pruned.map((e) => e.domain).toSet(), {'github.com', 'exact.example.org'});
+    expect(container.read(timedDomainBypassProvider).map((e) => e.domain).toList(), ['saved.example.com']);
+    expect(fakeRepo.appliedPolicies.last.allowedCidrs, isNot(contains('140.82.112.4')));
+    expect(fakeRepo.appliedPolicies.last.allowedCidrs, isNot(contains('203.0.113.55')));
+
+    final postPruneRules =
+        ((container.read(ConfigOptions.singboxConfigOptions).routeRule['rules'] as List?) ?? const [])
+            .cast<Map<String, dynamic>>();
+    expect(postPruneRules.any((r) => r['name'] == 'firewall:timedDirectExact'), isFalse);
+    final postSuffix = postPruneRules.firstWhere((r) => r['name'] == 'firewall:timedDirectSuffix');
+    expect(postSuffix['domain_suffix'], ['saved.example.com']);
+  });
+
+  testWidgets('FirewallOptionsPage timed domain bypass dialog, presets, live extend, and revoke work end-to-end', (
+    tester,
+  ) async {
+    final fakeNow = DateTime.utc(2026, 6, 1, 14);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final connCtrl = StreamController<ConnectionStatus>.broadcast();
+    final fakeRepo = _FakeFirewallRepository();
+    final builtTranslations = (await tester.runAsync(AppLocale.zhCn.build))!;
+    final fakeResolver = FirewallHostResolver(
+      hostsFileReader: () async => '',
+      systemLookup: (_) async => [InternetAddress('140.82.112.4')],
+      dohLookup: (_) async => const <InternetAddress>[],
+    );
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => Future.value(prefs)),
+        translationsProvider.overrideWith((_) => Future.value(builtTranslations)),
+        appDirectoriesProvider.overrideWith(() => _StubAppDirectories(tempDir)),
+        connectionNotifierProvider.overrideWith(() => _ControllableConnectionNotifier(connCtrl)),
+        mainOutboundsNotifierProvider.overrideWith(_EmptyMainOutbounds.new),
+        activeProfileProvider.overrideWith(_StubActiveProfile.new),
+        firewallRepositoryProvider.overrideWithValue(fakeRepo),
+        firewallHostResolverProvider.overrideWithValue(fakeResolver),
+        timedBypassClockProvider.overrideWithValue(() => fakeNow),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(() => unawaited(connCtrl.close()));
+
+    await container.read(sharedPreferencesProvider.future);
+    await container.read(translationsProvider.future);
+    await container.read(appDirectoriesProvider.future);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme(AppThemeMode.dark, 'zh-CN').darkTheme(null),
+          home: const FirewallOptionsPage(),
+        ),
+      ),
+    );
+    connCtrl.add(const Disconnected());
+    await tester.pumpAndSettle();
+
+    final listFinder = find.byKey(const ValueKey('firewall_options_list'));
+    final timedSection = find.byKey(const ValueKey('firewall_timed_domains_section'));
+    await tester.scrollUntilVisible(
+      timedSection,
+      250,
+      scrollable: find.descendant(of: listFinder, matching: find.byType(Scrollable)).first,
+    );
+    await tester.pumpAndSettle();
+
+    // Open Add Timed Domain dialog -> verify all 4 duration presets exist
+    await tester.tap(find.byKey(const ValueKey('firewall_add_timed_domain_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('firewall_add_timed_domain_dialog')), findsOneWidget);
+    expect(find.byKey(const ValueKey('firewall_timed_duration_5m')), findsOneWidget);
+    expect(find.byKey(const ValueKey('firewall_timed_duration_30m')), findsOneWidget);
+    expect(find.byKey(const ValueKey('firewall_timed_duration_1h')), findsOneWidget);
+    expect(find.byKey(const ValueKey('firewall_timed_duration_1d')), findsOneWidget);
+
+    // Entering an IP shows errorIpAddress and keeps dialog open
+    await tester.enterText(find.byKey(const ValueKey('firewall_timed_domain_input')), '1.1.1.1');
+    await tester.tap(find.byKey(const ValueKey('firewall_timed_domain_confirm_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text(builtTranslations.pages.settings.firewall.timedDomains.errorIpAddress), findsOneWidget);
+    expect(find.byKey(const ValueKey('firewall_add_timed_domain_dialog')), findsOneWidget);
+
+    // Entering a URL + selecting 5m preset adds *.github.com with 05:00 countdown
+    await tester.enterText(find.byKey(const ValueKey('firewall_timed_domain_input')), 'https://github.com/org/repo');
+    await tester.tap(find.byKey(const ValueKey('firewall_timed_duration_5m')));
+    await tester.tap(find.byKey(const ValueKey('firewall_timed_domain_confirm_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('firewall_add_timed_domain_dialog')), findsNothing);
+    expect(find.byKey(const ValueKey('firewall_timed_domain_card_github.com')), findsOneWidget);
+    expect(find.byKey(const ValueKey('firewall_timed_domains_count_badge')), findsOneWidget);
+    expect(find.text('*.github.com'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('firewall_timed_domain_countdown_github.com')),
+        matching: find.text('05:00'),
+      ),
+      findsOneWidget,
+    );
+
+    // Add a second exact-only domain with 1d preset -> Revoke All footer appears
+    await tester.tap(find.byKey(const ValueKey('firewall_add_timed_domain_btn')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('firewall_timed_domain_input')), 'docs.example.org');
+    await tester.tap(find.byKey(const ValueKey('firewall_timed_domain_subdomains_switch')));
+    await tester.tap(find.byKey(const ValueKey('firewall_timed_duration_1d')));
+    await tester.tap(find.byKey(const ValueKey('firewall_timed_domain_confirm_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('firewall_timed_domain_card_docs.example.org')), findsOneWidget);
+    expect(find.text('docs.example.org'), findsOneWidget);
+    expect(find.byKey(const ValueKey('firewall_timed_domains_revoke_all_btn')), findsOneWidget);
+
+    // Tap +30m extend on github.com -> countdown updates to 35:00
+    await tester.tap(find.byKey(const ValueKey('firewall_timed_domain_extend_github.com')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('firewall_timed_domain_countdown_github.com')),
+        matching: find.text('35:00'),
+      ),
+      findsOneWidget,
+    );
+
+    // Tap individual revoke on github.com -> card disappears; tap revoke on docs.example.org -> empty state
+    await tester.tap(find.byKey(const ValueKey('firewall_timed_domain_revoke_github.com')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('firewall_timed_domain_card_github.com')), findsNothing);
+    expect(find.byKey(const ValueKey('firewall_timed_domains_revoke_all_btn')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('firewall_timed_domain_revoke_docs.example.org')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('firewall_timed_domain_card_docs.example.org')), findsNothing);
+    expect(container.read(timedDomainBypassProvider), isEmpty);
   });
 }

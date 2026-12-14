@@ -15,6 +15,7 @@ import 'package:hiddify/core/utils/preferences_utils.dart';
 import 'package:hiddify/features/blocklist/notifier/blocklist_notifier.dart';
 import 'package:hiddify/features/crash_report/notifier/trace_session_notifier.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
+import 'package:hiddify/features/firewall/notifier/timed_domain_bypass_notifier.dart';
 import 'package:hiddify/features/log/model/log_level.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/settings/model/config_option_failure.dart';
@@ -684,7 +685,14 @@ abstract class ConfigOptions {
         ),
         profile: SingboxUnblockerProfileOption(id: ref.watch(unblockerProfileId)),
       ),
-      routeRule: ConfigOptionRepository.serializeRouteRulesForCore(ref.watch(rulesNotifierProvider)),
+      routeRule: ConfigOptionRepository.serializeRouteRulesForCore(
+        ref.watch(rulesNotifierProvider),
+        timedBypassSpec: ref.watch(
+          timedDomainBypassProvider.select(
+            (entries) => entries.map((e) => '${e.includeSubdomains ? '*.' : ''}${e.domain}').join('\n'),
+          ),
+        ),
+      ),
       blocklist: ref.watch(blocklistNotifierProvider.select((s) => s.toCoreJson())),
     );
   }
@@ -743,8 +751,45 @@ class ConfigOptionRepository with ExceptionHandler, InfraLogger {
   /// `builtin:blockTelemetry` and `builtin:systemDirect`) are split into two adjacent sibling rules
   /// because sing-box combines `domain_*` and `rule_set` inside a single rule with logical AND.
   @visibleForTesting
-  static Map<String, dynamic> serializeRouteRulesForCore(List<Rule> rules) {
+  static Map<String, dynamic> serializeRouteRulesForCore(
+    List<Rule> rules, {
+    String timedBypassSpec = '',
+  }) {
     final expanded = <Rule>[];
+    if (timedBypassSpec.isNotEmpty) {
+      final exactDomains = <String>[];
+      final suffixDomains = <String>[];
+      for (final raw in timedBypassSpec.split('\n')) {
+        final line = raw.trim();
+        if (line.isEmpty) continue;
+        if (line.startsWith('*.')) {
+          final d = line.substring(2);
+          if (d.isNotEmpty) suffixDomains.add(d);
+        } else {
+          exactDomains.add(line);
+        }
+      }
+      if (exactDomains.isNotEmpty) {
+        expanded.add(
+          Rule(
+            name: 'firewall:timedDirectExact',
+            enabled: true,
+            outbound: Outbound.direct,
+            domains: exactDomains,
+          ),
+        );
+      }
+      if (suffixDomains.isNotEmpty) {
+        expanded.add(
+          Rule(
+            name: 'firewall:timedDirectSuffix',
+            enabled: true,
+            outbound: Outbound.direct,
+            domainSuffixes: suffixDomains,
+          ),
+        );
+      }
+    }
     for (final rule in rules) {
       final hasDomainMatcher =
           rule.domains.isNotEmpty ||
