@@ -494,8 +494,36 @@ String formatPlaceLabel({
   String region = '',
   WorldVectorMapData? mapData,
 }) {
-  final countryTitle = localizedCountryLabel(countryCode, langCode: langCode, mapData: mapData);
-  final locality = city.trim().isNotEmpty ? city.trim() : region.trim();
+  final data = mapData ?? WorldVectorMapData.cached;
+  final countryTitle = localizedCountryLabel(countryCode, langCode: langCode, mapData: data);
+  var englishCountry = countryNames[countryCode] ?? '';
+  if (data != null && countryCode.isNotEmpty) {
+    for (final c in data.countries) {
+      if (c.iso2 == countryCode && c.nameEn.isNotEmpty) {
+        englishCountry = c.nameEn;
+        break;
+      }
+    }
+  }
+
+  var locality = city.trim().isNotEmpty ? city.trim() : region.trim();
+  if (locality.isNotEmpty) {
+    final lowerLoc = locality.toLowerCase();
+    if ((countryTitle.isNotEmpty && lowerLoc == countryTitle.toLowerCase()) ||
+        (englishCountry.isNotEmpty && lowerLoc == englishCountry.toLowerCase())) {
+      return countryTitle.isNotEmpty ? countryTitle : locality;
+    }
+    if (data != null && countryCode.isNotEmpty) {
+      for (final c in data.cities) {
+        if (c.iso2 == countryCode && c.nameEn.toLowerCase() == lowerLoc) {
+          final localizedCity = c.localizedName(langCode);
+          if (localizedCity.isNotEmpty) locality = localizedCity;
+          break;
+        }
+      }
+    }
+  }
+
   if (locality.isNotEmpty &&
       countryTitle.isNotEmpty &&
       locality.toLowerCase() != countryTitle.toLowerCase()) {

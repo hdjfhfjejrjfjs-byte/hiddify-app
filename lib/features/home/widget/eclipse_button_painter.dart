@@ -538,8 +538,32 @@ class _Body {
 
   void paint(Canvas canvas) {
     _Mesh.paint(canvas, _shadow, BlendMode.srcOver, textured: false);
-    canvas.drawCircle(_center, _r, Paint()..color = Colors.white);
+    if (_dark) {
+      canvas.drawCircle(
+        _center,
+        _r + 12,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              const Color(0xFF93B4FF).withValues(alpha: 0.18),
+              const Color(0xFF93B4FF).withValues(alpha: 0.0),
+            ],
+            stops: const [0.72, 1.0],
+          ).createShader(Rect.fromCircle(center: _center, radius: _r + 12)),
+      );
+    }
+    canvas.drawCircle(_center, _r, Paint()..color = _dark ? const Color(0xFFF3F6FB) : Colors.white);
     _Mesh.paint(canvas, _bevel, BlendMode.srcOver, textured: true);
+    if (_dark) {
+      canvas.drawCircle(
+        _center,
+        _r - 0.5,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0
+          ..color = Colors.white.withValues(alpha: 0.28),
+      );
+    }
   }
 }
 

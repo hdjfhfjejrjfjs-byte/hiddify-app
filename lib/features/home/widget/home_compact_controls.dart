@@ -14,6 +14,7 @@ import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/firewall/data/firewall_preferences.dart';
 import 'package:hiddify/features/firewall/model/firewall_models.dart';
 import 'package:hiddify/features/firewall/notifier/firewall_notifier.dart';
+import 'package:hiddify/features/home/widget/home_map_overlays.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/proxy/keep_top/keep_top.dart';
@@ -51,42 +52,39 @@ class HomeDualMicroPill extends ConsumerWidget {
         : (proxyCount != null && proxyCount > 0 ? t.pages.profiles.nodeCount(n: proxyCount) : t.pages.proxies.title);
 
     return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Material(
-        color: scheme.surfaceContainerLow.withValues(alpha: 0.92),
-        shape: StadiumBorder(
-          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.85)),
-        ),
-        clipBehavior: Clip.antiAlias,
+      padding: const EdgeInsets.only(top: 12),
+      child: MapGlassSurface(
+        stadium: true,
         child: InkWell(
+          borderRadius: AppRadius.stadium,
           onTap: () => context.goNamed('proxies'),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minHeight: AppHudConst.pillHeight,
-              maxWidth: (MediaQuery.sizeOf(context).width - 40).clamp(160.0, 320.0),
+              minHeight: 38,
+              maxWidth: (MediaQuery.sizeOf(context).width - 40).clamp(160.0, 340.0),
             ),
             child: SizedBox(
-              height: AppHudConst.pillHeight,
+              height: 38,
               child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 10, 0),
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 12, 0),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.bolt_rounded, size: 15, color: scheme.primary),
-                    const Gap(5),
+                    Icon(Icons.bolt_rounded, size: 16, color: scheme.primary),
+                    const Gap(6),
                     Flexible(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 200),
+                        constraints: const BoxConstraints(maxWidth: 220),
                         child: Text(
                           firstNodeLabel,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w500),
+                          style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w500),
                         ),
                       ),
                     ),
-                    const Gap(2),
-                    Icon(Icons.chevron_right_rounded, size: 16, color: scheme.onSurfaceVariant),
+                    const Gap(4),
+                    Icon(Icons.chevron_right_rounded, size: 17, color: scheme.onSurfaceVariant),
                   ],
                 ),
               ),
@@ -324,6 +322,8 @@ class HomeQuickSettingsIconButton extends ConsumerWidget {
       child: IconButton(
         visualDensity: compact ? VisualDensity.compact : null,
         tooltip: tooltipText,
+        iconSize: 21,
+        color: scheme.onSurfaceVariant,
         onPressed: () => ref.read(bottomSheetsNotifierProvider.notifier).showQuickSettings(),
         icon: Stack(
           clipBehavior: Clip.none,

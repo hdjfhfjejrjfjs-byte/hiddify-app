@@ -296,9 +296,9 @@ class _ConnectionButton extends HookWidget {
   /// The button and its light take most of a short screen (a TV, a phone held sideways, a small
   /// window): full size from [_fullFrom] logical pixels of height, shrinking evenly to
   /// [_smallest] at [_smallFrom] and below.
-  static const _fullFrom = 860.0;
-  static const _smallFrom = 640.0;
-  static const _smallest = .65;
+  static const _fullFrom = 740.0;
+  static const _smallFrom = 520.0;
+  static const _smallest = .74;
 
   /// Seconds after a look begins until its own motion is over: the connected look's spring and
   /// ripple, the error's shake. What follows only drifts. A button that waits for a tap has only
@@ -596,12 +596,22 @@ class _ConnectionButton extends HookWidget {
             ),
           ),
         ),
-        Gap(24 * scale),
+        Gap((22 * scale).clamp(18.0, 24.0)),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Column(
             children: [
-              AnimatedText(label, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+              AnimatedText(
+                label,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.15,
+                  shadows: [
+                    Shadow(color: theme.colorScheme.surface.withValues(alpha: 0.9), blurRadius: 12),
+                  ],
+                ),
+              ),
               AnimatedSwitcher(
                 layoutBuilder: uniqueKeysLayout(),
                 duration: const Duration(milliseconds: 250),

@@ -200,7 +200,7 @@ class MapRouteHopPin extends StatelessWidget {
     final subtitle = subtitleParts.join(' · ');
 
     return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: compact ? 188 : 238),
+      constraints: BoxConstraints(maxWidth: compact ? 210 : 284),
       child: MapGlassSurface(
         borderRadius: AppRadius.hud,
         borderColor: Color.lerp(scheme.outlineVariant, accent, 0.52),
@@ -209,7 +209,7 @@ class MapRouteHopPin extends StatelessWidget {
           borderRadius: AppRadius.hud,
           onTap: onTap,
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10, vertical: compact ? 5 : 6.5),
+            padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 11, vertical: compact ? 6 : 7.5),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -282,13 +282,13 @@ class MapRouteHopPin extends StatelessWidget {
                   ],
                 ),
                 if (subtitle.isNotEmpty) ...[
-                  const Gap(2),
+                  const Gap(3),
                   Text(
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 10.5,
+                      fontSize: 11,
                       color: scheme.onSurfaceVariant,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
@@ -502,7 +502,7 @@ class MapControlsOverlay extends StatelessWidget {
             enabled: zoom < kMapMaxZoom - 0.05,
             onTap: onZoomIn,
           ),
-          SizedBox(width: dividerWidth, child: Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.6))),
+          SizedBox(width: dividerWidth, child: Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.45))),
           _MapCtrlIconBtn(
             buttonKey: const ValueKey('map_zoom_out_btn'),
             icon: Icons.remove_rounded,
@@ -514,7 +514,7 @@ class MapControlsOverlay extends StatelessWidget {
           if (onFitRoute != null) ...[
             SizedBox(
               width: dividerWidth,
-              child: Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.6)),
+              child: Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.45)),
             ),
             _MapCtrlIconBtn(
               buttonKey: const ValueKey('map_fit_route_btn'),
@@ -524,7 +524,7 @@ class MapControlsOverlay extends StatelessWidget {
               onTap: onFitRoute!,
             ),
           ],
-          SizedBox(width: dividerWidth, child: Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.6))),
+          SizedBox(width: dividerWidth, child: Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.45))),
           _MapCtrlIconBtn(
             buttonKey: const ValueKey('map_recenter_btn'),
             icon: Icons.my_location_rounded,
@@ -566,19 +566,33 @@ class _MapCtrlIconBtn extends StatelessWidget {
       enabled: enabled,
       label: tooltip,
       child: Material(
-        color: highlighted ? scheme.primaryContainer.withValues(alpha: 0.7) : Colors.transparent,
+        color: Colors.transparent,
         child: InkWell(
           key: buttonKey,
           onTap: enabled ? onTap : null,
           child: SizedBox(
             width: size.width,
             height: size.height,
-            child: Icon(
-              icon,
-              size: size.width >= 44 ? 20 : 18,
-              color: !enabled
-                  ? scheme.onSurfaceVariant.withValues(alpha: 0.35)
-                  : (highlighted ? scheme.primary : scheme.onSurface),
+            child: Padding(
+              padding: const EdgeInsets.all(3),
+              child: DecoratedBox(
+                decoration: highlighted
+                    ? BoxDecoration(
+                        color: scheme.primary.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: scheme.primary.withValues(alpha: 0.38)),
+                      )
+                    : const BoxDecoration(),
+                child: Center(
+                  child: Icon(
+                    icon,
+                    size: size.width >= 44 ? 20 : 18,
+                    color: !enabled
+                        ? scheme.onSurfaceVariant.withValues(alpha: 0.35)
+                        : (highlighted ? scheme.primary : scheme.onSurface),
+                  ),
+                ),
+              ),
             ),
           ),
         ),

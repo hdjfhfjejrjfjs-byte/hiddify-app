@@ -1265,6 +1265,7 @@ class VectorMapLabelsPainter extends CustomPainter {
     required this.activeCountryCode,
     this.highlightedCountryCodes = const {},
     this.avoidPinCenters = const [],
+    this.avoidRects = const [],
     this.palette,
   });
 
@@ -1278,6 +1279,7 @@ class VectorMapLabelsPainter extends CustomPainter {
   final String activeCountryCode;
   final Set<String> highlightedCountryCodes;
   final List<Offset> avoidPinCenters;
+  final List<Rect> avoidRects;
   final MapThemePalette? palette;
 
   static const Set<String> _rtlLangs = {'ar', 'fa', 'he', 'ur'};
@@ -1286,6 +1288,7 @@ class VectorMapLabelsPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final textDir = _rtlLangs.contains(langCode) ? TextDirection.rtl : TextDirection.ltr;
     final placed = <Rect>[
+      ...avoidRects,
       for (final center in avoidPinCenters)
         Rect.fromCenter(center: center + const Offset(0, 22), width: 200, height: 76),
     ];
@@ -1400,9 +1403,18 @@ class VectorMapLabelsPainter extends CustomPainter {
       old.palette != palette ||
       old.highlightedCountryCodes != highlightedCountryCodes ||
       old.avoidPinCenters.length != avoidPinCenters.length ||
-      !_sameOffsets(old.avoidPinCenters, avoidPinCenters);
+      !_sameOffsets(old.avoidPinCenters, avoidPinCenters) ||
+      old.avoidRects.length != avoidRects.length ||
+      !_sameRects(old.avoidRects, avoidRects);
 
   static bool _sameOffsets(List<Offset> a, List<Offset> b) {
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  static bool _sameRects(List<Rect> a, List<Rect> b) {
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;
     }

@@ -542,9 +542,42 @@ class HomeGeoIpMap extends HookConsumerWidget {
                 resolvedPinScreens.add((hop, displayPt, pinOpacity));
               }
 
+              final isPinCompact = viewW < 560 || (camZoom.value < 1.45 && viewW < 760);
+              final halfPinW = isPinCompact ? 110.0 : 148.0;
+              final minPinX = math.min(halfPinW, viewW * 0.5);
+              final maxPinX = math.max(minPinX, viewW - halfPinW);
+
+              final placedPinLayouts = <({MapRouteHop hop, double x, double y, bool flipBelow, double opacity})>[];
+              for (final (hop, displayPt, pinOpacity) in resolvedPinScreens) {
+                final flipBelow = displayPt.dy < 106.0;
+                final minY = flipBelow ? 58.0 : 106.0;
+                final maxY = math.max(minY, viewH - (flipBelow ? 64.0 : 20.0));
+                final targetY = (flipBelow ? displayPt.dy + 12.0 : displayPt.dy).clamp(minY, maxY);
+                final targetX = displayPt.dx.clamp(minPinX, maxPinX);
+                placedPinLayouts.add((
+                  hop: hop,
+                  x: targetX,
+                  y: targetY,
+                  flipBelow: flipBelow,
+                  opacity: pinOpacity,
+                ));
+              }
+
               final avoidLabelCenters = <Offset>[
                 if (isConnected) pinScreen,
-                for (final (_, pt, _) in resolvedPinScreens) pt - const Offset(0, 18),
+              ];
+              final avoidLabelRects = <Rect>[
+                if (connBlend < 0.85)
+                  Rect.fromCenter(
+                    center: Offset(viewW * 0.5, viewH * 0.5 + 14.0),
+                    width: math.min(viewW * 0.8, 272.0),
+                    height: 272.0,
+                  ),
+                for (final pin in placedPinLayouts)
+                  if (pin.flipBelow)
+                    Rect.fromLTRB(pin.x - halfPinW - 6, pin.y - 10, pin.x + halfPinW + 6, pin.y + 68)
+                  else
+                    Rect.fromLTRB(pin.x - halfPinW - 6, pin.y - 68, pin.x + halfPinW + 6, pin.y + 18),
               ];
 
               // Plottable live destination hubs (capped to top 12 Desktop / top 8 Mobile to avoid clutter).
@@ -783,6 +816,7 @@ class HomeGeoIpMap extends HookConsumerWidget {
                                   activeCountryCode: isConnected ? rawCode : '',
                                   highlightedCountryCodes: highlightedLabelCodes,
                                   avoidPinCenters: avoidLabelCenters,
+                                  avoidRects: avoidLabelRects,
                                   palette: mapPalette,
                                 ),
                               ),
@@ -934,48 +968,46 @@ class HomeGeoIpMap extends HookConsumerWidget {
                           ),
 
                       // 5. Origin & Multi-Hop Relay Markers (anchored directly above each hop's dot, flipping below near top bar)
-                      for (final (hop, displayPt, pinOpacity) in resolvedPinScreens)
-                        Builder(
-                          builder: (context) {
-                            final isPinCompact = camZoom.value < 1.85 || viewW < 520;
-                            final halfPinW = isPinCompact ? 98.0 : 124.0;
-                            final minX = math.min(halfPinW, viewW * 0.5);
-                            final maxX = math.max(minX, viewW - halfPinW);
-                            final flipBelow = displayPt.dy < 106.0;
-                            final minY = flipBelow ? 58.0 : 106.0;
-                            final maxY = math.max(minY, viewH - (flipBelow ? 64.0 : 20.0));
-                            final targetY = (flipBelow ? displayPt.dy + 12.0 : displayPt.dy).clamp(minY, maxY);
-                            return Positioned(
-                              left: displayPt.dx.clamp(minX, maxX),
-                              top: targetY,
-                              child: FractionalTranslation(
-                                translation: Offset(-0.5, flipBelow ? 0.0 : -1.0),
-                                child: Opacity(
-                                  opacity: pinOpacity,
-                                  child: MapRouteHopPin(
-                                    hop: hop,
-                                    roleLabel: hop.role == MapHopRole.origin
-                                        ? mapStrings.origin
-                                        : mapStrings.hop(n: hop.stepIndex),
-                                    estimatedLabel: mapStrings.estimated,
-                                    compact: isPinCompact,
-                                    onTap: () {
-                                      if (hop.role == MapHopRole.origin) {
-                                        animateCameraTo(hop.worldPos, math.max(camZoom.value, 2.4), durationMs: 420, detach: true);
-                                        unawaited(ref.read(originGeoNotifierProvider.notifier).refresh(force: true));
-                                      } else if (hop.outbound != null) {
-                                        unawaited(
-                                          ref.read(dialogNotifierProvider.notifier).showProxyInfo(outboundInfo: hop.outbound!),
-                                        );
-                                      } else {
-                                        animateCameraTo(hop.worldPos, math.max(camZoom.value, 2.6), durationMs: 420, detach: true);
-                                      }
-                                    },
-                                  ),
-                                ),
+                      for (final pin in placedPinLayouts)
+                        Positioned(
+                          left: pin.x,
+                          top: pin.y,
+                          child: FractionalTranslation(
+                            translation: Offset(-0.5, pin.flipBelow ? 0.0 : -1.0),
+                            child: Opacity(
+                              opacity: pin.opacity,
+                              child: MapRouteHopPin(
+                                hop: pin.hop,
+                                roleLabel: pin.hop.role == MapHopRole.origin
+                                    ? mapStrings.origin
+                                    : mapStrings.hop(n: pin.hop.stepIndex),
+                                estimatedLabel: mapStrings.estimated,
+                                compact: isPinCompact,
+                                onTap: () {
+                                  if (pin.hop.role == MapHopRole.origin) {
+                                    animateCameraTo(
+                                      pin.hop.worldPos,
+                                      math.max(camZoom.value, 2.4),
+                                      durationMs: 420,
+                                      detach: true,
+                                    );
+                                    unawaited(ref.read(originGeoNotifierProvider.notifier).refresh(force: true));
+                                  } else if (pin.hop.outbound != null) {
+                                    unawaited(
+                                      ref.read(dialogNotifierProvider.notifier).showProxyInfo(outboundInfo: pin.hop.outbound!),
+                                    );
+                                  } else {
+                                    animateCameraTo(
+                                      pin.hop.worldPos,
+                                      math.max(camZoom.value, 2.6),
+                                      durationMs: 420,
+                                      detach: true,
+                                    );
+                                  }
+                                },
                               ),
-                            );
-                          },
+                            ),
+                          ),
                         ),
 
                       // 6. Active Exit Sonar Beacon (at exact geographic pin) & Viewport-Clamped Glass HUD Card
